@@ -1,0 +1,6 @@
+5
+["1", "two"]
+1
+square of 1
+9
+square of 3

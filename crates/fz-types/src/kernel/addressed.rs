@@ -29,11 +29,11 @@
 
 use crate::fast_hash::HashMap;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
-use super::sigs::ConsSig;
 use super::{Ty, TypeVarId, Types};
 use crate::finite_set::FiniteSet;
 
@@ -87,7 +87,7 @@ pub(super) enum AddressOwner {
 #[derive(Default)]
 struct AddressCorrelations {
     /// Variables owned by the addressed value surface as a whole.
-    values: HashMap<TypeVarId, TypeVarId>,
+    values: BTreeMap<TypeVarId, TypeVarId>,
     /// One correlation frame per enclosing callable binder.
     binders: Vec<BinderCorrelations>,
     /// Present while the walk only reads: it builds no type.
@@ -116,13 +116,13 @@ struct BinderCorrelations {
 /// The `TypeVarId` space is partitioned by its top bit so a var's KIND is
 /// intrinsic to its id, with no out-of-band lookup. Bit 31 SET means a
 /// structural address (minted here by [`Types::address_id`]); bit 31 CLEAR
-/// means a free var — a closure-surface var (`closure_var_id`, `fn_id*64+pos`),
+/// means a free var — a closure-surface var (`closure_var_id`, one slot per
+/// argument and one for the return per function),
 /// a resolver encounter var, or a typedef param. The two kinds densely overlap
 /// the low range otherwise (`closure_var_id(0, 0) == 0 ==` the first address),
 /// so the tag is what lets display render `a0`/`r0` for canonical addresses and
 /// `αN` for free vars without guessing (fz-hwn.27.13). `closure_var_id` asserts
-/// it never reaches the tag, which only tightens the `fn_id * 64` < `u32`
-/// invariant the closure-var stride already relies on.
+/// it stays below the binder tag, which lies below this one.
 pub(super) const ADDRESS_TAG: u32 = 0x8000_0000;
 
 /// The structural address path behind an interned address id, or `None` when
@@ -287,7 +287,7 @@ impl Types {
     /// original-id -> address-id map. Callers re-key sidecars (variable bounds,
     /// human names) onto addresses through this map so they stay aligned with
     /// the canonical arrow.
-    pub fn address_arrow_with_env(&mut self, params: &[Ty], result: Ty) -> (Ty, HashMap<TypeVarId, TypeVarId>) {
+    pub fn address_arrow_with_env(&mut self, params: &[Ty], result: Ty) -> (Ty, BTreeMap<TypeVarId, TypeVarId>) {
         let mut correlations = AddressCorrelations::default();
         let mut path = Vec::new();
         let params: Vec<Ty> = params
@@ -565,18 +565,19 @@ impl Types {
                 let Some(cons) = self.descr(&ty).lists[ci].sig(si).cons else {
                     continue;
                 };
-                let elem = self.address_child(cons.elem, AddrStep::Elem, path, correlations, owner);
-                let head = if cons.head == cons.elem {
+                let elem = self.address_child(cons.elem(), AddrStep::Elem, path, correlations, owner);
+                let head = if cons.head() == cons.elem() {
                     elem
                 } else {
-                    self.address_child(cons.head, AddrStep::Head, path, correlations, owner)
+                    self.address_child(cons.head(), AddrStep::Head, path, correlations, owner)
                 };
-                let last = self.address_child(cons.last, AddrStep::Last, path, correlations, owner);
+                let last = self.address_child(cons.last(), AddrStep::Last, path, correlations, owner);
                 let tail = cons
-                    .tail
+                    .tail()
                     .map(|v| self.address_child(v, AddrStep::Tail, path, correlations, owner));
-                if tail != cons.tail || head != cons.head || elem != cons.elem || last != cons.last {
-                    self.owned_copy(changed, ty).lists[ci].sig_mut(si).cons = Some(ConsSig { tail, head, elem, last });
+                if tail != cons.tail() || head != cons.head() || elem != cons.elem() || last != cons.last() {
+                    self.owned_copy(changed, ty).lists[ci].sig_mut(si).cons =
+                        Some(ConsSig::with_copies_as_written(tail, head, elem, last));
                 }
             }
         }

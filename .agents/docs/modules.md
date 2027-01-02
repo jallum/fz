@@ -80,12 +80,25 @@ defines it has finished. The diagnostic is `resolve/module-not-loaded` at the
 `require`/`import` span. A module defined earlier outside the requiring
 `defmodule` is required normally.
 
+The body of a `def`, `defp` or `defmacro` is not the module's body
+(`DirectivePlace`): a module nested above the function is loaded by then, so it
+can be imported and required there. One nested below it is refused
+(`World::module_is_written_after`), and so is one named in an attribute's value,
+which the module's body runs. A definition a macro or an `unquote` wrote
+follows the same rule: expansion leaves its inside as written, and the function
+it defines expands its own body. Fixtures `02660` to `02663`.
+
+A module cannot import or require itself, nor a module that encloses it, from
+its body or from a function: neither definition has ended. The diagnostic is
+`resolve/module-not-loaded`, with Elixir's text for each. Fixtures `02664` to
+`02666`.
+
 A struct of a module that is still being defined is refused the same way, with
 Elixir's text (`cannot access struct M, the struct was not yet defined or the
 struct is being accessed in the same context that defines it`) at the struct
 literal. It applies to code the body runs while the module is defined: an
-attribute's value (`@doc` included), a `defstruct`'s fields, and a `fn` written
-in either, whether or not the value is used. The module being defined
+expression in the body (fixture `02634`), an attribute's value (`@doc` included), a `defstruct`'s fields, and a `fn` written
+in any of them, whether or not the value is used. The module being defined
 (`%M{}`, `%__MODULE__{}`) and one defined inside it (`%In{}`, `%M.In{}`,
 `%__MODULE__.In{}`, an alias of it) are both refused
 (`World::module_is_being_defined_in`, the nested half being
@@ -149,7 +162,15 @@ the prefix of a dotted type (`Geo.Pt.t`). The rule is Elixir's:
   `Foo.Bar.Baz`; a nested `defmodule Inner` binds `Inner` in its parent);
 - a first segment nothing binds means the name is the root module spelled
   that way. `Enum.count(x)` needs no alias, and a root `defmodule Geo.Pt` is
-  reached by `Geo.Pt.f()` though nothing binds `Geo`.
+  reached by `Geo.Pt.f()` though nothing binds `Geo`;
+- a path written from `Elixir` spells the module's atom, so it asks the scope
+  nothing (`ModuleName::written_from_root`). Inside a module that binds
+  `String`, `Elixir.String` is still the root `String`, and `Elixir` alone is
+  the atom `Elixir`. `alias`, `import` and `require` read such a path the same
+  way, and `require Elixir.A.B` binds no name. A declaration does too:
+  `defmodule Elixir.Top` inside `M` defines `Top`, not `M.Top`, and binds
+  nothing in `M`. No `alias` or `as:` can take the name `Elixir`
+  (`resolve/alias-name`). Fixtures `02655` and `02656` pin these.
 
 `__MODULE__` is the one exception to "adds nothing", and it is a binding like
 any other: `World::scope_module` scopes a module (a `defmodule`, a
@@ -399,9 +420,10 @@ count that name as a use of the variable, so `value = 3; value(1)` warns that
 `m` holds. A field read is the same syntax without the call (`m.f`), and
 `m.f.(a)` calls the closure that field holds. Body lowering emits
 `LoweredTail::DirectCall` whose callee is
-`DirectCallee::ModuleValue { module, function }`: the value of `m`, lowered
-before the arguments, and the name `f`. The module is not one of the call's
-arguments.
+`DirectCallee::ModuleValue { module, function, struct_argument }`: the value
+of `m`, lowered before the arguments, the name `f`, and the argument whose
+`__struct__` `m` is, when the body says so. The module is not one of the
+call's arguments.
 
 Semantic analysis resolves the call from the type of `m`
 (`jobs::semantic::resolve_module_value_call`, `module_value_receiver`). The
@@ -427,6 +449,11 @@ defined, reads its `ModuleInterface`, and keeps the ones that have a public
 `f/n`. It asks for no function body, so a module that lacks `f/n` is defined
 for the call and none of its functions is compiled for it.
 
+So every function such a call can enter is one of its targets, analysed with
+what the call passes, as a direct call's callee is. A module that arrives in a
+message needs nothing like the `UnseenCaller` rule a function value does (see
+[semantic fixpoint](semantic-fixpoint.md)).
+
 Each function is then resolved as any direct call is, and its targets carry
 the atom that selects them in `CallTargetSummary.selector`. Every direct
 callee is planned (`plan_direct_call`) before any is prepared
@@ -436,6 +463,24 @@ stands without a row of the caller's behind it. A protocol callback among the
 callees is resolved by `resolve_protocol_call` after the direct callees are
 prepared; that call is all-or-none among its own targets, not with the
 module-value call's other callees.
+
+`m` is the module of one of the call's own arguments when the body reads it
+from that argument's `__struct__`: `%m{} = s; m.f(s)`, `s.__struct__.f(s)`, or
+the same through a `case` on a call's result. Body construction records that
+argument's position in `struct_argument` (`jobs::body::record_struct_arguments`):
+`m` and the argument come from one source (`origin_source_path` over
+`collect_value_origins`), `m` one `__struct__` projection further in. Each
+callee is then handed that argument narrowed (`narrow_input`, which protocol
+dispatch also narrows its receiver with) to `Types::maps_naming` its selector,
+so `Circle.area/1` is analysed on the `%Circle{}` of `Circle | Square` alone
+and `KeyError.message/1` on the rescued `%KeyError{}` alone. A module that no
+value of the argument names is no callee. A direct callee's surface keeps the
+argument as the call holds it: the run-time choice reads `m`, and a narrowed
+surface would test the argument's struct again after `m` named it. A protocol
+callback's targets keep the surface they are chosen among by. The miss keeps
+the unnarrowed arguments. Fixture `02533` pins both spellings on interp, run
+and build, and its call-edge snapshot shows each `area/1` analysed on its own
+struct.
 
 The values no module claims are the receiver's type less the selectors. When
 that is not empty the call has one more target, the miss:
@@ -497,8 +542,9 @@ it raises in the macro, and a macro's raise is a compile error at the call
 (`lower/unsupported`).
 
 Fixtures `00864` (one module), `00865` (several), `00867` (an atom made at
-run time), `01851` (every miss) and `00870` (`apply/3`) agree with Elixir on
-interp, run and build; `00866` and `00871` are the refusals.
+run time), `02596` (a module received in a message), `01851` (every miss) and
+`00870` (`apply/3`) agree with Elixir on interp, run and build; `00866` and
+`00871` are the refusals.
 
 ## Scoping a body
 
@@ -509,11 +555,15 @@ declared later in the same scope:
    `@type` name (as `Type`), and every child module / protocol name, so forward
    references resolve in both value and type positions.
 2. **Apply, in source order.** Resolve `alias`, `import`, and `require`.
-   Exact `only:` imports/requires can mint `FunctionId`s lazily by recording
-   interface expectations and binding `Callable` placeholders immediately.
-   Set-valued `import M` / `import M, except: ...` and the corresponding
-   `require` forms wait on `FactKey::ModuleInterface(module)`, because they
-   need the provider's full exported callable set before they can bind names.
+   An `import` or `require`, whatever it selects, waits on
+   `FactKey::ModuleInterface(module)` and binds what the interface exports. A
+   scope is walked again each time something it needs arrives, so a name must
+   bind the same way on every walk: a binding that changed would change the
+   source of each expression below it, those that already ran included
+   (fixture `02627`). The prelude's `import Kernel, only: [...]` is the one
+   exception. `Kernel` is defined on top of the prelude, so the prelude cannot
+   wait for it and always binds `Callable` references that `Kernel`'s interface
+   is expected to answer (`ScopeDirective::bind_expected_imports`).
    An import of a module the scope already imports replaces what the earlier
    one brought in (`NamespaceStore::replace_imports_of` pushes an
    `ImportsReplaced` entry, then the selected callables bind again), with one
@@ -554,13 +604,15 @@ declared later in the same scope:
 
 ### One definition stands
 
-The clauses of a function that sit together in a body are one definition
-(`read_surface` gathers neighbours of one name and arity into one form). The
+The clauses of a function are one definition, wherever they stand in the body.
+`read_surface` gathers neighbours of one name and arity into one form, and the
+walk joins the forms. The
 walk keeps, for each function of the module, a `LocalCallable`: its symbol, how
 many of its definitions are reserved and not yet reached, how many a later one
 has replaced, and where it stands (`Standing::NotDefined`, `Defined` or
 `Overridable`). A defined or overridable function holds its `ReachedDefinition`:
-the form, the namespace it was reached in and its owner module.
+the form, the scopes its clauses were reached in (`ClauseScopes`), what `super`
+is in them and its owner module.
 `reach_definition` applies the rules as the walk reaches each definition:
 
 | The function is | Arrives | Result |
@@ -568,7 +620,8 @@ the form, the namespace it was reached in and its owner module.
 | not defined | a definition | defined |
 | defined | `defoverridable name: arity` | overridable |
 | overridable | a definition of the same kind | the new definition stands, and the mark is spent |
-| defined | a definition | `resolve/duplicate-function`, pointing at both |
+| defined | a definition of the same kind | its clauses join the function's, in the order reached |
+| defined | a definition of another kind (`def`, `defp`, `defmacro`, `defmacrop`), or an `extern` on either side | `resolve/duplicate-function`, pointing at both |
 | not defined, or overridable | `defoverridable` | `resolve/overridable` |
 | overridable function | a macro, or the reverse | `resolve/overridable` |
 
@@ -610,7 +663,7 @@ derivation of its own (`LocalCallable::superseded`).
 
 `defoverridable` is `ScopeForm::Overridable`, read by `build_form`. It takes
 `name: arity` pairs. Fixtures `00872` and `01303` are the oracle fixtures;
-`00873` through `00875` are the refusals.
+`00874` and `00875` are the refusals.
 
 ### A bare name with two meanings
 
@@ -655,8 +708,10 @@ where a bare name is first read for a function:
 - `Lowerer::resolve_runtime_function`, for a bare call or `&name/arity` in a
   body;
 - `resolve_guard_callee` (`jobs/dispatch.rs`), for a guard's callee;
-- `QuotedExpander::local_call_symbol`, when the name reaches an imported
-  macro: the call is expanded away, so lowering never reads it.
+- `QuotedExpander::refuse_import_conflict`, for a name lowering cannot answer
+  for: one that reaches an imported macro, whose call is expanded away, and any
+  bare call or `&name/arity` in a scope that has moved past the one the
+  definition captured, after a body's own `import` or in a later clause.
 
 The exemptions are Elixir's. Code a module body runs (a definition-time
 evaluator) is no function. Code outside any module has no module to refuse. A
@@ -692,15 +747,37 @@ in. An `import M, except: [f: n]` records `Entry::ImportExcepted` for each name
 it leaves out, which the `ImportOf` of the same walk carries until an import
 that replaces the module's bindings ends them.
 
-Clauses of one function join across items when an item macro or an unquote
-fragment adds them. Each clause carries its `ClauseOrigin`, `Written` or
-`Expanded`. A clause of `Expanded` origin whose name and arity the module
-already defines, or a written clause that follows an expanded one, joins the
-function (`ReachedDefinition::takes_clauses_of`): the walk publishes the
-function again with every clause so far, superseding the earlier publication
-the way `defoverridable` does. Two written definitions apart stay a second
-definition and are refused, so a function that gains no clause later is
-published once. Fixture `01933` holds the join.
+Clauses of one function join across items, whatever stands between them and
+whether they were written, expanded from a macro or made by an unquote fragment
+(`ScopeSession::join_clauses`). Each clause is read in the scope it was reached
+in, as in Elixir, where a clause is expanded as the module defines it. A
+definition's source is a list of items, its clauses and their `@spec`s, and
+`ClauseScopes` holds the namespace of the first item and each item from which
+on the definition is in another one:
+
+| Reader | Namespace |
+|---|---|
+| `expand_function_root`, for a clause | `ClauseScopes::at(item)`, with the first as the scope's `captured` namespace |
+| contracts and type references, for a `@spec` | `ClauseScopes::at(SpecDecl::item)` |
+| every job below expansion | `FunctionSource::namespace()`, the first |
+
+Lowering reads one namespace for the whole function. A clause whose scope has
+moved past it is the case a body already is after its own `alias` or `import`
+(`World::is_rebound`; a module attribute does not count, because expansion has
+already put its value where the read was): expansion writes each module it names as the
+module's atom and each call lowering would miss as a remote call. A rescue head
+takes such an atom as it takes an alias (`rescue_exception`).
+
+A clause that joins a definition which replaced an overridable one sees the
+same `super` as the clauses before it. A function whose clauses were written in
+scopes that differ in more than attributes (`World::read_as_one`) is not read as
+a type predicate, which is read from the source as written in one namespace;
+calls reach it as they reach any function.
+
+A definition is published when the walk has reached every one it reserved, so
+written clauses are published once. One a macro adds after that publishes the
+function again with every clause so far. Fixtures `01933` and `02589` hold the
+join, and `00873` the refusal of another kind.
 
 A `defstruct` form defines the module's `__struct__/0`. Written outside any
 module (under `ModuleId::GLOBAL`, the one module with no name) it is refused
@@ -709,8 +786,8 @@ every struct and every struct diagnostic names a module with a name
 (`World::diagnosed_module_name`). The walk reserves it
 with the body's other names and applies `def __struct__(), do: %__MODULE__{}`
 (`build_struct_function`) where the form stands, through the path a written
-`def` takes, so a module that writes its own `__struct__/0` is refused with
-`resolve/duplicate-function` (fixture `00881`). `Kernel.struct/1`,
+`def` takes, so a module's own `__struct__/0` is another clause of it. Whichever
+comes second matches nothing and is warned about (fixture `00881`). `Kernel.struct/1`,
 `struct/2` and `struct!/2` (`lib/kernel.fz`) start from `module.__struct__()`,
 a call on a module value, and replace the fields they are given with
 `Map.replace/3` and `Map.replace!/3`. `struct!/2` on a module also takes the last
@@ -801,16 +878,34 @@ cargo test --lib compiler2::drive_test::compiler2_enum_reduce_selects_list_proto
 ## A module attribute
 
 `@name value` is a `ScopeForm::Attribute`, ordered among the module's forms.
-`@doc` and `@spec` attach to the next function, `@type` is a scope attribute,
-and any other name is a value attribute, `@moduledoc` and `@typedoc` among
-them. The documentation attributes take any expression: a heredoc, a sigil, a
+The value stands beside the name, where a call to `name` would take an
+argument (`at_attribute_value` in `frontdoor.rs`): `@a -1` and `@a [:k]` set
+`@a`. Anything else reads it, as in Elixir: `@a` alone on its line, `@a - 1`,
+`@a[:k]`, `@a.k`. Such an item is an expression, and never takes the next line
+as its value. Fixture `02579` holds this.
+`@spec` attaches to the next function, past whatever code stands between them,
+`@type` is a `ScopeForm::Type` and `@callback` a `ScopeForm::CallbackSpec`, in order
+among the module's forms, and any other name is a value attribute, `@doc`,
+`@moduledoc` and `@typedoc` among them. The documentation attributes take any expression: a heredoc, a sigil, a
 `<>` concatenation, another attribute, a bracketless keyword list
 (`@doc since: "1.0"`), `false` and `nil` all work. The value must be a binary,
 `false`, `nil` or a list, or the definition is refused with
-`lower/invalid-documentation`; the compiler keeps no documentation text. A
-function's `@doc` is evaluated, through the same evaluator, when the walk
-reaches the function (`ScopePublisher::evaluate_function_docs`).
-`ScopePublisher::apply_attribute` binds
+`lower/invalid-documentation`, which shows the value as `inspect/1` gives it
+(fixture `02669`); the compiler keeps no documentation text. A
+keyword list adds metadata and is not what the attribute reads as.
+
+`@doc` belongs to the next definition of any kind or the next `@callback`, and
+`@typedoc` to the next type: `ScopeSession::take_pending` unbinds it once what
+takes it is reached. So a definition's first clause reads its `@doc` and nothing
+after that clause does (`ScopeSession::leave_doc_behind`). Nothing takes
+`@moduledoc`. The walk warns in Elixir's words when one of the three replaces one
+nothing read (`lower/redefined-doc`), when a private definition or type takes
+one (`lower/private-doc`), and when a module ends with a `@doc` or `@typedoc`
+nothing took or read (`lower/unattached-doc`). `PendingDocs` keeps the code that
+could have read one, and searches it only when a warning depends on the answer.
+Fixtures `02623`, `02624` and `02676` hold this.
+
+`ScopeSession::apply_attribute` binds
 `"@name"` as a `Splice` to the value's quoted code: a written literal is its own
 code, and an expression that computes runs once, while the module is defined,
 through the definition-time evaluator with `Macro.escape/1`
@@ -820,8 +915,10 @@ or body reads the value nearest above the definition, as in Elixir. The
 expander rewrites the read `{:@, _, [{name, _, nil}]}` to that splice; a read
 of an attribute never set warns `lower/undefined-attribute` in Elixir's words
 and reads `nil`. A macro's quoted `@name` is read in the module the macro
-expands in. A nested module starts from its own namespace, so it reads only
-its own attributes. Fixtures `01785` and `01786` hold these.
+expands in. A nested module, or a `defimpl`, sees the aliases and imports of
+the module around it but none of its attributes: the read stops at the
+`__MODULE__` its own scope starts with (`NamespaceStore::lookup_attribute`).
+Fixtures `01785`, `01786` and `02588` hold these.
 
 What counts as written is decided by `written_literal` (`quoted_surface.rs`),
 for an attribute value (`is_written_literal`) and a `defstruct` field default
@@ -830,7 +927,4 @@ written, however deep in a list, tuple or keyword it stands (`mentions_code_alia
 which skips what a `quote` holds): the value runs through the evaluator, which
 expands the alias to the module's name, whether or not that module exists.
 Fixture `02386`.
-
-A form between two written clauses of one function, an attribute among them,
-closes the clause group, so the later clause is a second definition.
 

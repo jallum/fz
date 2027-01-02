@@ -190,12 +190,14 @@ Built on `canon(Ty)`, by four rules:
   symmetric/reversed queries normalize onto one entry. Before typed publication
   order, a schedule flip could swap two byte-identical construction wrappers on
   `enum_take_drop_split`.
-- **body-local ids are re-densified**. `ValueId` and `CallSiteId` are sparse
-  after pruning (entries are reindexed, values and callsites are not), so names
+- **values and call sites are named densely**. Pruning leaves holes in the
+  `ValueId`s and `CallSiteId`s of a body, so names
   are handed out at first appearance in the body walk: `v0`, `v1`, `cs0`. A
   value the body never mentions has no position to be named by and renders `v?`
   — its content still renders, so only an unreferenced identity is lost.
-  `ControlEntryId` is already a dense DFS index and renders as `e{n}`.
+  An entry renders as its own `ControlEntryId`, `e{n}`, in ascending order, with
+  holes where pruning dropped one: it is the id the body's tails and the runtime
+  demand's entry captures name.
 
 Every unordered container is rendered as sorted rows: `HashMap`s and
 `ValueMap`s keyed by a body-local id follow the body's naming order, and `BTreeSet`s ordered by raw

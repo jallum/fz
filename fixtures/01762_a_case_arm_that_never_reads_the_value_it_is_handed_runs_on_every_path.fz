@@ -1,6 +1,5 @@
 #---
 # purpose: a decision whose winning arm is handed a value it never reads runs on the interpreter, the JIT and a built program
-# kind: run
 #---
 #
 # `left || right` is a decision on `left` whose last arm is handed `left` and

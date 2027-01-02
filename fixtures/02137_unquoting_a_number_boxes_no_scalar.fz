@@ -1,6 +1,5 @@
 #---
 # purpose: unquote of an integer and of a float computed at run time splices each into the quoted code as it is
-# kind: run
 # count: memory
 #---
 #

@@ -1,13 +1,12 @@
 #---
 # purpose: "A guard `map_size(m) == n` asks the value whether it is a map of n entries: a struct counts its fields, and a value that is no map falls to the next clause"
-# kind: run
 # root: main/0
 # assert.metric.semantic.executables: 3
 # assert.metric.semantic.activations: 3
 # assert.metric.semantic.callsites: 3
 # assert.metric.call_edges.count: 3
 # oracle: self
-# oracle.stamp: 0025b3bb3ff53881
+# oracle.stamp: c4f4486ecbfd861b
 #---
 defmodule Main do
   defmodule Point do

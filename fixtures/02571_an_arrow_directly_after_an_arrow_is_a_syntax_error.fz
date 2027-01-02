@@ -1,0 +1,6 @@
+#---
+# purpose: In `-> ->` the first arrow has no body, which warns, and the second cannot start a clause, which is a syntax error there, as in Elixir.
+# expect: diagnostic
+#---
+f = fn -> -> 1 end
+IO.inspect(f.())

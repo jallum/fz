@@ -1,6 +1,5 @@
 #---
 # purpose: a byte-aligned unsigned big-endian integer field reads the same from an inline binary, a BinView and a view with an offset, and every other field kind still reads right
-# kind: run
 #---
 #
 # Native code resolves the matched binary to an address once and loads a

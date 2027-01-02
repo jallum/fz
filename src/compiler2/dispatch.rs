@@ -11,17 +11,18 @@
 use std::rc::Rc;
 
 use crate::ast::{CallableName, ModuleTarget, Pattern, Spanned};
+use crate::dispatch_matrix::Region;
 use crate::dispatch_matrix::pattern::{
-    GuardCallee, PatternBodyId, PatternDispatchPlan, PatternResolver, PatternRow, SourcePatternError,
+    GuardCallee, PatternBodyId, PatternDispatchPlan, PatternResolver, PatternRow, RowTarget, SourcePatternError,
+    WholeRest,
 };
-use crate::dispatch_matrix::{ListRegion, Region};
 use crate::function_surface::FunctionSurface;
 use crate::ground_value::GroundValue;
-use crate::source::Span;
 
 use super::identity::FunctionId;
 use super::namespace::Namespace;
-use super::types::Ty;
+use super::region_proof::{NoOperands, RegionProof};
+use super::types::{Ty, Types};
 use super::world::World;
 
 #[derive(Debug, Clone)]
@@ -104,7 +105,7 @@ pub(crate) fn surface_pattern_rows(surface: &FunctionSurface, leading: &[Spanned
                 patterns,
                 preconditions: Vec::new(),
                 guard: clause.guard.clone(),
-                body_id: body_id as PatternBodyId,
+                target: RowTarget::Body(body_id as PatternBodyId),
             }
         })
         .collect()
@@ -120,13 +121,21 @@ impl<F> PatternResolver<Ty> for SourcePatternResolver<'_, F>
 where
     F: FnMut(&mut World, &CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError>,
 {
-    fn struct_type(&mut self, module: &ModuleTarget, _span: Span) -> Result<Ty, SourcePatternError> {
+    fn struct_type(&mut self, module: &ModuleTarget) -> Result<Ty, SourcePatternError> {
         let module_id = self.world.resolve_module_target(self.namespace, module);
-        Ok(self.world.struct_record_ty(module_id, Vec::new()))
+        Ok(self.world.struct_pattern_ty(module_id))
     }
 
     fn atom_type(&mut self) -> Result<Ty, SourcePatternError> {
         Ok(self.world.types_mut().atom())
+    }
+
+    fn whole_rest_type(&mut self, rest: WholeRest) -> Result<Ty, SourcePatternError> {
+        let types = self.world.types_mut();
+        Ok(match rest {
+            WholeRest::Binary => types.str_t(),
+            WholeRest::Bitstring => types.bitstring(),
+        })
     }
 
     fn module_alias_atom(
@@ -151,37 +160,24 @@ where
         self.world.types().is_literal_blind(ty)
     }
 
-    fn complement(&mut self, region: &Region<Ty>) -> Option<Region<Ty>> {
+    fn complement(&mut self, regions: &[Region<Ty>]) -> Option<Region<Ty>> {
         let types = self.world.types_mut();
-        let any = types.any();
-        let excluded = match region {
-            Region::Type(ty) => *ty,
-            Region::TupleArity(arity) => types.tuple(&vec![any; *arity as usize]),
-            Region::MapKind => types.map_top(),
-            Region::List(ListRegion::Empty) => types.empty_list(),
-            Region::List(ListRegion::Cons)
-            | Region::Equal(_)
-            | Region::MapKeyPresent { .. }
-            | Region::Arity(_)
-            | Region::MapSize(_)
-            | Region::ByteSize(_)
-            | Region::Bitstring(_)
-            | Region::Guard(_) => return None,
-        };
-        types.runtime_complement(excluded).map(Region::Type)
+        all_proved(types, regions)?.complement(types).map(Region::Type)
     }
 
-    fn ground_has_type(&mut self, value: &GroundValue, ty: &Ty) -> Option<bool> {
+    fn union(&mut self, ways: &[Vec<Region<Ty>>]) -> Option<Region<Ty>> {
         let types = self.world.types_mut();
-        let literal = match value {
-            GroundValue::Int(_) => types.int(),
-            GroundValue::Float(_) => types.float(),
-            GroundValue::Atom(name) => types.atom_lit(name),
-            GroundValue::Bool(value) => types.bool_lit(*value),
-            GroundValue::Nil => types.nil(),
-            GroundValue::Binary(_) | GroundValue::Utf8Binary(_) => return None,
-        };
-        Some(types.is_subtype(&literal, ty))
+        let (first, rest) = ways.split_first()?;
+        let first = all_proved(types, first)?;
+        let any = rest
+            .iter()
+            .try_fold(first, |any, way| any.or(all_proved(types, way)?, types))?;
+        any.type_test(types).map(Region::Type)
+    }
+
+    fn holds_at_literal(&mut self, region: &Region<Ty>, literal: &GroundValue) -> Option<bool> {
+        let types = self.world.types_mut();
+        region.proves(types, None, &mut NoOperands).at_literal(types, literal)
     }
 
     /// The bodies some input can reach: the typed reachability calculator asked
@@ -197,4 +193,14 @@ where
             .filter_map(|outcome| plan.outcome(outcome).map(|o| o.body_id))
             .collect()
     }
+}
+
+/// What asking every one of `regions` of one subject proves; `None` when it
+/// asks nothing.
+fn all_proved(types: &mut Types, regions: &[Region<Ty>]) -> Option<RegionProof> {
+    let (first, rest) = regions.split_first()?;
+    let first = first.proves(types, None, &mut NoOperands);
+    Some(rest.iter().fold(first, |all, region| {
+        all.and(region.proves(types, None, &mut NoOperands), types)
+    }))
 }

@@ -2,7 +2,8 @@
 
 use super::arena::{Age, Reservation, range};
 use super::block_pool::{
-    Block, SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity, pool_alloc, round_up_16,
+    Block, SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity, pool_alloc, pool_alloc_at_least,
+    round_up_16,
 };
 use super::collected::{Collected, CollectedBlocks};
 use super::gc::roots::{RootForwarder, Roots};
@@ -37,8 +38,8 @@ use std::ptr::{copy, copy_nonoverlapping, read, write, write_bytes};
 use std::rc::Rc;
 use std::slice::{from_raw_parts, from_raw_parts_mut};
 
-/// A major collection runs once the old bytes exceed this multiple of what the
-/// last major collection left. A larger multiple copies the old generation less
+/// A major collection runs once the old bytes, on and off the heap, exceed this
+/// multiple of what the last major collection left. A larger multiple copies the old generation less
 /// often and lets more dead old data stay in memory: up to this multiple minus
 /// one times the live old bytes. Two holds at most as much dead data as live.
 pub(super) const MAJOR_GROWTH_FACTOR: usize = 2;
@@ -131,6 +132,7 @@ impl Heap {
             old_targets_copied: 0,
             block_size,
             live_baseline: 0,
+            outside_baseline_slots: 0,
             old_after_last_major: 0,
             last_minor_copied_bytes: 0,
             overflow_step: SIZE_TABLE[0],
@@ -170,11 +172,10 @@ impl Heap {
     }
 
     /// Whether a collection is due: the young bytes, those allocated or
-    /// received since the last collection, have reached the larger of the old
-    /// bytes and `BUDGET_FLOOR`. A collection sets the old bytes to what it
-    /// keeps, so a heap that holds N live bytes collects after taking in N
-    /// more. A pure function of the heap's state, so a collection that
-    /// reclaims the bytes answers the question by itself.
+    /// received since the last collection, have reached the collection
+    /// budget. A minor collection that keeps K bytes makes the next one due
+    /// after 3K more. A pure function of the heap's state, so a collection
+    /// that reclaims the bytes answers the question by itself.
     ///
     /// One compare: `collect_at` is the bump pointer at which the young bytes
     /// reach the budget, and the tip's start while the binary budget is due.
@@ -231,15 +232,27 @@ impl Heap {
         self.young_budget().max(BUDGET_FLOOR)
     }
 
-    /// The young bytes the heap allocates before a collection is due: as many
-    /// as it holds old, and never more than the largest pooled block (about
-    /// 7 MiB). A larger young generation collects less often and copies less,
-    /// but runs slower: on the distiller's full trace, caps of 32 MiB, 128 MiB
-    /// and none cut minor collections from 262 to 112, 83 and 79, and took
-    /// 1.04, 1.13 and 1.15 times the cycles, the extra being back-end stalls
-    /// that grow with the young generation's size.
+    /// The young bytes the heap allocates before a collection is due: three
+    /// times the last minor collection's work, the bytes it copied and the
+    /// frame bytes it walked outside the heap, and at least an eighth of the
+    /// old bytes. Sized from what survives, as BEAM sizes its young heap from
+    /// its survivors, so garbage held old does not stretch it. A budget past
+    /// the largest pooled block is filled in pooled blocks, one after another.
     fn young_budget(&self) -> usize {
-        self.live_baseline.min(SIZE_TABLE[SIZE_TABLE.len() - 1])
+        let minor_work = self.last_minor_copied_bytes + self.outside_baseline_slots as usize * 16;
+        (3 * minor_work).max(self.live_baseline / 8)
+    }
+
+    /// The bytes the last collection left live: the old heap bytes and the
+    /// frames the holder keeps outside the heap.
+    fn live_total(&self) -> usize {
+        self.live_baseline + self.outside_baseline_slots as usize * 16
+    }
+
+    /// The bytes only a major collection can free: the live total, and the
+    /// off-heap binary bytes the heap's old BinRefs hold, live or dead.
+    fn old_bytes(&self) -> usize {
+        self.live_total() + self.binary_budget.held_binary_bytes()
     }
 
     /// Bump-only allocator. Rounds `size` up to 16 and advances `bump_top`.
@@ -430,15 +443,23 @@ impl Heap {
         self.take_from_tip(size)
     }
 
-    /// Park the tip and install an empty tip of `capacity` and `age`.
+    /// Park the tip and install an empty tip of `capacity` and `age`. A young
+    /// tip prefers a warm idle block (`pool_alloc_at_least`); an old one, held
+    /// until a major collection, is always its own class.
     fn park_tip_and_install(&mut self, capacity: usize, age: Age) {
         self.park(self.current_block());
-        let start = pool_alloc(capacity, age);
-        self.install_block(Block {
-            start,
-            top: start,
-            capacity,
-        });
+        let block = match age {
+            Age::Young => pool_alloc_at_least(capacity, age),
+            Age::Old => {
+                let start = pool_alloc(capacity, age);
+                Block {
+                    start,
+                    top: start,
+                    capacity,
+                }
+            }
+        };
+        self.install_block(block);
     }
 
     /// Park `block` among the young blocks: a tip allocation abandoned, a huge
@@ -1511,13 +1532,14 @@ impl Heap {
         unsafe { self.tip.end.offset_from(self.tip.top) as usize }
     }
 
-    /// The generation the next collection takes: major once the old bytes have
-    /// outgrown what the last major collection left by `MAJOR_GROWTH_FACTOR`,
-    /// minor otherwise. A heap with no major collection yet is measured against
-    /// half the smallest tip, so a heap with nothing old is always minor.
-    pub(super) fn next_generation(&self) -> Generation {
+    /// The generation the next collection takes: major once the old bytes, on
+    /// and off the heap, have outgrown what the last major collection left by
+    /// `MAJOR_GROWTH_FACTOR`, minor otherwise. A heap with no major collection
+    /// yet is measured against half the smallest tip, so a heap with nothing
+    /// old is always minor.
+    pub(crate) fn next_generation(&self) -> Generation {
         let reference = self.old_after_last_major.max(SIZE_TABLE[0] / 2);
-        if self.live_baseline > MAJOR_GROWTH_FACTOR * reference {
+        if self.old_bytes() > MAJOR_GROWTH_FACTOR * reference {
             Generation::Major
         } else {
             Generation::Minor
@@ -1576,6 +1598,17 @@ impl Heap {
     /// one, and inlined into its caller it would make every quantum pay for
     /// the collector's frame and saved registers.
     pub fn collect<'h>(&'h mut self, roots: &mut (impl Roots + ?Sized)) -> Collected<'h> {
+        let generation = self.next_generation();
+        self.collect_generation(generation, roots)
+    }
+
+    /// Collect `generation`, whatever `next_generation` would choose: the
+    /// collection `collect` runs once it has chosen.
+    pub(crate) fn collect_generation<'h>(
+        &'h mut self,
+        generation: Generation,
+        roots: &mut (impl Roots + ?Sized),
+    ) -> Collected<'h> {
         assert!(
             self.gift.is_none(),
             "a gift window is open; the heap collects only between end_gift and the next begin_gift"
@@ -1589,7 +1622,7 @@ impl Heap {
             self.old_blocks.iter().map(Block::fill).sum::<usize>(),
             "the old bytes are the fill of the old blocks"
         );
-        let generation = self.next_generation();
+        let outside_bytes = roots.live_bytes_outside_heap();
         let from_space = FromSpace::of(generation);
         let (guess, cell_share) = match generation {
             Generation::Major => (self.live_baseline, self.old_cell_bytes),
@@ -1630,6 +1663,8 @@ impl Heap {
         stats.copied_objects = copied.copied();
         stats.scanned_objects = copied.scanned;
         stats.copied_cells = copied.cells;
+        stats.root_frames = copied.frames.walked;
+        stats.root_frames_passed_over = copied.frames.passed_over;
         stats.open_holes = self.open_holes.len() as u64;
         stats.copied_bytes = self.young_bytes() as u64;
 
@@ -1643,12 +1678,13 @@ impl Heap {
         self.binary_budget.after_collection(generation, survivor_binary_bytes);
 
         self.retire_to_space_as_old();
+        self.outside_baseline_slots = u32::try_from(outside_bytes / 16).unwrap_or(u32::MAX);
         match generation {
             Generation::Major => {
                 self.old_cell_bytes = copied.cells as usize * 16;
                 self.live_baseline = stats.copied_bytes as usize;
                 self.old_objects = copied.kept();
-                self.old_after_last_major = self.live_baseline;
+                self.old_after_last_major = self.old_bytes();
             }
             Generation::Minor => {
                 self.old_cell_bytes += copied.cells as usize * 16;
@@ -1660,7 +1696,7 @@ impl Heap {
         }
         self.install_fresh_tip();
         stats.live_objects = self.old_objects;
-        stats.live_bytes = self.live_baseline as u64;
+        stats.live_bytes = self.live_total() as u64;
         stats.blocks_after = self.old_blocks.len() as u64;
         Collected::new(self, stats)
     }
@@ -1751,15 +1787,12 @@ impl Heap {
     }
 
     /// Install the empty tip allocation continues in after a collection,
-    /// sized to the old bytes: the heap collects again after allocating as many.
+    /// sized to the collection budget, preferring a warm idle block
+    /// (`pool_alloc_at_least`): the budget, not the tip's capacity, decides when
+    /// the heap collects again.
     fn install_fresh_tip(&mut self) {
         let capacity = pick_tip_capacity(self.collection_budget().max(SIZE_TABLE[0]));
-        let start = pool_alloc(capacity, Age::Young);
-        self.install_block(Block {
-            start,
-            top: start,
-            capacity,
-        });
+        self.install_block(pool_alloc_at_least(capacity, Age::Young));
         self.reset_collect_room();
     }
 

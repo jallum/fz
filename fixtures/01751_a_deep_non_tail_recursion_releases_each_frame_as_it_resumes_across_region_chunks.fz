@@ -1,0 +1,19 @@
+#---
+# purpose: a non-tail recursion thousands of frames deep returns its sum through frames that cross continuation-region chunk boundaries, and every frame is released as it resumes, so the process ends with an empty region
+# oracle: self
+# oracle.stamp: c5ad2677aa4e1e1d
+# count: memory
+#---
+#
+# Each call's frame is pushed onto the process's continuation region and
+# released when it resumes. Three thousand frames fill more than one chunk, so
+# a frame that ends one chunk's window must not look like it fits the window
+# the next begins. The sum is 4504500; the telemetry run that
+# `a_deep_non_tail_recursion_returns_through_every_frame_of_its_region` makes
+# on every path reads the region's peak and its live bytes at exit.
+defmodule P do
+  def down(0, _, _), do: 0
+  def down(n, v1, v0), do: down(n - 1, v1, v0) + (n + v1 + v0)
+end
+
+IO.inspect(P.down(3000, 1, 0))

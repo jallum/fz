@@ -1,0 +1,60 @@
+#---
+# purpose: "a handler's exception type keeps, for each raise, the keys that raise proves and holds each as any: e.message after raise(ArgumentError, ..) reads the message, after a raise of an ArgumentError that lost :message through Map.delete answers a KeyError, and when both raises are in one program (two raises of one module proving different keys, and a second exception module) each rescued value is read as its own raise built it"
+# oracle: self
+# oracle.stamp: d412e0d772a9c52c
+# root: main/0
+#---
+defmodule Quiet do
+  defexception [:message, :detail]
+end
+
+defmodule Main do
+  def reraise_lost(%ArgumentError{__exception__: true} = e), do: raise(e)
+
+  def read(e) do
+    try do
+      e.message
+    rescue
+      KeyError -> :no_message
+    end
+  end
+
+  def kept(n) do
+    try do
+      if n == 0, do: raise(ArgumentError, "bad")
+      :ok
+    rescue
+      e in ArgumentError -> read(e)
+    end
+  end
+
+  def lost(n) do
+    try do
+      if n == 0, do: reraise_lost(Map.delete(%ArgumentError{message: "gone"}, :message))
+      :ok
+    rescue
+      e in ArgumentError -> read(e)
+    end
+  end
+
+  def either(n) do
+    try do
+      case n do
+        0 -> raise(ArgumentError, "kept")
+        1 -> reraise_lost(Map.delete(%ArgumentError{message: "gone"}, :message))
+        2 -> raise(Quiet, message: "quiet", detail: 7)
+        _ -> :ok
+      end
+    rescue
+      e in [ArgumentError, Quiet] -> read(e)
+    end
+  end
+
+  def main() do
+    IO.inspect(kept(0))
+    IO.inspect(lost(0))
+    IO.inspect({either(0), either(1), either(2), either(3)})
+  end
+end
+
+Main.main()

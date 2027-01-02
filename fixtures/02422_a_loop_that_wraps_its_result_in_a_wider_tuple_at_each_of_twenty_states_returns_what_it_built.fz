@@ -1,8 +1,7 @@
 #---
 # purpose: "a loop moves through twenty states and at each one wraps what it has built in a tuple one field wider than the last, and its caller reads the state it stopped in and the width of the outermost tuple"
-# kind: run
 # oracle: self
-# oracle.stamp: 621794bafb8fa969
+# oracle.stamp: 5b87b3a6b08e12cf
 #---
 defmodule Machine do
   def run(<<_, rest::bits>>, {state, built}), do: run(rest, step(state, built))

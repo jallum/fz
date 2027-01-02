@@ -1,0 +1,27 @@
+#---
+# purpose: "spawn_link/1 raises ArgumentError with reason :badarg in the caller for a non-function from the mailbox"
+# oracle: self
+# oracle.stamp: 91faeea515977ebe
+#---
+defmodule Main do
+  def main() do
+    send(self(), 23)
+    callback = receive do value -> value end
+
+    try do
+      IO.inspect({:returned, spawn_link(callback)})
+    rescue
+      error ->
+        IO.inspect(error.__struct__)
+        IO.write(Exception.message(error))
+    end
+
+    try do
+      IO.inspect({:returned, spawn_link(callback)})
+    catch
+      :error, reason -> IO.inspect({:caught_in_caller, reason})
+    end
+  end
+end
+
+Main.main()

@@ -1,0 +1,16 @@
+#---
+# purpose: "A closure called here with a number is also read out of a map, and each call takes the clause its own argument matches"
+# kind: run
+# oracle: self
+# oracle.stamp: e713e0cafd8a79a7
+#---
+defmodule Main do
+  def main() do
+    h = fn x -> case x do 1 -> :one; "s" -> :ess; _ -> :other end end
+    IO.inspect(h.(1))
+    m = %{k: h}
+    IO.inspect(m.k.("s"))
+    IO.inspect(m.k.([7]))
+  end
+end
+Main.main()

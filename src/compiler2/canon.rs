@@ -164,11 +164,11 @@ impl Out {
     }
 }
 
-/// Body-local names. `ValueId`/`CallSiteId` survive pruning without being
-/// renumbered (`prune_lowered_body` reindexes entries only), so their raw
-/// values are sparse and carry no meaning. Names are handed out at first
-/// appearance in the body walk, which is the one traversal order the artifact
-/// itself fixes.
+/// Body-local names. Pruning drops values and call sites without renumbering
+/// the rest, so their raw ids are sparse and carry no meaning. Names are handed
+/// out at first appearance in the body walk, which is the one traversal order
+/// the artifact itself fixes. An entry is named by its own id (`e7`), the one
+/// its tails, captures and transport positions use.
 #[derive(Clone)]
 struct Names {
     values: ValueMap<usize>,
@@ -610,8 +610,13 @@ impl ProgramCanon<'_> {
         for (index, input) in demand.input_demands.iter().enumerate() {
             out.put(&format!("input {index} {}", self.demand(input)));
         }
-        let values = self.keyed_by_value(&demand.value_demands, |canon, value| canon.demand(value));
+        let values = self.keyed_by_value(demand.value_demands.iter(), |canon, value| canon.demand(value));
         out.section("values", values);
+        let reads = self.keyed_by_value(
+            demand.clause_param_reads.iter().map(|(value, read)| (*value, read)),
+            |canon, read| canon.demand(read),
+        );
+        out.section("clause_param_reads", reads);
         let captures = self.keyed_by_entry(&demand.entry_capture_demands, |canon, demands| {
             demands
                 .iter()
@@ -628,7 +633,7 @@ impl ProgramCanon<'_> {
                 .join(", ")
         });
         out.section("call_args", args);
-        let flows = self.keyed_by_value(&demand.callable_flows, |canon, flow| canon.callable_flow(flow));
+        let flows = self.keyed_by_value(demand.callable_flows.iter(), |canon, flow| canon.callable_flow(flow));
         out.section("callable_flows", flows);
         lines(out)
     }
@@ -785,12 +790,16 @@ impl ProgramCanon<'_> {
     /// A `HashMap` keyed by a body-local id, rendered in the order the body
     /// named its keys. Entries for values the body never mentions have no
     /// position, so they are ordered by their content instead.
-    fn keyed_by_value<V>(&mut self, map: &ValueMap<V>, render: fn(&mut Self, &V) -> String) -> Vec<String> {
-        let mut keys: Vec<ValueId> = map.keys().collect();
-        keys.sort_by_key(|key| (self.names.values.get(key).copied().unwrap_or(usize::MAX), key.as_u32()));
-        let mut rows: Vec<(Option<usize>, String)> = Vec::with_capacity(keys.len());
-        for key in keys {
-            let value = render(self, &map[&key]);
+    fn keyed_by_value<'a, V: 'a>(
+        &mut self,
+        entries: impl Iterator<Item = (ValueId, &'a V)>,
+        render: fn(&mut Self, &V) -> String,
+    ) -> Vec<String> {
+        let mut entries: Vec<(ValueId, &V)> = entries.collect();
+        entries.sort_by_key(|(key, _)| (self.names.values.get(key).copied().unwrap_or(usize::MAX), key.as_u32()));
+        let mut rows: Vec<(Option<usize>, String)> = Vec::with_capacity(entries.len());
+        for (key, entry) in entries {
+            let value = render(self, entry);
             let named = self.names.known_value(key);
             #[cfg(test)]
             assert!(
@@ -835,8 +844,7 @@ impl ProgramCanon<'_> {
         ordered(rows)
     }
 
-    /// `ControlEntryId` is already a dense DFS index into the body's `entries`
-    /// vector, so it needs no remapping — only a stable iteration order.
+    /// One row for each entry `map` answers for, in id order.
     fn keyed_by_entry<V>(
         &mut self,
         map: &HashMap<ControlEntryId, V>,
@@ -870,8 +878,8 @@ impl ProgramCanon<'_> {
                 for (index, clause) in clauses.iter().enumerate() {
                     self.clause(&mut out, index, clause);
                 }
-                for (index, entry) in entries.iter().enumerate() {
-                    self.entry(&mut out, index, entry);
+                for (id, entry) in entries {
+                    self.entry(&mut out, id, entry);
                 }
                 out.section(
                     "generated",
@@ -908,9 +916,10 @@ impl ProgramCanon<'_> {
         out.exit();
     }
 
-    /// `bounds` is a `HashMap<TypeVarId, Ty>`, so it is rendered as sorted
-    /// rows. A var renders through the arrow language's own naming — a
-    /// structural address where it has one — never as its raw id.
+    /// `bounds` is ordered by variable id, which this form never carries, so
+    /// its rows are sorted by their text. A var renders through the arrow
+    /// language's own naming — a structural address where it has one — never
+    /// as its raw id.
     fn contract_arrow(&mut self, clause: &ContractArrow) -> String {
         let params = self.world.types().arrow_params(&clause.arrow);
         let result = self
@@ -942,8 +951,8 @@ impl ProgramCanon<'_> {
         out.exit();
     }
 
-    fn entry(&mut self, out: &mut Out, index: usize, entry: &BackendEntry) {
-        out.enter(&format!("entry e{index} {}", self.span(entry.span)));
+    fn entry(&mut self, out: &mut Out, id: ControlEntryId, entry: &BackendEntry) {
+        out.enter(&format!("entry e{} {}", id.as_u32(), self.span(entry.span)));
         let origin = self.entry_origin(&entry.origin);
         out.put(&format!("origin {origin}"));
         let params: Vec<String> = entry.params.iter().map(|v| self.names.value(*v)).collect();
@@ -1349,9 +1358,7 @@ impl ProgramCanon<'_> {
 
     fn control_dispatch(&mut self, out: &mut Out, dispatch: &ControlDispatch) {
         let arms: Vec<String> = dispatch
-            .outcomes
-            .iter()
-            .enumerate()
+            .numbered_edges()
             .map(|(index, edge)| self.outcome_edge(index, edge))
             .collect();
         let miss = dispatch
@@ -1470,7 +1477,7 @@ impl ProgramCanon<'_> {
         }
         let source_map = self.world.source_map();
         let source_map = source_map.borrow();
-        let name = source_map.name(span.source_version).unwrap_or("<anonymous>");
+        let name = source_map.display_name(span.source_version).unwrap_or("<anonymous>");
         format!("@{name}:{}-{}", span.start, span.end)
     }
 }
@@ -1663,6 +1670,7 @@ impl ProgramCanon<'_> {
         match region {
             Region::Type(ty) => format!("type({})", self.ty(*ty)),
             Region::Equal(value) => format!("equal({})", comparison(value)),
+            Region::IntegerIn(values) => format!("integer_in({:?})", values.values()),
             Region::TupleArity(arity) => format!("tuple_arity({arity})"),
             Region::List(list) => format!("list({list:?})"),
             Region::MapKind => "map_kind".to_string(),
@@ -1707,20 +1715,15 @@ impl ProgramCanon<'_> {
     fn guard_expr(&mut self, out: &mut Out, expr: &PatternGuardExpr<Ty>) {
         match expr {
             PatternGuardExpr::Const(value) => out.put(&format!("const {}", ground(value))),
-            PatternGuardExpr::EmptyList => out.put("const []"),
+            PatternGuardExpr::List { items, tail: None } if items.is_empty() => out.put("const []"),
+            PatternGuardExpr::Tuple(_) => self.guard_operands(out, "tuple", expr),
+            PatternGuardExpr::List { tail: None, .. } => self.guard_operands(out, "list", expr),
+            PatternGuardExpr::List { tail: Some(_), .. } => self.guard_operands(out, "list with tail", expr),
+            PatternGuardExpr::Map(_) => self.guard_operands(out, "map", expr),
             PatternGuardExpr::Subject(subject) => out.put(&format!("subject s{}", subject.0)),
             PatternGuardExpr::Pinned(pinned) => out.put(&format!("pinned p{}", pinned.0)),
-            PatternGuardExpr::Unary { op, expr } => {
-                out.enter(&format!("unary {op:?}"));
-                self.guard_expr(out, expr);
-                out.exit();
-            }
-            PatternGuardExpr::Binary { op, lhs, rhs } => {
-                out.enter(&format!("binary {op:?}"));
-                self.guard_expr(out, lhs);
-                self.guard_expr(out, rhs);
-                out.exit();
-            }
+            PatternGuardExpr::Unary { op, .. } => self.guard_operands(out, &format!("unary {op:?}"), expr),
+            PatternGuardExpr::Binary { op, .. } => self.guard_operands(out, &format!("binary {op:?}"), expr),
             PatternGuardExpr::Dispatch {
                 inputs,
                 prepared,
@@ -1735,14 +1738,22 @@ impl ProgramCanon<'_> {
                 out.exit();
             }
             PatternGuardExpr::Fails => out.put("guard_fails"),
-            PatternGuardExpr::Extern { extern_fn, args } => {
-                out.enter(&format!("guard_extern {} {}", extern_fn.abi, extern_fn.symbol));
-                for arg in args {
-                    self.guard_expr(out, arg);
-                }
-                out.exit();
+            PatternGuardExpr::Extern { extern_fn, .. } => {
+                self.guard_operands(
+                    out,
+                    &format!("guard_extern {} {}", extern_fn.abi, extern_fn.symbol),
+                    expr,
+                );
             }
         }
+    }
+
+    fn guard_operands(&mut self, out: &mut Out, label: &str, expr: &PatternGuardExpr<Ty>) {
+        out.enter(label);
+        for operand in expr.operands() {
+            self.guard_expr(out, operand);
+        }
+        out.exit();
     }
 
     fn guard_dispatch(&mut self, out: &mut Out, dispatch: &PatternGuardDispatch<Ty>) {

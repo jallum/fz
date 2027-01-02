@@ -384,10 +384,11 @@ fn thousands_of_small_unread_gifts_do_not_grow_the_receivers_tip_after_gc() {
 
     assert_eq!(stats.generation, Generation::Minor, "the gifts raised no old bytes");
     assert_eq!(stats.received_bytes, adopted_fill as u64);
+    assert_eq!(stats.copied_bytes as usize, own_live, "the dead gifts were not copied");
     assert_eq!(
         receiver.block_size,
-        pick_block_capacity(own_live),
-        "the fresh tip is fitted to the bytes the collection kept"
+        pick_tip_capacity(3 * own_live),
+        "the fresh tip is fitted to the budget the kept bytes set, as if no gift had come"
     );
     assert!(
         receiver.block_size <= capacity_before,
@@ -761,12 +762,12 @@ fn a_gift_carries_binary_and_resource_stubs_on_one_chain() {
     assert_eq!(receiver.off_heap_old_head, 0);
 }
 
-/// The collection budget as the formula states it, from the heap's facts.
+/// The collection budget as the formula states it, from the heap's facts:
+/// three times the last minor collection's work, at least an eighth of the old
+/// bytes, and at least `BUDGET_FLOOR`.
 fn due_by_the_budget_formula(heap: &Heap) -> bool {
-    let budget = heap
-        .live_baseline
-        .min(SIZE_TABLE[SIZE_TABLE.len() - 1])
-        .max(BUDGET_FLOOR);
+    let minor_work = heap.last_minor_copied_bytes + heap.outside_baseline_slots as usize * 16;
+    let budget = (3 * minor_work).max(heap.live_baseline / 8).max(BUDGET_FLOOR);
     heap.young_bytes() >= budget || heap.binary_budget.is_due()
 }
 

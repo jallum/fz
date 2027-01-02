@@ -230,10 +230,16 @@ pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
 
 /// End a quantum after which `process` runs on: collect at `boundary` when the
 /// heap is due and observe the collection, clear the quantum's yield reasons,
-/// and run every destructor the collection queued.
+/// trim the continuation region when the process parks or was collected, and
+/// run every destructor the collection queued.
+///
+/// A yield that collects nothing leaves the region as it is, so a process that
+/// only yields pays nothing for the trim (see `Region::trim` for what it holds
+/// until then).
 #[inline(always)]
 fn end_live_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process, boundary: CollectionBoundary) {
-    if process.needs_boundary_gc() {
+    let collects = process.needs_boundary_gc();
+    if collects {
         let collection = Collection {
             pid: process.pid,
             boundary,
@@ -242,6 +248,9 @@ fn end_live_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proc
         scheduler.observe(RuntimeEvent::Gc(collection, collected.stats(), collected.heap()));
     }
     process.clear_yield_reasons();
+    if collects || boundary == CollectionBoundary::Park {
+        process.region.trim();
+    }
     drain_destructors(scheduler, process);
 }
 
@@ -258,6 +267,7 @@ fn end_live_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proc
 #[inline(never)]
 fn end_exited<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) {
     process.clear_yield_reasons();
+    process.region.trim();
     process.state = ProcessState::Exited;
     process.settle_exit_reason();
     // What the end does to other processes (monitors) is sent while the

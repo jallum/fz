@@ -1,0 +1,36 @@
+#---
+# purpose: "a variable written twice in a clause head is one value, so it has the type its two positions share: same/2 called with (int | :c, int) binds x as an int whichever position binds it (g_first/1 and g_second/1 are keyed at int), and so does a variable repeated in tuples of different depths (g_nested/1 is keyed at int)"
+# oracle: self
+# oracle.stamp: 0db4e4a42420593c
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def pick_num(0), do: 1
+  def pick_num(_), do: :c
+
+  def first(x, x), do: g_first(x)
+  def first(_, _), do: :no
+
+  def second(x, x = y), do: g_second(y)
+  def second(_, _), do: :no
+
+  def nested({x, {x}}), do: g_nested(x)
+  def nested(_), do: :no
+
+  def g_first(x), do: {:same, x}
+  def g_second(x), do: {:same, x}
+  def g_nested(x), do: {:same, x}
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1] do
+      IO.inspect(first(pick_num(k), 1), label: "first")
+      IO.inspect(second(1, pick_num(k)), label: "second")
+      IO.inspect(nested({pick_num(k), {1}}), label: "nested")
+    end
+  end
+end
+
+Main.main()

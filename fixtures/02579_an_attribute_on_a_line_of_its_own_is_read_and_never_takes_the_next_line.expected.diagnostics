@@ -1,0 +1,21 @@
+warning[lower/no-effect]: module attribute @size in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)
+  --> fixtures/02579_an_attribute_on_a_line_of_its_own_is_read_and_never_takes_the_next_line.fz:3:3
+   |
+3 |   @size
+   |   ^^^^^
+   |
+
+warning[lower/no-effect]: module attribute @options in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)
+  --> fixtures/02579_an_attribute_on_a_line_of_its_own_is_read_and_never_takes_the_next_line.fz:11:3
+   |
+11 |   @options
+   |   ^^^^^^^^
+   |
+
+warning[lower/no-effect]: module attribute @size in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)
+  --> fixtures/02579_an_attribute_on_a_line_of_its_own_is_read_and_never_takes_the_next_line.fz:16:3
+   |
+16 |   @size; def point(), do: @point
+   |   ^^^^^
+   |
+

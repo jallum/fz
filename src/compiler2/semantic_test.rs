@@ -1,8 +1,8 @@
 use super::super::World;
 use super::super::identity::{ActivationKey, RootId};
 use super::super::semantic::{
-    CallSiteSummary, CallTargetSummary, CallableDemand, Refused, Rejection, RuntimeDemand, SelectedCallee, ShapeDemand,
-    TUPLE_LANE_BUDGET, Verdict, callee_takes_no_call_of_arity,
+    CallSiteSummary, CallTargetSummary, CallableDemand, ClauseOutcome, NoReturnWhy, PathResult, Refused, Rejection,
+    RuntimeDemand, SelectedCallee, ShapeDemand, TUPLE_LANE_BUDGET, UnknownWhy, Verdict, callee_takes_no_call_of_arity,
 };
 use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::ProjectedProperty;
@@ -294,12 +294,12 @@ fn a_provider_boundary_is_never_the_one_owned_target() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
     };
     let summary = |callee| CallSiteSummary {
         last_resort: None,
         targets: vec![target(callee)],
-        return_ty: None,
+        return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
     };
 
     assert!(
@@ -324,6 +324,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::super::*;
+    use crate::compiler2::body::CallSiteId;
     use crate::compiler2::drive::JobEffects;
     use crate::compiler2::map_base::{BaseVerdict, MapReach, base_verdict};
     use crate::compiler2::{ExecutableNeed, FactKey, Job, RootId, World};
@@ -352,7 +353,8 @@ mod tests {
     /// its owner.
     #[test]
     fn an_ask_from_outside_a_cycle_moves_its_fact_even_when_it_asks_nothing_new() {
-        use crate::compiler2::identity::{CycleSeat, SuppliedSlots};
+        use crate::compiler2::ParamSet;
+        use crate::compiler2::identity::CycleSeat;
         let mut world = World::new();
         let tel = ConfiguredTelemetry::new();
         let activation = test_key(&mut world, &tel);
@@ -364,7 +366,7 @@ mod tests {
             activation: ActivationKey {
                 seat: Some(CycleSeat {
                     entry: (activation.function, activation.arrow),
-                    supplied: SuppliedSlots::from_slots([0]),
+                    supplied: ParamSet::from_positions([0]),
                 }),
                 ..activation
             },
@@ -721,52 +723,28 @@ mod tests {
         );
     }
 
+    /// What a call target takes is fixed by the target, so its records differ
+    /// only in the types they saw, never in how many inputs they list.
     #[test]
-    fn callsite_targets_ignore_type_payload_ascent() {
-        let tel = ConfiguredTelemetry::new();
+    fn two_records_of_one_call_target_join_input_by_input() {
         let mut world = World::new();
-        let activation = test_key(&mut world, &tel);
-        let callee = activation.function;
-        let int = world.types_mut().int();
-        let atom = world.types_mut().atom();
-        let any = world.types_mut().any();
+        let types = world.types_mut();
+        let (int, atom) = (types.int(), types.atom());
+        let mut inputs = vec![int, int];
 
-        let narrow = CallSiteSummary {
-            last_resort: None,
-            targets: vec![CallTargetSummary {
-                selector: None,
-                narrowed: false,
-                callee: SelectedCallee::Function(callee),
-                surface_inputs: vec![int],
-                activation: Some(activation.clone()),
-                activation_inputs: Some(vec![int]),
-                extern_params: None,
-                extern_projects: None,
-                return_ty: Some(int),
-            }],
-            return_ty: Some(int),
-        };
-        let wider = CallSiteSummary {
-            last_resort: None,
-            targets: vec![CallTargetSummary {
-                selector: None,
-                narrowed: false,
-                callee: SelectedCallee::Function(callee),
-                surface_inputs: vec![any],
-                activation: Some(activation),
-                activation_inputs: Some(vec![any]),
-                extern_params: None,
-                extern_projects: None,
-                return_ty: Some(atom),
-            }],
-            return_ty: Some(atom),
-        };
+        merge_callsite_input_vec(types, &mut inputs, &[int, atom]);
 
-        assert_eq!(
-            CallSiteTargets::from_summary(&narrow),
-            CallSiteTargets::from_summary(&wider),
-            "membership edges are callee+activation identity only; surface and return type ascents must not move them",
-        );
+        assert_eq!(inputs, [int, types.union(int, atom)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "two records of one call target name the same inputs")]
+    fn a_record_that_lists_another_number_of_inputs_is_a_fault() {
+        let mut world = World::new();
+        let types = world.types_mut();
+        let int = types.int();
+
+        merge_callsite_input_vec(types, &mut [int], &[int, int]);
     }
 
     fn resolved_surface(tys: &[Ty], types: &mut Types) -> CallableDemand {
@@ -807,21 +785,21 @@ mod tests {
                 activation_inputs: Some(vec![input]),
                 extern_params: None,
                 extern_projects: None,
-                return_ty: Some(input),
+                return_ty: PathResult::Value(input),
             }],
-            return_ty: Some(input),
+            return_ty: PathResult::Value(input),
         };
         let mut map = CallSiteMap::new();
 
         assert!(map.define(
             world.types_mut(),
             key.clone(),
-            CallSiteResolution::Resolved(summary_for(int_activation.clone(), int))
+            CallSiteAnswer::Resolved(summary_for(int_activation.clone(), int))
         ));
         assert!(map.define(
             world.types_mut(),
             key.clone(),
-            CallSiteResolution::Resolved(summary_for(float_activation.clone(), float))
+            CallSiteAnswer::Resolved(summary_for(float_activation.clone(), float))
         ));
 
         let stored = map.resolved(&key).expect("the stored callsite summary");
@@ -870,7 +848,7 @@ mod tests {
                     activation_inputs: Some(vec![int]),
                     extern_params: None,
                     extern_projects: None,
-                    return_ty: Some(int),
+                    return_ty: PathResult::Value(int),
                 },
                 CallTargetSummary {
                     selector: None,
@@ -881,14 +859,14 @@ mod tests {
                     activation_inputs: Some(vec![float]),
                     extern_params: None,
                     extern_projects: None,
-                    return_ty: Some(float),
+                    return_ty: PathResult::Value(float),
                 },
             ],
-            return_ty: Some(world.types_mut().union(int, float)),
+            return_ty: PathResult::Value(world.types_mut().union(int, float)),
         };
         let mut map = CallSiteMap::new();
 
-        assert!(map.define(world.types_mut(), key.clone(), CallSiteResolution::Resolved(summary)));
+        assert!(map.define(world.types_mut(), key.clone(), CallSiteAnswer::Resolved(summary)));
 
         let stored = map.resolved(&key).expect("stored callsite summary");
         assert_eq!(stored.targets.len(), 2);
@@ -940,19 +918,19 @@ mod tests {
                 activation_inputs: Some(vec![ty]),
                 extern_params: None,
                 extern_projects: None,
-                return_ty: Some(ty),
+                return_ty: PathResult::Value(ty),
             }],
-            return_ty: Some(ty),
+            return_ty: PathResult::Value(ty),
         };
         let mut map = CallSiteMap::new();
 
         assert!(map.define(
             world.types_mut(),
             key.clone(),
-            CallSiteResolution::Resolved(summary(joined))
+            CallSiteAnswer::Resolved(summary(joined))
         ));
         assert!(
-            !map.define(world.types_mut(), key, CallSiteResolution::Resolved(summary(rejoined))),
+            !map.define(world.types_mut(), key, CallSiteAnswer::Resolved(summary(rejoined))),
             "an observation equivalent to the stored one is not a change"
         );
     }
@@ -1224,137 +1202,163 @@ mod tests {
         assert_eq!(rows.rows().len(), 2);
     }
 
+    /// A function that sends rows into its own recursion through one callsite
+    /// climbs one chain: each new row is the next rung of the one before it, so
+    /// the publisher holds one row for that callsite, however many shapes the
+    /// recursion builds.
     #[test]
-    fn budget_factors_rows_with_identical_siblings_without_crossing_cohorts() {
+    fn rows_one_publisher_sends_through_one_cycle_callsite_are_one_rung() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let caller = test_key(&mut world, &tel).function;
+        let types = world.types_mut();
+        let binary = types.str_t();
+        let mut stack = types.empty_list();
+        let rung = Rung {
+            caller,
+            callsite: CallSiteId::from_u32(7),
+            origin: vec![binary, stack].into(),
+        };
+        let mut rows = ActivationInputAlternatives::bottom();
+        for depth in 0..12 {
+            let frame = types.atom_lit(&format!("frame_{depth}"));
+            stack = types.cons_cell(frame, stack);
+            let next = ActivationInputAlternatives::from_row(typed_row(vec![binary, stack]).on_rung(rung.clone()));
+            rows.join_assign(&next, types);
+        }
+        assert_eq!(
+            rows.rows().len(),
+            1,
+            "twelve stack shapes through one callsite are one rung"
+        );
+        let deepest = rows.rows()[0].columns()[1];
+        assert!(types.is_subtype(&stack, &deepest), "the rung holds the deepest stack");
+    }
+
+    /// A rung is the next iterate of the rung it climbs from, so the climb
+    /// folds where the column repeats itself. A value nested one list deeper
+    /// on each step closes into one recursive type instead of carrying every
+    /// depth it was sent.
+    #[test]
+    fn a_rung_that_nests_its_column_deeper_on_each_climb_folds_into_a_recursion() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let caller = test_key(&mut world, &tel).function;
+        let types = world.types_mut();
+        let int = types.int();
+        let nested = |types: &mut Types, depth: usize| {
+            (0..depth).fold(int, |value, _| {
+                let list = types.list(value);
+                types.union(int, list)
+            })
+        };
+        let rung = Rung {
+            caller,
+            callsite: CallSiteId::from_u32(5),
+            origin: vec![int].into(),
+        };
+        let mut rows = ActivationInputAlternatives::bottom();
+        for depth in 1..=4 {
+            let value = nested(types, depth);
+            let next = ActivationInputAlternatives::from_row(typed_row(vec![value]).on_rung(rung.clone()));
+            rows.join_assign(&next, types);
+        }
+        assert_eq!(rows.rows().len(), 1, "four depths through one callsite are one rung");
+        let column = rows.rows()[0].columns()[0];
+        let deeper = nested(types, 12);
+        assert!(
+            types.is_subtype(&deeper, &column),
+            "the rung holds every depth, not only the four it was sent: {}",
+            types.display(&column)
+        );
+    }
+
+    /// A chain belongs to the row from outside the recursion it started from.
+    /// One caller that recurses on two rows from outside, through one
+    /// callsite, climbs two chains: each keeps its own pairing, and no row
+    /// pairs one chain's column with the other's.
+    #[test]
+    fn rungs_from_different_outside_rows_stay_separate_rows() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
         let key = test_key(&mut world, &tel);
         let types = world.types_mut();
-        let object = types.atom_lit("object");
-        let array = types.atom_lit("array");
-        let integer = types.int();
-        let mut retained = ActivationInputAlternatives::from_row(typed_row(vec![array, integer]));
-        let values = (0..ACTIVATION_INPUT_ROW_BUDGET)
-            .map(|index| types.atom_lit(&format!("value_{index}")))
-            .collect::<Vec<_>>();
-        let (last, early) = values.split_last().unwrap();
-        for value in early {
-            retained.push_row(types, typed_row(vec![object, *value]));
+        let int = types.int();
+        let left = types.atom_lit("left");
+        let right = types.atom_lit("right");
+        let ints = types.non_empty_list(int);
+        let lefts = types.non_empty_list(left);
+        let rights = types.non_empty_list(right);
+        let rung = |origin: Vec<Ty>| Rung {
+            caller: key.function,
+            callsite: CallSiteId::from_u32(3),
+            origin: origin.into(),
+        };
+        let mut published = ActivationInputAlternatives::bottom();
+        for columns in [vec![int, ints, lefts], vec![int, rights, ints]] {
+            let chain = ActivationInputAlternatives::from_row(typed_row(columns.clone()).on_rung(rung(columns)));
+            published.join_assign(&chain, types);
         }
-        let removed = ActivationInputAlternatives::from_row(typed_row(vec![object, *last]));
         let mut map = ActivationInputMap::new();
         map.conclude(
             types,
             Job::AnalyzeActivation(key.clone()),
             HashSet::default(),
-            HashMap::from_iter([(key.clone(), retained.clone())]),
-            false,
-        );
-        let publisher = Job::SeedRoot(key.root);
-        let frontier = map.conclude(
-            types,
-            publisher.clone(),
-            HashSet::default(),
-            HashMap::from_iter([(key.clone(), removed)]),
+            HashMap::from_iter([(key.clone(), published)]),
             false,
         );
         let rows = map.get(&key).unwrap();
-        assert_eq!(rows.rows().len(), 2, "the object cohort fits into one product");
-        for value in values {
-            assert!(
-                rows.rows()
-                    .iter()
-                    .any(|row| types.row_dominates(&[object, value], row.columns())),
-                "every offered object value remains reachable"
+        assert_eq!(rows.rows().len(), 2, "two chains are two rows");
+        assert!(rows.rows().iter().any(|row| row.columns() == [int, ints, lefts]));
+        assert!(rows.rows().iter().any(|row| row.columns() == [int, rights, ints]));
+    }
+
+    /// Rows that arrive from outside any recursion are alternatives, each
+    /// analysed on its own, however many there are: a tag and its payload
+    /// stay together in every row.
+    #[test]
+    fn rows_from_outside_a_recursion_stay_apart_however_many_there_are() {
+        let _tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let types = world.types_mut();
+        let integer = types.int();
+        let list = types.list(integer);
+        let pairs = (0..20)
+            .map(|index| {
+                let tag = types.atom_lit(&format!("tag_{index}"));
+                (tag, if index % 2 == 0 { integer } else { list })
+            })
+            .collect::<Vec<_>>();
+        let mut rows = ActivationInputAlternatives::bottom();
+        for (tag, payload) in &pairs {
+            rows.join_assign(
+                &ActivationInputAlternatives::from_row(typed_row(vec![*tag, *payload])),
+                types,
             );
         }
-        assert!(
-            rows.rows()
-                .iter()
-                .all(|row| !types.row_dominates(&[object, integer], row.columns())),
-            "the integer is only reachable with the array"
-        );
-        assert!(rows.collapsed_members().is_none());
-        map.conclude(types, publisher, frontier.output_keys, HashMap::default(), false);
-        assert_eq!(
-            map.get(&key),
-            Some(&retained),
-            "withdrawing the ninth offer restores the original rows and entry evidence"
-        );
-    }
-
-    #[test]
-    fn budget_widens_cohorts_that_no_sibling_column_separates() {
-        let _tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let types = world.types_mut();
-        let common = types.atom_lit("common");
-        let left = types.atom_lit("left");
-        let right = types.atom_lit("right");
-        let left = types.union(left, common);
-        let right = types.union(right, common);
-        let seed = types.atom_lit("seed");
-        let mut rows = ActivationInputAlternatives::from_row(typed_row(vec![left, seed]));
-        for index in 0..ACTIVATION_INPUT_ROW_BUDGET {
-            let payload = types.atom_lit(&format!("payload_{index}"));
-            let frame = if index % 2 == 0 { left } else { right };
-            rows.push_row(types, typed_row(vec![frame, payload]));
+        assert_eq!(rows.rows().len(), pairs.len(), "every pair is its own row");
+        for (tag, payload) in pairs {
+            assert!(
+                rows.rows().iter().any(|row| row.columns() == [tag, payload]),
+                "each tag keeps its own payload"
+            );
         }
-        assert!(
-            rows.collapsed_members().is_some(),
-            "frames that overlap cannot keep their payload cohorts apart"
-        );
-    }
-
-    #[test]
-    fn budget_keeps_distinct_entry_evidence_for_the_same_frame() {
-        let _tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let types = world.types_mut();
-        let end = types.empty_list();
-        let object = types.atom_lit("object");
-        let object = types.cons_cell(object, end);
-        let binary = types.str_t();
-        let map = types.map_top();
-        let binary_entry = MapReach::of(types, &binary);
-        let map_entry = MapReach::of(types, &map);
-        let end_entry = MapReach::of(types, &end);
-        let object_entry = MapReach::of(types, &object);
-        let object_row = ActivationInputRow::new(vec![object, binary], vec![object_entry, binary_entry]);
-        let map_row = ActivationInputRow::new(vec![end, map], vec![end_entry, map_entry]);
-        let mut rows = ActivationInputAlternatives::from_row(object_row.clone());
-        rows.push_row(types, map_row.clone());
-
-        let mut terminal_payload = types.none();
-        for index in 0..ACTIVATION_INPUT_ROW_BUDGET - 1 {
-            let value = types.atom_lit(&format!("terminal_{index}"));
-            let entry = MapReach::of(types, &value);
-            assert_ne!(entry, map_entry);
-            terminal_payload = types.union(terminal_payload, value);
-            rows.push_row(types, ActivationInputRow::new(vec![end, value], vec![end_entry, entry]));
-        }
-        let terminal_row = ActivationInputRow::new(vec![end, terminal_payload], vec![end_entry, binary_entry]);
-        assert_eq!(rows.rows().len(), 3, "the terminal map needs its own evidence row");
-        for row in [object_row, map_row, terminal_row] {
-            assert!(rows.rows().contains(&row), "missing exact row {row:?}");
-        }
-        assert!(rows.collapsed_members().is_none());
     }
 
     /// Folding every contributor at once settles on the rows that joining them
-    /// one at a time does, including when the row budget collapses them.
+    /// one at a time does.
     #[test]
     fn folding_contributors_at_once_matches_joining_them_one_by_one() {
         let _tel = ConfiguredTelemetry::new();
         let mut world = World::new();
-        let atoms = (0..ACTIVATION_INPUT_ROW_BUDGET + 3)
+        let atoms = (0..11)
             .map(|index| {
                 let first = world.types_mut().atom_lit(&format!("a{index}"));
                 let second = world.types_mut().atom_lit(&format!("b{}", index % 2));
                 ActivationInputAlternatives::from_row(typed_row(vec![first, second]))
             })
             .collect::<Vec<_>>();
-        for count in [1, 2, ACTIVATION_INPUT_ROW_BUDGET, atoms.len()] {
+        for count in [1, 2, 8, atoms.len()] {
             let mut one_by_one = ActivationInputAlternatives::bottom();
             for value in &atoms[..count] {
                 one_by_one.join_assign(value, world.types_mut());
@@ -1574,34 +1578,6 @@ mod tests {
     }
 
     #[test]
-    fn ground_dispatch_surfaces_resolves_a_publication_template_to_its_ground_dispatch() {
-        // The Enum.with_index shape: a first-class publication template `(a0, a1)`
-        // whose only real runtime dispatch is the ground sibling `(atom, int)`
-        // collected among the direct surfaces, alongside phantom templates the
-        // mapper picked up flowing through generic recursive code.
-        let _tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let int = world.types_mut().int();
-        let atom = world.types_mut().atom();
-        let a0 = world.types_mut().type_var(TypeVarId(0));
-        let a1 = world.types_mut().type_var(TypeVarId(1));
-
-        let first_class = BTreeSet::from([surface(&[a0, a1], world.types_mut())]);
-        let direct = BTreeSet::from([
-            surface(&[atom, int], world.types_mut()),
-            surface(&[a0, a0], world.types_mut()),
-            surface(&[a0, a1], world.types_mut()),
-        ]);
-        let expected = BTreeSet::from([surface(&[atom, int], world.types_mut())]);
-
-        assert_eq!(
-            ground_dispatch_surfaces(world.types(), &first_class, &direct),
-            expected,
-            "a polymorphic publication template resolves to its single ground dispatch shape; the phantom templates publish no boundary",
-        );
-    }
-
-    #[test]
     fn ground_dispatch_surfaces_drops_a_recurring_var_phantom_beside_a_ground_shape() {
         // A self-grounding demand set: `(atom, int)` is the real dispatch and
         // `(a0, a0)` is a phantom no distinct-argument ground pair instantiates.
@@ -1618,7 +1594,7 @@ mod tests {
         let expected = BTreeSet::from([surface(&[atom, int], world.types_mut())]);
 
         assert_eq!(
-            ground_dispatch_surfaces(world.types(), &resolved, &resolved),
+            ground_dispatch_surfaces(world.types(), resolved),
             expected,
             "a ground dispatch shape exists, so the recurring-var phantom is dropped rather than published as its own boundary",
         );
@@ -1642,7 +1618,7 @@ mod tests {
         let expected = BTreeSet::from([surface(&[closure], world.types_mut())]);
 
         assert_eq!(
-            ground_dispatch_surfaces(world.types(), &resolved, &resolved),
+            ground_dispatch_surfaces(world.types(), resolved),
             expected,
             "a closure argument is a runtime shape, so it grounds the dispatch and the template is dropped",
         );
@@ -1661,7 +1637,7 @@ mod tests {
         let template = BTreeSet::from([surface(&[a0, a1], world.types_mut())]);
 
         assert_eq!(
-            ground_dispatch_surfaces(world.types(), &template, &template),
+            ground_dispatch_surfaces(world.types(), template.clone()),
             template,
             "an escape with no ground instantiation keeps its template verbatim",
         );
@@ -1758,25 +1734,28 @@ mod tests {
             types,
             &key,
             vec![
-                ([number].as_slice().into(), Some(number)),
-                ([atom].as_slice().into(), Some(atom)),
+                ([number].as_slice().into(), PathResult::Value(number)),
+                ([atom].as_slice().into(), PathResult::Value(atom)),
             ],
             false,
         );
         assert!(changes.whole);
         assert!(changes.rows.iter().all(|(_, changed)| *changed));
         let slot = activations.get(&key).expect("the activation published both guards");
-        assert!(slot.has_return_evidence());
+        assert!(slot.has_return_value());
         assert_eq!(
-            slot.return_ty(),
+            slot.return_answer(),
             None,
             "publication should leave the whole projection uncomputed"
         );
 
         let answer = activations.project_return(types, &key, true);
         let expected = types.union(number, atom);
-        assert_eq!(answer, Some(expected));
-        assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&expected));
+        assert_eq!(answer, Some(PathResult::Value(expected)));
+        assert_eq!(
+            activations.get(&key).and_then(|slot| slot.return_answer()),
+            Some(PathResult::Value(expected))
+        );
     }
 
     #[test]
@@ -1788,19 +1767,28 @@ mod tests {
         let any = world.types_mut().any();
         let int = world.types_mut().int();
 
-        assert!(activations.define_return(world.types_mut(), &key, Some(any), false));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(any), false));
         // Within an epoch evidence only ascends: int joins into any and
         // disappears — descent is unrepresentable without a ground shift.
-        assert!(!activations.define_return(world.types_mut(), &key, Some(int), false));
-        assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&any));
+        assert!(!activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
+        assert_eq!(
+            activations.get(&key).and_then(|slot| slot.return_answer()),
+            Some(PathResult::Value(any))
+        );
 
         // The ground shifted (rebase): the fresh derivation replaces.
-        assert!(activations.define_return(world.types_mut(), &key, Some(int), true));
-        assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&int));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), true));
+        assert_eq!(
+            activations.get(&key).and_then(|slot| slot.return_answer()),
+            Some(PathResult::Value(int))
+        );
     }
 
+    /// A round that found no value takes none away. The value that stands may no
+    /// longer be all, and that is the one thing a reader has to act on. The
+    /// return stays open beside its value until a round answers everything.
     #[test]
-    fn activation_return_bottom_is_the_join_identity() {
+    fn a_round_without_a_value_leaves_the_standing_one_open() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
         let mut activations = ActivationMap::new();
@@ -1808,10 +1796,84 @@ mod tests {
         let int = world.types_mut().int();
 
         // No evidence adds nothing — before and after real evidence lands.
-        assert!(!activations.define_return(world.types_mut(), &key, None, false));
-        assert!(activations.define_return(world.types_mut(), &key, Some(int), false));
-        assert!(!activations.define_return(world.types_mut(), &key, None, false));
-        assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&int));
+        assert!(!activations.define_return(
+            world.types_mut(),
+            &key,
+            PathResult::Unknown(UnknownWhy::PartnerRead),
+            false
+        ));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
+        let open = PathResult::Unknown(UnknownWhy::PartnerRead);
+        assert!(activations.define_return(world.types_mut(), &key, open, false));
+        assert_eq!(
+            activations.get(&key).and_then(|slot| slot.return_answer()),
+            Some(PathResult::ValueSoFar(int, UnknownWhy::PartnerRead))
+        );
+        let still_open = PathResult::Unknown(UnknownWhy::CalleeTypeOpen);
+        assert!(
+            !activations.define_return(world.types_mut(), &key, still_open, false),
+            "another reason for being open is nothing to act on"
+        );
+        assert!(
+            !activations.define_return(world.types_mut(), &key, PathResult::Value(int), false),
+            "a value that turns out to be all there is gives no reader anything new"
+        );
+        assert_eq!(
+            activations.get(&key).and_then(|slot| slot.return_answer()),
+            Some(PathResult::Value(int))
+        );
+    }
+
+    /// A return without a value is stored with the reason, the latest one, and
+    /// a new reason is nothing for a reader to act on. Neither is a proof that
+    /// none will come, since a reader that got no value goes on without one
+    /// either way. A value is.
+    #[test]
+    fn activation_return_keeps_why_it_has_no_value_and_a_new_reason_does_not_move_it() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let mut activations = ActivationMap::new();
+        let key = test_key(&mut world, &tel);
+        let int = world.types_mut().int();
+        let open = [
+            PathResult::Unknown(UnknownWhy::PartnerRead),
+            PathResult::Unknown(UnknownWhy::CalleeTypeOpen),
+            PathResult::Unknown(UnknownWhy::Awaited),
+        ];
+
+        for answer in open {
+            assert!(
+                !activations.define_return(world.types_mut(), &key, answer, false),
+                "{answer:?} gives no reader a value"
+            );
+            assert_eq!(activations.project_return(world.types_mut(), &key, false), Some(answer));
+        }
+        let proof = PathResult::NeverReturns(NoReturnWhy::ContractRejects);
+        assert!(!activations.define_return(world.types_mut(), &key, proof, false));
+        assert_eq!(activations.project_return(world.types_mut(), &key, false), Some(proof));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
+        assert_eq!(
+            activations.project_return(world.types_mut(), &key, false),
+            Some(PathResult::Value(int))
+        );
+    }
+
+    /// A reader that acted on the proof that a return never comes has to hear
+    /// that the proof no longer stands, though there is still no value.
+    #[test]
+    fn withdrawing_the_proof_that_a_return_never_comes_moves_it() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let mut activations = ActivationMap::new();
+        let key = test_key(&mut world, &tel);
+        let proof = PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns);
+        let other_proof = PathResult::NeverReturns(NoReturnWhy::NoImpl);
+        let open = PathResult::Unknown(UnknownWhy::PartnerRead);
+
+        activations.define_return(world.types_mut(), &key, proof, false);
+        assert!(!activations.define_return(world.types_mut(), &key, other_proof, false));
+        assert!(activations.define_return(world.types_mut(), &key, open, false));
+        assert_eq!(activations.project_return(world.types_mut(), &key, false), Some(open));
     }
 
     #[test]
@@ -1824,12 +1886,15 @@ mod tests {
         let atom = world.types_mut().atom();
         let both = world.types_mut().union(int, atom);
 
-        assert!(activations.define_return(world.types_mut(), &key, Some(int), false));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
         // Equal republication is quiet — the load-bearing scheduler
         // invariant: changed=false wakes nobody.
-        assert!(!activations.define_return(world.types_mut(), &key, Some(int), false));
-        assert!(activations.define_return(world.types_mut(), &key, Some(atom), false));
-        assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&both));
+        assert!(!activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(atom), false));
+        assert_eq!(
+            activations.get(&key).and_then(|slot| slot.return_answer()),
+            Some(PathResult::Value(both))
+        );
     }
 
     #[test]
@@ -1853,15 +1918,14 @@ mod tests {
         assert_ne!(joined, narrow_list, "the join must retain the second closure surface");
         assert!(!world.types().row_column_dominates(&joined, &narrow_list));
 
-        assert!(activations.define_return(world.types_mut(), &key, Some(narrow_list), false));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(narrow_list), false));
         assert!(
-            activations.define_return(world.types_mut(), &key, Some(wide_list), false),
+            activations.define_return(world.types_mut(), &key, PathResult::Value(wide_list), false),
             "a closure shape change must still publish"
         );
-        let published = *activations
-            .get(&key)
-            .and_then(|slot| slot.return_ty())
-            .expect("published return");
+        let Some(PathResult::Value(published)) = activations.get(&key).and_then(ActivationSlot::return_answer) else {
+            panic!("the values published are all there is");
+        };
         assert_eq!(
             world.types().lit_arrow_shapes(&published),
             world.types().lit_arrow_shapes(&joined)
@@ -1894,19 +1958,18 @@ mod tests {
             world.types().lit_arrow_shapes(&joined)
         );
         assert_ne!(
-            world.types_mut().callable_value_clauses(&lambda),
-            world.types_mut().callable_value_clauses(&ground)
+            world.types_mut().callable_clauses(&lambda),
+            world.types_mut().callable_clauses(&ground)
         );
 
-        assert!(activations.define_return(world.types_mut(), &key, Some(loose_list), false));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(loose_list), false));
         assert!(
-            activations.define_return(world.types_mut(), &key, Some(ground_list), false),
+            activations.define_return(world.types_mut(), &key, PathResult::Value(ground_list), false),
             "grounding a closure surface must still publish"
         );
-        let published = *activations
-            .get(&key)
-            .and_then(|slot| slot.return_ty())
-            .expect("published return");
+        let Some(PathResult::Value(published)) = activations.get(&key).and_then(ActivationSlot::return_answer) else {
+            panic!("the values published are all there is");
+        };
         assert_eq!(
             world.types().free_var_ids(&published),
             world.types().free_var_ids(&joined)
@@ -1916,8 +1979,8 @@ mod tests {
             world.types().lit_arrow_shapes(&joined)
         );
         assert_eq!(
-            world.types_mut().callable_value_clauses(&published),
-            world.types_mut().callable_value_clauses(&joined),
+            world.types_mut().callable_clauses(&published),
+            world.types_mut().callable_clauses(&joined),
         );
     }
 
@@ -1934,9 +1997,9 @@ mod tests {
         let one = world.types_mut().cons_cell(element, empty);
         let two = world.types_mut().cons_cell(element, one);
 
-        assert!(activations.define_return(world.types_mut(), &key, Some(one), false));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(one), false));
         assert!(
-            activations.define_return(world.types_mut(), &key, Some(two), false),
+            activations.define_return(world.types_mut(), &key, PathResult::Value(two), false),
             "a genuinely new exact length must still ascend"
         );
     }
@@ -1951,14 +2014,13 @@ mod tests {
         let target = world.reference_function(super::super::super::identity::ModuleId::GLOBAL, "f", 1);
         let closure = world.closure_ty(target, vec![int]);
 
-        assert!(activations.define_return(world.types_mut(), &key, Some(closure), false));
-        assert!(activations.define_return(world.types_mut(), &key, Some(int), false));
-        let joined = *activations
-            .get(&key)
-            .and_then(|slot| slot.return_ty())
-            .expect("joined return");
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(closure), false));
+        assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
+        let Some(PathResult::Value(joined)) = activations.get(&key).and_then(ActivationSlot::return_answer) else {
+            panic!("the values published are all there is");
+        };
         assert!(
-            world.types_mut().callable_value_clauses(&joined).is_some(),
+            world.types_mut().callable_clauses(&joined).is_some(),
             "the union join must keep the closure identity resolvable",
         );
     }
@@ -1977,12 +2039,12 @@ mod tests {
         for index in 0..64 {
             let atom = world.types_mut().atom_lit(&format!("a{index}"));
             reached = world.types_mut().union(reached, atom);
-            let changed = activations.define_return(world.types_mut(), &key, Some(atom), false);
+            let changed = activations.define_return(world.types_mut(), &key, PathResult::Value(atom), false);
             assert!(changed, "atom {index} is a strict ascent");
         }
         assert_eq!(
-            activations.get(&key).and_then(|slot| slot.return_ty()),
-            Some(&reached),
+            activations.get(&key).and_then(|slot| slot.return_answer()),
+            Some(PathResult::Value(reached)),
             "the return holds every atom it was given",
         );
     }
@@ -2000,7 +2062,7 @@ mod tests {
         let mut ty = world.types_mut().int();
         for round in 0..8 {
             ty = world.types_mut().list(ty);
-            let changed = activations.define_return(world.types_mut(), &key, Some(ty), false);
+            let changed = activations.define_return(world.types_mut(), &key, PathResult::Value(ty), false);
             if !changed {
                 assert!(
                     !world.types_mut().take_clash_folds().is_empty(),
@@ -2033,7 +2095,7 @@ mod tests {
             world.types_mut().list(bin),
         ];
         for rung in rungs {
-            let changed = activations.define_return(world.types_mut(), &key, Some(rung), false);
+            let changed = activations.define_return(world.types_mut(), &key, PathResult::Value(rung), false);
             assert!(changed);
             assert!(
                 world.types_mut().take_clash_folds().is_empty(),
@@ -2072,8 +2134,7 @@ mod tests {
     /// column that widens over an epoch deposits one row per rung. The rungs
     /// are totally ordered -- each covers the one below -- so only the
     /// maximum carries evidence; the rest are the schedule's record of how it
-    /// got there, and eight of them cross `ACTIVATION_INPUT_ROW_BUDGET` and
-    /// collapse the whole set columnwise.
+    /// got there.
     #[test]
     fn activation_input_rows_keep_only_the_maximum_of_an_ascending_ladder() {
         let _tel = ConfiguredTelemetry::new();
@@ -2290,77 +2351,75 @@ mod callsite_resolution_tests {
         }
     }
 
-    fn boundary_edge() -> CallSiteTargets {
-        CallSiteTargets {
-            targets: vec![CallTargetEdge {
-                callee: SelectedCallee::ProviderBoundary(FunctionId::from_coordinate(7)),
-                activation: None,
-            }],
-        }
-    }
-
-    /// fz-kdt.69.2: a reached callsite can give three answers, and they are
-    /// three distinct values. A provider boundary is a RESOLVED edge that
-    /// names no compiler2 activation; an unresolved callsite names no target
-    /// at all; a callsite the walk never reached has no slot. Absence used to
-    /// carry the last two together, so this state had no representation.
     #[test]
-    fn an_unresolved_edge_is_neither_a_provider_boundary_nor_an_absent_one() {
+    fn an_unresolved_site_has_an_answer_but_a_missing_site_has_none() {
         let mut types = Types::new();
-        let boundary = CallSiteResolution::Resolved(boundary_edge());
-        let unresolved: CallSiteResolution<CallSiteTargets> = CallSiteResolution::Unresolved;
-
-        assert_ne!(boundary, unresolved);
-        assert!(unresolved.is_unresolved());
-        assert!(unresolved.resolved().is_none());
-        assert!(
-            boundary
-                .resolved()
-                .is_some_and(|targets| targets.targets[0].activation.is_none()),
-            "a provider boundary is a named edge whose activation is None"
-        );
-
-        let mut map = CallSiteTargetsMap::new();
+        let mut map = CallSiteMap::new();
         let reached = key(0, &mut types);
-        assert!(map.define(reached.clone(), CallSiteResolution::Unresolved));
-        assert_eq!(map.get(&reached), Some(&CallSiteResolution::Unresolved));
-        assert_eq!(
-            map.get(&key(1, &mut types)),
-            None,
-            "a callsite the walk never reached has no slot at all"
-        );
-        assert_eq!(map.resolved(&reached), None, "an unresolved edge names no targets");
+        let awaited = CallSiteAnswer::Unresolved(PathResult::Unknown(UnknownWhy::Awaited));
+        assert!(map.define(&mut types, reached.clone(), awaited.clone()));
+        assert_eq!(map.get(&reached), Some(&awaited));
+        assert_eq!(map.get(&key(1, &mut types)), None);
+        assert!(map.resolved(&reached).is_none());
     }
 
-    /// `Unresolved` is the lattice BOTTOM: re-emitting it moves nothing, and
-    /// it never erases the resolved answer a previous round reached. That is
-    /// what lets `preserved_analysis_claims` stop carrying these two kinds.
+    /// A round that can no longer name the call's targets keeps the ones an
+    /// earlier round named. The call takes this round's answer. A target keeps
+    /// the answer it gave, but a callee that was not asked this round may have
+    /// more to say, so a proof it gave is withdrawn.
     #[test]
-    fn an_unresolved_re_emission_is_quiet_and_resolving_one_is_a_content_change() {
-        let mut types = Types::new();
-        let mut map = CallSiteTargetsMap::new();
-        let key = key(0, &mut types);
+    fn an_unresolved_round_answers_for_the_call_and_leaves_each_target_its_own_answer() {
+        let mut world = crate::compiler2::World::new();
+        let callee = {
+            let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+            let main = world.root_function(root);
+            world.activation_key(root, main, &[])
+        };
+        let types = world.types_mut();
+        let ok = types.atom_lit("ok");
+        let mut map = CallSiteMap::new();
+        let key = key(0, types);
+        let summary = |answers: [PathResult; 3], return_ty| {
+            let [boundary, proof, value] = answers;
+            let target = |seven, activation, return_ty| CallTargetSummary {
+                selector: None,
+                narrowed: false,
+                callee: SelectedCallee::ProviderBoundary(FunctionId::from_coordinate(seven)),
+                surface_inputs: Vec::new(),
+                activation,
+                activation_inputs: None,
+                extern_params: None,
+                extern_projects: None,
+                return_ty,
+            };
+            CallSiteSummary {
+                targets: vec![
+                    target(7, None, boundary),
+                    target(8, Some(callee.clone()), proof),
+                    target(9, Some(callee.clone()), value),
+                ],
+                return_ty,
+                last_resort: None,
+            }
+        };
+        let (value, proof) = (
+            PathResult::Value(ok),
+            PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
+        );
+        let named = CallSiteAnswer::Resolved(summary([value, proof, value], value));
+        map.define(types, key.clone(), named);
 
+        let awaited = PathResult::Unknown(UnknownWhy::Awaited);
+        assert!(map.define(types, key.clone(), CallSiteAnswer::Unresolved(awaited)));
+        let unasked = [
+            value,
+            PathResult::Unknown(UnknownWhy::PartnerRead),
+            PathResult::ValueSoFar(ok, UnknownWhy::PartnerRead),
+        ];
+        assert_eq!(map.resolved(&key), Some(&summary(unasked, awaited)));
         assert!(
-            map.define(key.clone(), CallSiteResolution::Unresolved),
-            "the first appearance of a reached callsite is a content change"
-        );
-        assert!(
-            !map.define(key.clone(), CallSiteResolution::Unresolved),
-            "re-emitting the same unresolved answer must not bump the revision"
-        );
-        assert!(
-            map.define(key.clone(), CallSiteResolution::Resolved(boundary_edge())),
-            "unresolved -> resolved IS a content change, and must wake the readers"
-        );
-        assert!(
-            !map.define(key.clone(), CallSiteResolution::Unresolved),
-            "a later round that resolved nothing must not descend"
-        );
-        assert_eq!(
-            map.resolved(&key),
-            Some(&boundary_edge()),
-            "the resolved answer stands at its own revision"
+            !map.define(types, key, CallSiteAnswer::Unresolved(awaited)),
+            "the same answer again is quiet"
         );
     }
 }
@@ -2414,4 +2473,100 @@ fn a_callee_of_only_closures_of_another_arity_takes_no_call_whether_or_not_its_t
         !callee_takes_no_call_of_arity(types, a0, 2),
         "a bare variable names no function"
     );
+}
+
+/// A call hands its target what the call surface sends, and a call that builds
+/// `Into` a field hands it one input more: the destination of that field. A
+/// call that returns its value hands nothing more.
+#[test]
+fn a_call_into_a_field_hands_its_target_the_destination_last() {
+    use super::super::identity::{ExecutableNeed, FieldRecipe};
+    use super::super::semantic::{CallTargetSummary, SelectedCallee};
+    let mut world = World::new();
+    let int = world.types_mut().int();
+    let list = world.types_mut().list(int);
+    let destination = world.types_mut().destination();
+    let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "concat", 2);
+    let target = CallTargetSummary {
+        selector: None,
+        narrowed: false,
+        callee: SelectedCallee::Function(callee),
+        surface_inputs: vec![list, list],
+        activation: None,
+        activation_inputs: None,
+        extern_params: None,
+        extern_projects: None,
+        return_ty: list,
+    };
+    assert_eq!(
+        target
+            .call_inputs(ExecutableNeed::Value, destination)
+            .collect::<Vec<_>>(),
+        [list, list],
+        "a call that returns its value hands exactly its surface"
+    );
+    assert_eq!(
+        target
+            .call_inputs(ExecutableNeed::Into(FieldRecipe::ListTail), destination)
+            .collect::<Vec<_>>(),
+        [list, list, destination],
+        "a call that fills a list tail hands the tail's destination after its arguments"
+    );
+}
+
+/// A clause that gives no value so far is silent only when that is proven: a
+/// clause that never returns, or returns only `none`, is silent, while one
+/// whose answer nobody has yet is open. Unknown is not none.
+#[test]
+fn a_clause_is_silent_only_when_its_path_proves_it() {
+    let mut world = World::new();
+    let int = world.types_mut().int();
+    let none = world.types_mut().none();
+    let types = world.types();
+    let table = [
+        (PathResult::Value(int), ClauseOutcome::Answers),
+        (PathResult::ValueSoFar(int, UnknownWhy::Awaited), ClauseOutcome::Answers),
+        (
+            PathResult::NeverReturns(NoReturnWhy::Unreachable),
+            ClauseOutcome::Silent,
+        ),
+        (PathResult::Value(none), ClauseOutcome::Silent),
+        (PathResult::Unknown(UnknownWhy::Awaited), ClauseOutcome::Open),
+        (PathResult::Unknown(UnknownWhy::PartnerRead), ClauseOutcome::Open),
+        (
+            PathResult::ValueSoFar(none, UnknownWhy::PartnerRead),
+            ClauseOutcome::Open,
+        ),
+    ];
+    for (result, outcome) in table {
+        assert_eq!(ClauseOutcome::of(result, types), outcome, "{result:?}");
+    }
+}
+
+/// A clause reached by several input rows answers when any row gives a value,
+/// and is silent only when every row is.
+#[test]
+fn a_clause_reached_by_several_rows_joins_what_each_gives() {
+    use ClauseOutcome::{Answers, Open, Silent};
+    for (a, b, joined) in [
+        (Silent, Silent, Silent),
+        (Silent, Open, Open),
+        (Open, Answers, Answers),
+        (Silent, Answers, Answers),
+        (Open, Open, Open),
+    ] {
+        assert_eq!(a.join(b), joined, "{a:?} joined with {b:?}");
+        assert_eq!(b.join(a), joined, "{b:?} joined with {a:?}");
+    }
+}
+
+#[test]
+fn a_call_with_no_targets_has_no_single_or_owned_target() {
+    let summary = CallSiteSummary {
+        targets: Vec::new(),
+        return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
+        last_resort: None,
+    };
+    assert!(summary.single_target().is_none());
+    assert!(summary.single_owned_target().is_none());
 }

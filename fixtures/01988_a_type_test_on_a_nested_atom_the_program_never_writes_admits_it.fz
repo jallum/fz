@@ -1,8 +1,7 @@
 #---
 # purpose: "An atom a run-time type test names only inside a tuple, a list element or a closure capture is still in the atom table, so the test admits it"
-# kind: run
 # oracle: self
-# oracle.stamp: 1163d1064dc100a2
+# oracle.stamp: 54a6197302ffb9c8
 #---
 # The kind a `catch` binds, :error, is interned by the runtime
 # when the exception is raised, and the source never writes it. The only place

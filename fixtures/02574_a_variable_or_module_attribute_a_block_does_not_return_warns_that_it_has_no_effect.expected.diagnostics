@@ -1,0 +1,133 @@
+warning[lower/no-effect]: variable count in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:20:3
+   |
+20 |   count
+   |   ^^^^^
+   |
+
+warning[lower/no-effect]: variable count in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:23:5
+   |
+23 |     count
+   |     ^^^^^
+   |
+
+warning[lower/no-effect]: variable x in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:35:5
+   |
+35 |     x
+   |     ^
+   |
+
+warning[lower/no-effect]: variable x in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:36:5
+   |
+36 |     x
+   |     ^
+   |
+
+warning[lower/no-effect]: module attribute @limit in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:41:5
+   |
+41 |     @limit
+   |     ^^^^^^
+   |
+
+warning[lower/no-effect]: module attribute @missing in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:42:5
+   |
+42 |     @missing
+   |     ^^^^^^^^
+   |
+
+warning[lower/undefined-attribute]: undefined module attribute @missing, please remove access to @missing or explicitly set it before access
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:42:5
+   |
+42 |     @missing
+   |     ^^^^^^^^
+   |
+
+warning[lower/no-effect]: variable x in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:48:7
+   |
+48 |       x
+   |       ^
+   |
+
+warning[lower/no-effect]: module attribute @limit in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:51:7
+   |
+51 |       @limit
+   |       ^^^^^^
+   |
+
+warning[lower/no-effect]: variable y in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:59:9
+   |
+59 |         y
+   |         ^
+   |
+
+warning[lower/no-effect]: variable z in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:66:7
+   |
+66 |       z
+   |       ^
+   |
+
+warning[lower/no-effect]: variable x in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:75:7
+   |
+75 |       x
+   |       ^
+   |
+
+warning[lower/no-effect]: variable e in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:79:9
+   |
+79 |         e
+   |         ^
+   |
+
+warning[lower/no-effect]: variable y in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:86:7
+   |
+86 |       y
+   |       ^
+   |
+
+warning[lower/no-effect]: variable x in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:92:6
+   |
+92 |     (x; :parentheses)
+   |      ^
+   |
+
+warning[lower/no-effect]: variable x in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:96:6
+    |
+96 |     (x)
+    |      ^
+    |
+
+warning[lower/no-effect]: variable made in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:101:5
+    |
+101 |     Build.own()
+    |     ^^^^^^^^^^^
+    |
+
+warning[lower/no-effect]: variable x in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:102:17
+    |
+102 |     Build.first(x)
+    |                 ^
+    |
+
+warning[lower/no-effect]: variable last in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02574_a_variable_or_module_attribute_a_block_does_not_return_warns_that_it_has_no_effect.fz:123:1
+    |
+123 | last
+    | ^^^^
+    |
+

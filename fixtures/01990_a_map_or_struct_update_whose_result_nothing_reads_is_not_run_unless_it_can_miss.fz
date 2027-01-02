@@ -1,8 +1,7 @@
 #---
 # purpose: "A map or struct update whose result is discarded compiles and runs: one that cannot miss is not emitted, and one that can miss still raises KeyError; the effects inside a discarded update still happen; a returned update is the control"
-# kind: run
 # oracle: self
-# oracle.stamp: f82e161f73e86b4a
+# oracle.stamp: 86368c8642105b04
 #---
 defmodule P do
   def upd(v), do: %{v | a: 1}

@@ -15,6 +15,7 @@ use super::super::body::{
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses};
 use super::super::identity::{FunctionId, ModuleId};
 use super::super::keying::{BodyKeying, InputDemand};
+use super::super::param_set::ParamSet;
 use super::super::world::{BodyShape, World};
 use crate::telemetry::TelemetryExt as _;
 use fz_engine::{FactReadiness, FactUse, FatalError};
@@ -234,7 +235,7 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
             BodyKeying {
                 recursive: false,
                 consumes_callable_identity: false,
-                cycle_supplied: 0,
+                cycle_supplied: ParamSet::default(),
                 cycle_inputs_bounded: false,
             },
             Vec::new(),
@@ -295,7 +296,7 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
     let keying = BodyKeying {
         recursive,
         consumes_callable_identity: body_consumes_callable_identity(world, function),
-        cycle_supplied: cycle_supplied_mask(world, function, &members),
+        cycle_supplied: cycle_supplied_slots(world, function, &members),
         cycle_inputs_bounded,
     };
     Ok(publish_recursive(world, function, keying, reads))
@@ -468,8 +469,8 @@ pub(super) fn derive_input_demand(
 ) -> Result<JobEffects, FatalError> {
     let mut walk = ForwardingWalk::new(world, function);
     walk.visit_body(function);
-    let ForwardingWalk { uses, graph, .. } = walk;
-    let (reads, waits) = uses.into_reads_waits();
+    let ForwardingWalk { world, uses, graph } = walk;
+    let (reads, waits) = uses.into_reads_waits(world);
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads,
@@ -544,7 +545,7 @@ impl<'w> ForwardingWalk<'w> {
         // this walk to a fact it otherwise never touches. An answer that
         // exists is a leaf, partner or not: the callee's own job derived it.
         let fact = FactKey::InputDemand(callee);
-        match self.uses.classify(&*self.world, fact) {
+        match self.uses.classify(self.world, fact) {
             AnswerUse::Wait(wait) => self.uses.record_wait(wait),
             AnswerUse::Partner(read) | AnswerUse::Concluded(read) => match self.world.input_demand(callee) {
                 Some(answer) => {
@@ -1105,13 +1106,14 @@ fn cycle_members(world: &World, function: FunctionId, reach: &BTreeSet<FunctionI
         .collect()
 }
 
-/// The whole input slots of `callee` that its call cycle supplies, one bit
-/// per slot.
-fn cycle_supplied_mask(world: &World, callee: FunctionId, members: &[FunctionId]) -> u64 {
-    supplied_positions(&cycle_handoffs(world, members))
-        .into_iter()
-        .filter(|(function, slot, path)| *function == callee && path.is_empty() && *slot < u64::BITS as usize)
-        .fold(0, |mask, (_, slot, _)| mask | (1 << slot))
+/// The whole input slots of `callee` that its call cycle supplies.
+fn cycle_supplied_slots(world: &World, callee: FunctionId, members: &[FunctionId]) -> ParamSet {
+    ParamSet::from_positions(
+        supplied_positions(&cycle_handoffs(world, members))
+            .into_iter()
+            .filter(|(function, _, path)| *function == callee && path.is_empty())
+            .map(|(_, slot, _)| slot),
+    )
 }
 
 /// One "this call hands `position` a value" record of a call between members

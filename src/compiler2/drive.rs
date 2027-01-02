@@ -16,7 +16,7 @@ use super::code::SourceOwner;
 use super::identity::{ActivationKey, ExecutableKey, FunctionId, ModuleId, RootId, TypeName};
 use super::pull::{ProductKey, ProductScope};
 use super::reach::ReachSeed;
-use super::semantic::{CallSiteKey, CallableConstructionTargetKey};
+use super::semantic::{CallableConstructionKey, CallableConstructionTargetsKey};
 use super::types::{Ty, Types};
 use super::work_start::{JobStartCause, WorkStartReason};
 use super::world::World;
@@ -58,7 +58,6 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
     pub(crate) fn complete_job(&mut self, job: Job, effects: JobEffects) -> super::JobCompletion {
         let completion = self.apply_completion(job, effects);
         self.emit_job_completion(&completion);
-        self.emit_activation_input_budget_collapses();
         self.emit_literal_widenings();
         self.emit_clash_folds();
         self.emit_refused_withdrawals();
@@ -134,6 +133,23 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
         }
     }
 
+    /// Releases `root`'s materialized bodies and withdraws their producers, so
+    /// a later demand derives each body afresh.
+    pub(crate) fn retire_materializations(&mut self, root: RootId) {
+        let sessions = self
+            .product_sessions
+            .as_deref()
+            .expect("root retirement requires retained sessions");
+        self.world.remove_materialized_for_root(root);
+        let (graph, types) = self.world.work_graph_and_types();
+        let movements = graph.retire_jobs(
+            |job| matches!(job, Job::DeriveMaterializedExecutable(key) if key.activation.root == root),
+            sessions,
+            types,
+        );
+        self.publish_dependency_movements(&movements);
+    }
+
     pub(crate) fn apply_product_changes(&mut self, changes: Vec<fz_engine::FactChange<DependencyKey>>) {
         if changes.is_empty() {
             return;
@@ -147,30 +163,6 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
         self.telemetry
             .raw_event1(&["fz", "compiler2", "work_graph", "dependencies_moved"], &step);
         self.publish_dependency_movements(&step.movements);
-    }
-
-    /// Report the correlated-input row sets this completion widened to their
-    /// column-wise join because they crossed `ACTIVATION_INPUT_ROW_BUDGET`
-    /// (fz-0xp).
-    ///
-    /// A collapse throws away the correlation its publishers took the trouble
-    /// to keep, so one wide activation key stands where several narrow ones
-    /// would have; it is the compiler's own admission that it is specializing
-    /// on accumulated history rather than on the program. Whether a set collapses
-    /// is a function of the rows its publishers contributed, never of their
-    /// arrival order. Ascent ladders are absorbed, so most programs produce
-    /// none; a program with wide correlation, such as the distiller, produces
-    /// dozens.
-    fn emit_activation_input_budget_collapses(&mut self) {
-        let collapses = self.world.take_activation_input_collapses();
-        if collapses == 0 {
-            return;
-        }
-        self.telemetry.dispatch(
-            &["fz", "compiler2", "activation_inputs", "budget_collapsed"],
-            &crate::measurements! { collapses: collapses },
-            &crate::telemetry::Metadata::new(),
-        );
     }
 
     /// Report each clash fold the fixpoint made: a type that repeated itself
@@ -276,9 +268,11 @@ pub enum Job {
     SeedActivation(ActivationKey),
     AnalyzeActivation(ActivationKey),
     DeriveExecutableFacts(ExecutableKey),
-    DeriveCallableConstructionTarget(CallableConstructionTargetKey),
+    DeriveCallableConstructionTargets(CallableConstructionTargetsKey),
+    DeriveUnseenCaller(CallableConstructionKey),
     DeriveRuntimeDemand(ExecutableKey),
     DeriveTransportLayout(ExecutableKey, TransportLayoutPart),
+    DeriveMaterializedExecutable(ExecutableKey),
 }
 
 impl SemanticOrd<Types> for Job {
@@ -309,11 +303,15 @@ impl SemanticOrd<Types> for Job {
                 (Job::SeedActivation(left), Job::SeedActivation(right))
                 | (Job::AnalyzeActivation(left), Job::AnalyzeActivation(right)) => left.semantic_cmp(right, types),
                 (Job::DeriveExecutableFacts(left), Job::DeriveExecutableFacts(right))
-                | (Job::DeriveRuntimeDemand(left), Job::DeriveRuntimeDemand(right)) => left.semantic_cmp(right, types),
+                | (Job::DeriveRuntimeDemand(left), Job::DeriveRuntimeDemand(right))
+                | (Job::DeriveMaterializedExecutable(left), Job::DeriveMaterializedExecutable(right)) => {
+                    left.semantic_cmp(right, types)
+                }
                 (Job::DeriveTransportLayout(left, left_part), Job::DeriveTransportLayout(right, right_part)) => {
                     left_part.cmp(right_part).then_with(|| left.semantic_cmp(right, types))
                 }
-                (Job::DeriveCallableConstructionTarget(left), Job::DeriveCallableConstructionTarget(right)) => {
+                (Job::DeriveUnseenCaller(left), Job::DeriveUnseenCaller(right)) => left.semantic_cmp(right, types),
+                (Job::DeriveCallableConstructionTargets(left), Job::DeriveCallableConstructionTargets(right)) => {
                     left.semantic_cmp(right, types)
                 }
                 _ => std::cmp::Ordering::Equal,
@@ -341,12 +339,14 @@ fn job_order_rank(job: &Job) -> u8 {
         Job::ScopeCode(_) => 18,
         Job::SeedActivation(_) => 19,
         Job::SeedRoot(_) => 20,
-        Job::DeriveCallableConstructionTarget(_) => 21,
+        Job::DeriveCallableConstructionTargets(_) => 21,
         Job::DeriveRuntimeDemand(_) => 22,
         Job::DeriveStaticReach(_) => 23,
         Job::DeriveExecutableReach(..) => 24,
         Job::CheckDeclarations(_) => 25,
         Job::DeriveTransportLayout(..) => 26,
+        Job::DeriveUnseenCaller(_) => 27,
+        Job::DeriveMaterializedExecutable(_) => 28,
     }
 }
 
@@ -394,10 +394,11 @@ pub enum FactKey {
     ActivationAnalyzed(ActivationKey),
     ReturnType(ActivationKey),
     ReturnForInputs(ActivationKey, Rc<[Ty]>),
-    CallSiteTargets(CallSiteKey),
     Executable(ExecutableKey),
     ExecutableFacts(ExecutableKey),
-    CallableConstructionTarget(CallableConstructionTargetKey),
+    CallableConstructionTargets(CallableConstructionTargetsKey),
+    /// Whether a caller the compiler cannot see may enter the callable.
+    UnseenCaller(CallableConstructionKey),
     RuntimeDemandInput(ExecutableKey),
     RuntimeDemand(ExecutableKey),
     RuntimeDemandInputs(ExecutableKey),
@@ -409,7 +410,10 @@ pub enum FactKey {
     /// The layouts of every other position an executable owns, which nothing
     /// outside it reads.
     TransportBody(ExecutableKey),
+    MaterializedExecutable(ExecutableKey),
     IncomingInputSlot(super::incoming_inputs::InputSlot),
+    /// Everyone who gets what an executable returns.
+    ReturnReceivers(ExecutableKey),
 }
 
 impl SemanticOrd<Types> for FactKey {
@@ -457,17 +461,19 @@ impl FactKey {
             FactKey::ActivationInputs(_) => "a call's activation inputs",
             FactKey::ActivationAnalyzed(_) => "a call's activation analysis",
             FactKey::ReturnType(_) | FactKey::ReturnForInputs(..) => "a call's return type",
-            FactKey::CallSiteTargets(_) => "a call site's targets",
             FactKey::Executable(_) => "an executable",
             FactKey::ExecutableFacts(_) => "an executable's facts",
-            FactKey::CallableConstructionTarget(_) => "a callable's construction target",
+            FactKey::CallableConstructionTargets(_) => "a callable's construction target",
+            FactKey::UnseenCaller(_) => "whether an unseen caller may enter a callable",
             FactKey::RuntimeDemandInput(_) => "an executable's runtime-demand input",
             FactKey::RuntimeDemand(_) => "an executable's runtime demand",
             FactKey::RuntimeDemandInputs(_) => "an executable's runtime-demand inputs",
             FactKey::TransportInputs(_) => "an executable's input layouts",
             FactKey::TransportReturn(_) => "an executable's return layout",
             FactKey::TransportBody(_) => "an executable's transport body",
+            FactKey::MaterializedExecutable(_) => "an executable's materialized body",
             FactKey::IncomingInputSlot(_) => "an incoming input slot",
+            FactKey::ReturnReceivers(_) => "who receives an executable's return",
         }
     }
 
@@ -503,8 +509,8 @@ impl FactKey {
             (FactKey::ReturnForInputs(left, a), FactKey::ReturnForInputs(right, b)) => left
                 .semantic_cmp(right, types)
                 .then_with(|| types.cmp_activation_tys(a, b)),
-            (FactKey::CallSiteTargets(left), FactKey::CallSiteTargets(right)) => left.semantic_cmp(right, types),
-            (FactKey::CallableConstructionTarget(left), FactKey::CallableConstructionTarget(right)) => {
+            (FactKey::UnseenCaller(left), FactKey::UnseenCaller(right)) => left.semantic_cmp(right, types),
+            (FactKey::CallableConstructionTargets(left), FactKey::CallableConstructionTargets(right)) => {
                 left.semantic_cmp(right, types)
             }
             (FactKey::ExecutableReach(left), FactKey::ExecutableReach(right)) => left.semantic_cmp(right, types),
@@ -515,7 +521,9 @@ impl FactKey {
             | (FactKey::RuntimeDemandInputs(left), FactKey::RuntimeDemandInputs(right))
             | (FactKey::TransportInputs(left), FactKey::TransportInputs(right))
             | (FactKey::TransportReturn(left), FactKey::TransportReturn(right))
-            | (FactKey::TransportBody(left), FactKey::TransportBody(right)) => left.semantic_cmp(right, types),
+            | (FactKey::TransportBody(left), FactKey::TransportBody(right))
+            | (FactKey::MaterializedExecutable(left), FactKey::MaterializedExecutable(right))
+            | (FactKey::ReturnReceivers(left), FactKey::ReturnReceivers(right)) => left.semantic_cmp(right, types),
             _ => std::cmp::Ordering::Equal,
         }
     }
@@ -526,8 +534,7 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::Activation(_) => 0,
         FactKey::ActivationAnalyzed(_) => 1,
         FactKey::ActivationInputs(_) => 2,
-        FactKey::CallSiteTargets(_) => 6,
-        FactKey::CallableConstructionTarget(_) => 36,
+        FactKey::CallableConstructionTargets(_) => 36,
         FactKey::DeclarationsChecked(_) => 4,
         FactKey::CodeIndexed(_) => 7,
         FactKey::CodeScoped(_) => 8,
@@ -564,6 +571,9 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::TransportReturn(_) => 43,
         FactKey::TransportBody(_) => 44,
         FactKey::ReturnForInputs(..) => 45,
+        FactKey::ReturnReceivers(_) => 46,
+        FactKey::UnseenCaller(_) => 47,
+        FactKey::MaterializedExecutable(_) => 48,
     }
 }
 
@@ -580,6 +590,7 @@ impl ClaimShape for FactKey {
                 | FactKey::ActivationInputs(_)
                 | FactKey::RuntimeDemandInput(_)
                 | FactKey::IncomingInputSlot(_)
+                | FactKey::ReturnReceivers(_)
         )
     }
 }
@@ -663,10 +674,13 @@ pub(crate) enum AnswerUse {
 }
 
 /// One reader's accumulated use of the facts it consults while it runs:
-/// every answer available to read, and every answer it must still wait for.
-#[derive(Debug, Clone)]
+/// every answer available to read, every answer it must still wait for, and
+/// every job whose answer is one fixpoint with its own. All three are the
+/// run's: a walk that is given up gives up its collector and leaves nothing.
+#[derive(Debug)]
 pub(crate) struct UseCollector {
     reader: Job,
+    partners: PartnerJoins<Job>,
     reads: Vec<FactUse<FactKey>>,
     waits: HashSet<FactUse<FactKey>>,
 }
@@ -675,6 +689,7 @@ impl UseCollector {
     pub(crate) fn new(reader: Job) -> Self {
         Self {
             reader,
+            partners: PartnerJoins::default(),
             reads: Vec::new(),
             waits: HashSet::default(),
         }
@@ -688,12 +703,10 @@ impl UseCollector {
         self.waits.insert(FactUse::current(fact));
     }
 
-    /// Classifies `fact` through [`World::answer_use`] without recording it.
-    pub(crate) fn classify(&self, world: &World, fact: FactKey) -> AnswerUse {
-        let mut joins = PartnerJoins::default();
-        let answer = world.answer_use(&self.reader, fact, &mut joins);
-        world.work_graph.join_partners(joins);
-        answer
+    /// Classifies `fact` through [`World::answer_use`] without recording a
+    /// read or a wait.
+    pub(crate) fn classify(&mut self, world: &World, fact: FactKey) -> AnswerUse {
+        world.answer_use(&self.reader, fact, &mut self.partners)
     }
 
     /// Records a read exactly as classified.
@@ -715,7 +728,10 @@ impl UseCollector {
         answer
     }
 
-    pub(crate) fn into_reads_waits(self) -> (Vec<FactUse<FactKey>>, HashSet<FactUse<FactKey>>) {
+    /// Ends the run: the partners it found join its group, and its reads and
+    /// waits are the job's.
+    pub(crate) fn into_reads_waits(self, world: &World) -> (Vec<FactUse<FactKey>>, HashSet<FactUse<FactKey>>) {
+        world.work_graph.join_partners(self.partners);
         (self.reads, self.waits)
     }
 
@@ -758,6 +774,9 @@ pub enum DerivationKey {
     /// The job's own answer -- the one its standing waits leave deriving.
     #[default]
     Job,
+    Module(ModuleId),
+    /// The `defstruct` of the module.
+    Struct(ModuleId),
     Function(FunctionId),
     Activation(ActivationKey),
     Executable(ExecutableKey),
@@ -806,6 +825,8 @@ impl SemanticOrd<Types> for DerivationKey {
         derivation_key_rank(self)
             .cmp(&derivation_key_rank(other))
             .then_with(|| match (self, other) {
+                (DerivationKey::Module(left), DerivationKey::Module(right))
+                | (DerivationKey::Struct(left), DerivationKey::Struct(right)) => left.cmp(right),
                 (DerivationKey::Function(left), DerivationKey::Function(right)) => left.cmp(right),
                 (DerivationKey::Activation(left), DerivationKey::Activation(right)) => left.semantic_cmp(right, types),
                 (DerivationKey::Executable(left), DerivationKey::Executable(right)) => left.semantic_cmp(right, types),
@@ -817,9 +838,11 @@ impl SemanticOrd<Types> for DerivationKey {
 fn derivation_key_rank(key: &DerivationKey) -> u8 {
     match key {
         DerivationKey::Job => 0,
-        DerivationKey::Function(_) => 1,
-        DerivationKey::Activation(_) => 2,
-        DerivationKey::Executable(_) => 3,
+        DerivationKey::Module(_) => 1,
+        DerivationKey::Struct(_) => 2,
+        DerivationKey::Function(_) => 3,
+        DerivationKey::Activation(_) => 4,
+        DerivationKey::Executable(_) => 5,
     }
 }
 
@@ -864,6 +887,8 @@ pub(crate) struct JobEffects {
     pub(crate) runtime_demand_input_contributions: Vec<(ExecutableKey, super::semantic::TargetDemandContribution)>,
     pub(crate) incoming_input_contributions:
         crate::fast_hash::HashMap<super::incoming_inputs::InputSlot, super::incoming_inputs::IncomingInputSources>,
+    pub(crate) return_receiver_contributions:
+        crate::fast_hash::HashMap<ExecutableKey, super::incoming_inputs::ReturnReceivers>,
     /// What the demand sent to each callee stands on, when that is less than
     /// everything the run read.
     pub(crate) send_reads: crate::fast_hash::HashMap<ExecutableKey, Vec<FactUse<FactKey>>>,
@@ -902,6 +927,32 @@ pub(crate) fn emit_job_diagnostic(tel: &impl crate::telemetry::Telemetry, diagno
 
 pub(crate) fn current_uses<F>(facts: impl IntoIterator<Item = F>) -> Vec<FactUse<F>> {
     facts.into_iter().map(FactUse::current).collect()
+}
+
+/// What a job waits for before it may refuse a program for what `reads` told
+/// it. An edit moves one fact at a time, so until each is settled the job may
+/// be holding the text of one edition against the definitions of another.
+/// Empty once the refusal stands.
+pub(crate) fn unsettled_grounds(world: &World, reads: &[FactKey]) -> Vec<FactUse<FactKey>> {
+    settled_uses(reads.iter().filter(|fact| !world.fact_is_settled(fact)).cloned())
+}
+
+/// Refuses the program with `diagnostic`, once what the job read is settled.
+pub(crate) fn refuse_when_settled(
+    world: &World,
+    tel: &impl crate::telemetry::Telemetry,
+    reads: Vec<FactKey>,
+    diagnostic: Diagnostic,
+) -> Result<JobEffects, FatalError> {
+    let waits = unsettled_grounds(world, &reads);
+    if waits.is_empty() {
+        return Err(emit_job_diagnostic(tel, diagnostic));
+    }
+    Ok(JobEffects {
+        reads: current_uses(reads),
+        waits,
+        ..JobEffects::default()
+    })
 }
 
 pub(crate) fn settled_uses<F>(facts: impl IntoIterator<Item = F>) -> Vec<FactUse<F>> {
@@ -1008,8 +1059,7 @@ impl World {
             // seed is demanded along with it.
             FactKey::ActivationAnalyzed(activation)
             | FactKey::ReturnType(activation)
-            | FactKey::ReturnForInputs(activation, _)
-            | FactKey::CallSiteTargets(CallSiteKey { activation, .. }) => {
+            | FactKey::ReturnForInputs(activation, _) => {
                 let activation = activation.clone();
                 let mut pokes = 0;
                 if let Some(seed) = self.seed_activation_producer(&activation) {
@@ -1085,6 +1135,12 @@ impl World {
                 self.record_reparked(tel, &job, &cause, ParkCause::Gate);
                 self.park_on_gates(job, &gates);
                 continue;
+            }
+            // The drain already established that the old dependencies cannot
+            // resolve. Only the new run can tell which ones still apply.
+            if matches!(cause, JobStartCause::DeadWait(_)) {
+                self.work_graph.record_run_start(&cause);
+                return Some((job, cause));
             }
             let mut joins = PartnerJoins::default();
             let missing_reads = self.concluded_reads_missing(&job, &mut joins);
@@ -1210,6 +1266,7 @@ impl World {
                 executable.clone(),
                 TransportLayoutPart::Body,
             )),
+            FactKey::MaterializedExecutable(executable) => Some(Job::DeriveMaterializedExecutable(executable.clone())),
             FactKey::InputDemand(function) => Some(Job::DeriveInputDemand(*function)),
             FactKey::EntryDispatch(function) => Some(Job::PlanEntryDispatch(*function)),
             FactKey::ExpandedFunctionSource(function) => match self.generated_owner(*function) {
@@ -1221,15 +1278,13 @@ impl World {
             }
             FactKey::ActivationAnalyzed(activation)
             | FactKey::ReturnType(activation)
-            | FactKey::ReturnForInputs(activation, _)
-            | FactKey::CallSiteTargets(CallSiteKey { activation, .. }) => {
-                Some(Job::AnalyzeActivation(activation.clone()))
-            }
+            | FactKey::ReturnForInputs(activation, _) => Some(Job::AnalyzeActivation(activation.clone())),
             FactKey::ExecutableFacts(executable) => Some(Job::DeriveExecutableFacts(executable.clone())),
-            FactKey::CallableConstructionTarget(key) => Some(Job::DeriveCallableConstructionTarget(key.clone())),
-            FactKey::RuntimeDemand(executable) | FactKey::RuntimeDemandInputs(executable) => {
-                Some(Job::DeriveRuntimeDemand(executable.clone()))
-            }
+            FactKey::CallableConstructionTargets(key) => Some(Job::DeriveCallableConstructionTargets(key.clone())),
+            FactKey::UnseenCaller(key) => Some(Job::DeriveUnseenCaller(key.clone())),
+            FactKey::RuntimeDemand(executable)
+            | FactKey::RuntimeDemandInputs(executable)
+            | FactKey::ReturnReceivers(executable) => Some(Job::DeriveRuntimeDemand(executable.clone())),
             FactKey::IncomingInputSlot(slot) => Some(Job::DeriveRuntimeDemand(slot.executable.clone())),
             _ => None,
         }
@@ -1252,8 +1307,14 @@ impl World {
     /// between members of a cycle seats a key, and its arrow cannot state the
     /// slots its cycle supplies. The seed is never its producer.
     fn seed_activation_producer(&self, activation: &ActivationKey) -> Option<Job> {
-        (activation.seat.is_none() && !self.has_fact(&FactKey::ActivationInputs(activation.clone())))
+        self.awaits_its_seed(activation)
             .then(|| Job::SeedActivation(activation.clone()))
+    }
+
+    /// Whether nothing claims `activation` or supplies its inputs, and its key
+    /// states them all: whoever needs it needs its seed.
+    pub(crate) fn awaits_its_seed(&self, activation: &ActivationKey) -> bool {
+        activation.seat.is_none() && !self.has_fact(&FactKey::ActivationInputs(activation.clone()))
     }
 
     fn demand_producer_if_needed(&mut self, job: Job, target_fact: &FactKey, reason: WorkStartReason) -> bool {

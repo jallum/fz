@@ -1,6 +1,5 @@
 #---
 # purpose: comparing two atoms with `<`, whether they are literals, arguments or list elements, answers as Elixir orders atoms and places no list cell of its own
-# kind: run
 # count: memory
 #---
 #

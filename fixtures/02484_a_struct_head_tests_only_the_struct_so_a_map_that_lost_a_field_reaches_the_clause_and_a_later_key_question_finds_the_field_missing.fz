@@ -1,0 +1,35 @@
+#---
+# purpose: "a head %S{} tests only __struct__, as Elixir does at run time, so a map that lost a field passes the head and a later question about the literal key takes the miss edge: lit/1 answers 'no a' for Map.delete(%S{}, :a) and 'has a' for %S{}, and bind/1 answers :no_b for a struct that lost b and {:b, 2} for one that kept it"
+# oracle: self
+# oracle.stamp: 99f18301d01d1df9
+# root: main/0
+#---
+defmodule S do
+  defstruct a: 1, b: 2
+end
+
+defmodule Main do
+  def lit(%S{} = s) do
+    case s do
+      %{a: _} -> "has a"
+      _ -> "no a"
+    end
+  end
+
+  def bind(%S{} = s) do
+    case s do
+      %{b: b} -> {:b, b}
+      _ -> :no_b
+    end
+  end
+
+  def main() do
+    IO.puts(lit(%S{}))
+    IO.puts(lit(Map.delete(%S{}, :a)))
+    IO.inspect(bind(%S{}))
+    IO.inspect(bind(Map.delete(%S{}, :b)))
+    IO.inspect(bind(%S{b: nil}))
+  end
+end
+
+Main.main()

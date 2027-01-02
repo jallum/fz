@@ -1,5 +1,5 @@
-use super::namespace::ImportOf;
-use super::{BindingId, FunctionMap, ModuleId, ModuleMap, NamespaceStore, NamespaceSymbol, TypeName};
+use super::namespace::{ENCLOSING_MODULE, ImportOf};
+use super::{BindingId, FunctionMap, ModuleId, ModuleMap, NamespaceStore, NamespaceSymbol, QuotedSourceRoot, TypeName};
 
 #[test]
 fn compiler2_namespace_type_binding_coexists_with_a_value_of_the_same_name() {
@@ -370,4 +370,78 @@ fn compiler2_namespace_one_pass_shows_a_names_live_bindings_and_answers_for_an_i
         vec![(NamespaceSymbol::Function(kernel_max), Some(kernel))]
     );
     assert!(import.brings_in(2));
+}
+
+#[test]
+fn an_attribute_is_read_in_the_module_that_sets_it_and_not_in_one_inside_it() {
+    let mut modules = ModuleMap::new();
+    let mut functions = FunctionMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let outer = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Outer").unwrap());
+    let inner = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Outer.Inner").unwrap());
+    let helper = functions.reference(outer, None, "helper", 0);
+
+    let in_outer = namespaces.bind(BindingId::END, ENCLOSING_MODULE, NamespaceSymbol::Module(outer));
+    let in_outer = namespaces.bind(in_outer, "helper", NamespaceSymbol::Function(helper));
+    let in_outer = namespaces.bind(in_outer, "@size", NamespaceSymbol::Splice(QuotedSourceRoot::empty()));
+    let in_inner = namespaces.bind(in_outer, ENCLOSING_MODULE, NamespaceSymbol::Module(inner));
+
+    assert!(namespaces.lookup_attribute(in_outer, "@size").is_some());
+    assert!(
+        namespaces.lookup_attribute(in_inner, "@size").is_none(),
+        "the outer module's attribute is not the inner one's"
+    );
+    assert_eq!(
+        namespaces.lookup(in_inner, "helper"),
+        Some(&NamespaceSymbol::Function(helper)),
+        "every other name of the outer module still reaches the inner one"
+    );
+
+    let set_in_inner = namespaces.bind(in_inner, "@size", NamespaceSymbol::Splice(QuotedSourceRoot::empty()));
+    assert!(namespaces.lookup_attribute(set_in_inner, "@size").is_some());
+}
+
+#[test]
+fn unbinding_a_name_leaves_the_scope_as_if_it_had_never_been_bound() {
+    let mut modules = ModuleMap::new();
+    let mut functions = FunctionMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let module = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Shape").unwrap());
+    let size = NamespaceSymbol::Function(functions.reference(module, None, "size", 1));
+
+    let start = namespaces.bind(BindingId::END, "Shape", NamespaceSymbol::Module(module));
+    let documented = namespaces.bind(start, "@doc", NamespaceSymbol::Module(module));
+    let named = namespaces.bind(documented, "size", size.clone());
+    let undocumented = namespaces.bind(start, "size", size);
+
+    assert_eq!(namespaces.unbind(documented, "@doc"), start);
+    assert_eq!(
+        namespaces.unbind(named, "@doc"),
+        undocumented,
+        "what was bound after the name stays bound"
+    );
+    assert_eq!(namespaces.unbind(start, "@doc"), start, "a name never bound");
+}
+
+#[test]
+fn scopes_that_differ_only_in_attributes_are_told_from_those_that_bind_another_name() {
+    let mut modules = ModuleMap::new();
+    let mut functions = FunctionMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let module = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Shape").unwrap());
+    let size = NamespaceSymbol::Function(functions.reference(module, None, "size", 1));
+
+    let start = namespaces.bind(BindingId::END, "Shape", NamespaceSymbol::Module(module));
+    let documented = namespaces.bind(start, "@doc", NamespaceSymbol::Module(module));
+    let named = namespaces.bind(start, "size", size.clone());
+    let documented_and_named = namespaces.bind(documented, "size", size);
+
+    assert!(namespaces.differ_only_in_attributes(start, start));
+    assert!(namespaces.differ_only_in_attributes(start, documented));
+    assert!(
+        namespaces.differ_only_in_attributes(documented_and_named, named),
+        "the attribute may stand below another name"
+    );
+    assert!(!namespaces.differ_only_in_attributes(start, named));
+    assert!(!namespaces.differ_only_in_attributes(named, documented));
 }

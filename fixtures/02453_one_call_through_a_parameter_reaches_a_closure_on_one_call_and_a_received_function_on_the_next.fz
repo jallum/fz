@@ -1,0 +1,25 @@
+#---
+# purpose: a function that calls its parameter reaches the closure literal it is given once and the received function it is given next
+# oracle: self
+# oracle.stamp: c7d9c57191ed5611
+#---
+
+defmodule Main do
+  def pick(0), do: fn x -> x + 1 end
+
+  def pick(_) do
+    receive do
+      g when is_function(g, 1) -> g
+    end
+  end
+
+  def run(f), do: f.(5)
+
+  def main() do
+    send(self(), fn x -> x + 20 end)
+    IO.inspect(run(pick(0)))
+    IO.inspect(run(pick(1)))
+  end
+end
+
+Main.main()

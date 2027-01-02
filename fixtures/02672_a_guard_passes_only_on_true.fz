@@ -1,0 +1,15 @@
+#---
+# purpose: "a guard that answers a constant other than true does not pass, and its clause hides no other and is hidden by none"
+# oracle: self
+# oracle.stamp: 855630975aade6d4
+#---
+defmodule M do
+  def k(x) when :yes, do: {:atom, x}
+  def k(x) when 1, do: {:number, x}
+  def k(x) when nil, do: {nil, x}
+  def k(x) when false, do: {false, x}
+  def k(1), do: :one
+  def k(_), do: :other
+end
+
+IO.inspect({M.k(1), M.k(2)})

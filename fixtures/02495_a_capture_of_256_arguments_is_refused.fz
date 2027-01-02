@@ -1,0 +1,6 @@
+#---
+# purpose: A capture of a function with 256 arguments is refused at compile time: a function takes at most 255.
+# expect: diagnostic
+# diagnostic.code: parse/too-many-arguments
+#---
+def main(), do: IO.inspect(&Enum.foo/256)

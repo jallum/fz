@@ -1,8 +1,10 @@
 use super::*;
+use crate::compiler2::body::{ControlEntryId, LoweredBody};
 use crate::compiler2::semantic::{
-    CallSiteResolution, CallSiteSummary, CallTargetSummary, EntryReachability, SelectedCallee,
+    CallSiteAnswer, CallSiteSummary, CallTargetSummary, EntryReachability, NoReturnWhy, PathResult, SelectedCallee,
 };
 use crate::compiler2::transport::{LaneId, TransportCarrier};
+use crate::compiler2::world::ConcludedReturn;
 use crate::compiler2::{ActivationKey, FunctionId};
 use crate::fz_ir::{ExternAbi, ExternTy};
 use crate::telemetry::ConfiguredTelemetry;
@@ -17,8 +19,9 @@ fn generic_extern_effects_do_not_depend_on_privileged_symbol_spellings() {
         ret: crate::fz_ir::ExternReturn::Scalar(ExternTy::Unit),
         raises: None,
         projects: None,
+        borrows: false,
     };
-    let empty_body = LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), 0);
+    let empty_body = PrunedBody::keeping_all(&LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), 0));
     let expected_local = EffectSummary {
         observable: true,
         ..EffectSummary::default()
@@ -187,11 +190,15 @@ fn try_materialize_closure_edge(
         activation: caller.activation.clone(),
         callsite,
     };
-    let targets_return = evidence.summary_targets_return();
+    let returned = if evidence.summary_targets_return() {
+        PathResult::Value(int)
+    } else {
+        PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns)
+    };
     if !matches!(evidence, ClosureCallEvidence::Unnamed) {
         world.define_callsite_summary(
             key,
-            CallSiteResolution::Resolved(CallSiteSummary {
+            CallSiteAnswer::Resolved(CallSiteSummary {
                 last_resort: None,
                 targets: [302, 303]
                     .into_iter()
@@ -204,10 +211,10 @@ fn try_materialize_closure_edge(
                         activation_inputs: None,
                         extern_params: None,
                         extern_projects: None,
-                        return_ty: targets_return.then_some(int),
+                        return_ty: returned,
                     })
                     .collect(),
-                return_ty: targets_return.then_some(int),
+                return_ty: returned,
             }),
         );
     }
@@ -217,9 +224,10 @@ fn try_materialize_closure_edge(
         trimmed: Default::default(),
         input_rows: Vec::new(),
         entry_reachability: EntryReachability::new(Vec::new()),
-        answering_clauses: Vec::new(),
+        clause_outcomes: Default::default(),
         reachable_entries: Vec::new(),
         unreachable_call_tails: Vec::new(),
+        unanswered_callsites: Vec::new(),
         callsites: Vec::new(),
         value_types: {
             let mut value_types = ValueMap::for_values(3);
@@ -261,7 +269,12 @@ fn try_materialize_closure_edge(
             callsite,
         })
         .cloned()
-        .map(|summary| HashMap::from_iter([(callsite, summary)]))
+        .map(|summary| {
+            world
+                .settle_callsite(&tel, summary)
+                .expect("every return of the call is known")
+        })
+        .map(|summary| IndexMap::from_iter([(callsite, summary)]))
         .unwrap_or_default();
     let edge = materialize_closure_call_edge(
         &mut world,
@@ -278,7 +291,6 @@ fn try_materialize_closure_edge(
         result_value,
         &ControlDestination::Return,
         &[],
-        &LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), 0),
     );
     (world, edge)
 }
@@ -382,7 +394,7 @@ end
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let seen = match entry.origin {
                 BackendEntryOrigin::ReceiveOutcome => &mut outcomes,
                 BackendEntryOrigin::Handler => &mut handlers,
@@ -441,7 +453,7 @@ fn case_arm_parameter_lanes(arm_body: &str) -> Vec<usize> {
             continue;
         };
         for entry in entries
-            .iter()
+            .values()
             .filter(|entry| entry.origin == BackendEntryOrigin::Branch)
         {
             lanes.extend(
@@ -505,7 +517,6 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
     let lowered = world.lowered_body(caller);
     let LoweredBody::Clauses { entries, .. } = &*lowered;
     let LoweredTail::DirectCall {
-        callsite,
         dest: ControlDestination::Return,
         ..
     } = entries[0].tail
@@ -516,16 +527,27 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
         trimmed: Default::default(),
         input_rows: vec![Rc::from([])],
         entry_reachability: EntryReachability::new(vec![0]),
-        answering_clauses: Vec::new(),
+        clause_outcomes: Default::default(),
         reachable_entries: vec![entry],
         unreachable_call_tails: proven.then_some(entry).into_iter().collect(),
+        unanswered_callsites: Vec::new(),
         callsites: Vec::new(),
         value_types: ValueMap::for_values(1),
     };
     let lower_edges = |world: &mut World, analysis: ActivationAnalysis| {
-        let facts =
-            super::super::super::executable_facts::project_executable_facts(world, &telemetry, &executable, analysis);
-        let pruned = facts.pruned_body();
+        let facts = super::super::super::executable_facts::project_executable_facts(
+            world,
+            &telemetry,
+            &executable,
+            analysis,
+            ConcludedReturn::NoBaseCase,
+            IndexMap::default(),
+        );
+        if let Err(refused) =
+            super::super::executable_facts::refuse_calls_reaching_nothing(world, &telemetry, &executable, &facts)
+        {
+            return (facts, Err(refused));
+        }
         let edges = materialize_call_edges(
             world,
             &telemetry,
@@ -533,27 +555,24 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
             &TransportLayouts::default(),
             &executable,
             facts.analysis(),
+            &IndexMap::default(),
             &HashMap::default(),
-            &HashMap::default(),
-            &pruned.body,
-            &pruned.original_entry_ids,
+            facts.pruned_body(),
         );
         (facts, edges)
     };
     let (live, edges) = lower_edges(world, analysis(false));
-    assert!(live.pruned_body().body.callsite_tail(callsite).is_some());
-    assert!(edges.is_err(), "an unproven missing target is still diagnosed");
+    assert_eq!(live.pruned_body().entries[&entry].tail, entries[0].tail);
+    assert!(
+        edges.is_err(),
+        "an unproven missing target is refused with the executable's facts, before any edge is built"
+    );
 
     let (proven, edges) = lower_edges(world, analysis(true));
     assert!(edges.unwrap().unwrap().is_empty());
-    let lowered = &proven.pruned_body().body;
-    let LoweredBody::Clauses {
-        entries: pruned_entries,
-        ..
-    } = lowered;
-    assert_eq!(pruned_entries[0].steps, entries[0].steps);
-    assert!(matches!(pruned_entries[0].tail, LoweredTail::Unreachable));
-    assert!(lowered.callsite_tail(callsite).is_none());
+    let kept = &proven.pruned_body().entries[&entry];
+    assert_eq!(kept.steps, entries[0].steps);
+    assert_eq!(kept.tail, LoweredTail::Unreachable);
     assert_eq!(
         compiler.run_root_interp(root),
         Ok(42),

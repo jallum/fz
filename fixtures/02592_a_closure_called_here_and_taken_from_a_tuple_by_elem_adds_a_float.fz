@@ -1,0 +1,15 @@
+#---
+# purpose: "A closure called here with an integer is also returned by elem and called with a float"
+# kind: run
+# oracle: self
+# oracle.stamp: 00fb8220bfcaf995
+#---
+defmodule Main do
+  def main() do
+    h = fn x -> x + 1 end
+    IO.inspect(h.(1))
+    g = elem({h, 1}, 0)
+    IO.inspect(g.(2.5))
+  end
+end
+Main.main()

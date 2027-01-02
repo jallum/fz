@@ -13,6 +13,7 @@
 
 use fz_runtime::any_value::Stored;
 
+use crate::ast::Var;
 use crate::source::{SourceMap, Span};
 
 use super::drive::JobEffects;
@@ -39,6 +40,10 @@ pub(crate) fn is_evaluator_name(name: &str) -> bool {
     name.starts_with(EVALUATOR_PREFIX)
 }
 
+/// The head of the call that builds an unquote fragment. A name no source can
+/// write, so only an evaluator holds one.
+pub(crate) const FRAGMENT_HEAD: &str = "unquote fragment";
+
 const EVALUATOR_PREFIX: &str = "__definition_time_";
 
 /// What the evaluator's macro makes of the source it holds.
@@ -47,29 +52,31 @@ pub(crate) enum Evaluation<'a> {
     /// The quoted code that rebuilds the value of the expression, by the
     /// library function that escapes it, given as its module and name.
     Escape(&'a str, &'a str),
-    /// The quoted code of the source itself, with each `unquote` in it
-    /// replaced by its value.
-    Quote,
+    /// The source itself, a definition, as quoted code, with each `unquote` in
+    /// it replaced by its value. The rest stays as the source wrote it, so its
+    /// variables are its own and not a macro's, as with Elixir's
+    /// `Macro.escape(source, unquote: true)`.
+    Fragment,
     /// `nil`, once the source has run: what the source evaluates to is not
     /// wanted, so it need not be code or anything a quote can hold.
     Run,
-    /// The source is run for the names it binds: the quoted list of the
+    /// The source is run for the variables it binds: the quoted list of the
     /// values it leaves them with, in order.
-    Bind(&'a [String]),
+    Bind(&'a [Var]),
 }
 
 /// A variable the module body has bound, with the quoted code that rebuilds
-/// its value.
+/// its value, or that raises when no code can.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BodyBinding {
-    pub(crate) name: String,
+    pub(crate) var: Var,
     pub(crate) value: QuotedSourceRoot,
 }
 
 /// The names `expr` reads and binds, as a statement of a module body.
 pub(crate) fn names_of(expr: &QuotedSourceRoot, sources: &SourceMap) -> Result<BlockNames, QuotedSourceError> {
     let decoded = decode_standalone_expr(&expr.cursor(), None, sources)?;
-    Ok(block_names(&decoded.node))
+    Ok(block_names(&decoded))
 }
 
 /// `defmacro <name>(), do: <what the evaluation makes>`, published as
@@ -102,21 +109,23 @@ pub(crate) fn evaluator(
     };
     let evaluated = match evaluation {
         Evaluation::Escape(module, function) => escape(module, function, expr.root()),
-        Evaluation::Quote => {
-            let quoted = builder.list(&[builder.keyword("do", expr.root())]);
-            builder.call("quote", &meta, &[quoted])
+        Evaluation::Fragment => builder.call(FRAGMENT_HEAD, &meta, &[expr.root()]),
+        Evaluation::Run => {
+            let dropped = builder.call("=", &meta, &[builder.user_variable("_", &meta), expr.root()]);
+            builder.call("__block__", &meta, &[dropped, builder.atom("nil")])
         }
-        Evaluation::Run => builder.call("__block__", &meta, &[expr.root(), builder.atom("nil")]),
-        Evaluation::Bind(names) => {
-            let values: Vec<_> = names.iter().map(|name| builder.user_variable(name, &meta)).collect();
-            let escaped = escape("Macro", "escape", builder.list(&values));
+        Evaluation::Bind(vars) => {
+            // No source wrote these reads, so they stand at no place in it.
+            let unwritten = QuotedSourceMetadata::default();
+            let values: Vec<_> = vars.iter().map(|var| builder.variable(var, &unwritten)).collect();
+            let escaped = escape("Kernel.Utils", "body_values", builder.list(&values));
             builder.call("__block__", &meta, &[expr.root(), escaped])
         }
     };
     let mut statements: Vec<_> = bindings
         .iter()
         .map(|binding| {
-            let variable = builder.user_variable(&binding.name, &meta);
+            let variable = builder.variable(&binding.var, &meta);
             builder.call("=", &meta, &[variable, binding.value.root()])
         })
         .collect();

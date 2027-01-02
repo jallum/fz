@@ -35,6 +35,8 @@ pub struct FzBsField {
 enum Segment<'a> {
     /// The low `bits` bits of `word`, most significant first.
     Word { word: u64, bits: u32 },
+    /// A word and its sign extension in the field's byte order.
+    WideInteger { value: u64, bits: u64, endian: Endian },
     /// A scalar value's encoding, whole bytes.
     Encoded { bytes: [u8; 4], len: usize },
     /// The first `bits` bits of a bitstring's bytes.
@@ -78,9 +80,12 @@ impl<'a> Segment<'a> {
         let endian = Endian::from_tag(endian_tag);
         match (ty, operand) {
             (BitType::Integer, Operand::Word(value)) => {
-                let bits = size.unwrap_or(8) * unit;
+                let bits = size
+                    .unwrap_or(8)
+                    .checked_mul(unit)
+                    .ok_or_else(|| "integer segment size overflows its unit".to_string())?;
                 if bits > 64 {
-                    return Err(format!("integer field too wide: {bits}"));
+                    return Ok(Segment::WideInteger { value, bits, endian });
                 }
                 let masked = if bits < 64 { value & ((1u64 << bits) - 1) } else { value };
                 Ok(Segment::Word {
@@ -131,6 +136,7 @@ impl<'a> Segment<'a> {
     fn bit_len(&self) -> u64 {
         match self {
             Segment::Word { bits, .. } => *bits as u64,
+            Segment::WideInteger { bits, .. } => *bits,
             Segment::Encoded { len, .. } => *len as u64 * 8,
             Segment::Bits { bits, .. } => *bits,
         }
@@ -139,6 +145,18 @@ impl<'a> Segment<'a> {
     fn write(&self, sink: &mut BitSink<'_>) {
         match self {
             Segment::Word { word, bits } => sink.write_bits(*word, *bits),
+            Segment::WideInteger { value, bits, endian } => {
+                let extension = value.cast_signed().is_negative();
+                let high_bits = *bits - 64;
+                let low_word = apply_endian_for_write(*value, 64, *endian);
+                if endian.is_big() {
+                    sink.write_repeated_bit(extension, high_bits);
+                    sink.write_bits(low_word, 64);
+                } else {
+                    sink.write_bits(low_word, 64);
+                    sink.write_repeated_bit(extension, high_bits);
+                }
+            }
             Segment::Encoded { bytes, len } => sink.write_bytes(&bytes[..*len]),
             Segment::Bits { bytes, bits } => sink.write_bit_range(bytes, 0, *bits),
         }

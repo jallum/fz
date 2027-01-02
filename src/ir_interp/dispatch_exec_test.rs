@@ -3,7 +3,7 @@ use crate::ast::{Pattern, Spanned, Var};
 use crate::compiler2::ValueId;
 use crate::compiler2::World;
 use crate::compiler2::transport::{LaneDescr, ShapeDescr, ShapeId, TransportClass, TransportLayout};
-use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
+use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
 use fz_runtime::counting::Counting;
 
 /// A head over `input_count` inputs, one row per clause and one pattern per
@@ -17,7 +17,7 @@ fn plan_over_inputs(input_count: usize, rows: Vec<Vec<Pattern>>) -> PatternDispa
                 patterns: patterns.into_iter().map(Spanned::dummy).collect(),
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: body_id as u32,
+                target: RowTarget::Body(body_id as u32),
             })
             .collect(),
     ))
@@ -40,7 +40,7 @@ fn entry_plan_pinning_input_zero() -> PatternDispatchPlan<Ty> {
             ],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }],
         vec![(Var::user("want"), 0)],
     ))

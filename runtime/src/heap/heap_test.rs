@@ -242,6 +242,16 @@ impl Heap {
         *collected.stats()
     }
 
+    /// Collect `generation`, whatever the heap's sizing rule would choose, and
+    /// keep what the collection measured.
+    pub(crate) fn collect_generation_stats(
+        &mut self,
+        generation: Generation,
+        roots: &mut (impl Roots + ?Sized),
+    ) -> GcStats {
+        *self.collect_generation(generation, roots).stats()
+    }
+
     /// Collect with at most one root, given as tagged heap bits (null for no
     /// root); the slot holds the forwarded bits afterwards. The from-space is
     /// released when the returned collection is dropped.
@@ -1682,9 +1692,9 @@ fn survivors_past_the_table_are_copied_into_table_max_blocks() {
     assert_eq!(stats.blocks_after as usize, h.old_blocks.len());
 }
 
-/// The table-max blocks collections filled return to the pool when a major
-/// collection releases them, and the tip the next collection installs is one
-/// of them.
+/// The table-max blocks a heap fills return to the pool when a collection
+/// releases them, and the next table-max tip the heap climbs to is one of
+/// them, not fresh space.
 #[test]
 fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
     let mut h = tuple_chain_heap(SIZE_TABLE[0]);
@@ -1710,7 +1720,7 @@ fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
         table_max.len() >= 5,
         "both collections left table-max blocks old: the major's chain and the minor's, which resumed in the major's last"
     );
-    let held: Vec<*mut u8> = h
+    let mut held: Vec<*mut u8> = h
         .old_blocks
         .iter()
         .chain(&h.young_blocks)
@@ -1725,11 +1735,40 @@ fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
         pool_footprint().idle_bytes >= table_max.len() * TABLE_CEILING,
         "the released table-max blocks rest in the pool"
     );
+    held.extend(h.old_blocks.iter().chain(&h.young_blocks).map(|block| block.start));
+    held.push(h.block_start);
     h.collect_stats(&mut roots);
-    assert_eq!(h.block_size, TABLE_CEILING, "the tip is a table-max block");
+    while h.block_size < TABLE_CEILING {
+        allocate_garbage_cells(&mut h, 1);
+    }
     assert!(
         held.contains(&h.block_start),
-        "the fresh tip is a block the heap held before the collection released them"
+        "the table-max tip is a block the heap held before a collection released it"
+    );
+}
+
+/// A binary a minor collection promotes and that then dies is freed only by a
+/// major collection. Its off-heap bytes are old bytes like any other: dead old
+/// binaries reaching `MAJOR_GROWTH_FACTOR` times what the last major collection
+/// left make the next collection major, though the heap's own bytes barely grow.
+#[test]
+fn binaries_that_die_old_are_freed_by_a_major_collection_they_make_due() {
+    const ROUNDS: usize = 20;
+    const BINARY: usize = 100_000;
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut most_held = 0;
+    for _ in 0..ROUNDS {
+        let binary = h.alloc_bitstring_with(BINARY, (BINARY * 8) as u64, |dest| dest.fill(MaybeUninit::new(1)));
+        let mut roots = [heap_ref(heap_object_word(
+            binary.heap_addr().expect("a shared binary's view"),
+            ValueKind::BINVIEW,
+        ))];
+        h.collect_stats(&mut roots);
+        most_held = most_held.max(h.binary_budget.held_binary_bytes());
+    }
+    assert!(
+        most_held <= (MAJOR_GROWTH_FACTOR + 1) * BINARY,
+        "the old generation held {most_held} binary bytes, though one binary of {BINARY} is live at a time"
     );
 }
 
@@ -1791,28 +1830,92 @@ fn the_heaps_blocks_hold_the_live_bytes_and_a_bounded_amount_of_dead_old_data() 
     assert!(seen.contains(&Generation::Minor) && seen.contains(&Generation::Major));
 }
 
-/// A heap holding more than the largest pooled block still allocates its
-/// young data in a pooled block and collects after filling one, so a large
-/// live set does not make each collection obtain and return a large block.
+/// Allocate `cells` garbage cons cells: young bytes nothing keeps.
+fn allocate_garbage_cells(h: &mut Heap, cells: usize) {
+    for i in 0..cells {
+        alloc_int_list_cons(h, i as i64, EMPTY_LIST);
+    }
+}
+
+/// A minor collection that keeps K bytes makes the next collection due after
+/// 3K more: the young budget is sized from what survives, not from everything
+/// the heap holds.
 #[test]
-fn a_large_heaps_young_generation_is_one_pooled_block() {
+fn the_young_budget_is_three_times_the_bytes_the_last_minor_collection_kept() {
+    let kept_cells = 1000;
     let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
     let mut tail = EMPTY_LIST;
-    for i in 0..(TABLE_CEILING / 16 * 2) {
+    for i in 0..kept_cells {
         tail = alloc_int_list_cons(&mut h, i as i64, tail);
     }
     let mut roots = [heap_ref(tail)];
-    h.collect_stats(&mut roots);
-    assert!(h.live_baseline > TABLE_CEILING);
-    assert_eq!(h.block_size, TABLE_CEILING, "the fresh tip is the largest pooled block");
-    assert!(!h.should_gc());
-    for i in 0..(TABLE_CEILING / 16) {
-        alloc_int_list_cons(&mut h, i as i64, EMPTY_LIST);
+    let stats = h.collect_stats(&mut roots);
+    assert_eq!(stats.generation, Generation::Minor);
+    assert_eq!(stats.copied_bytes as usize, kept_cells * 16);
+
+    allocate_garbage_cells(&mut h, 3 * kept_cells - 1);
+    assert!(!h.should_gc(), "one cell short of three times the kept bytes");
+    allocate_garbage_cells(&mut h, 1);
+    assert!(h.should_gc(), "three times the kept bytes make a collection due");
+}
+
+/// A minor collection that keeps nothing new leaves a heap holding L old bytes
+/// a budget of L/8: a large old generation is not collected after every few
+/// bytes, and is not waited on for L more either.
+#[test]
+fn an_eighth_of_the_old_bytes_is_the_least_young_budget() {
+    let old_cells = 4096;
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut tail = EMPTY_LIST;
+    for i in 0..old_cells {
+        tail = alloc_int_list_cons(&mut h, i as i64, tail);
     }
+    let mut roots = [heap_ref(tail)];
+    assert_eq!(h.collect_stats(&mut roots).generation, Generation::Minor);
+    assert_eq!(h.collect_stats(&mut roots).generation, Generation::Major);
+    let idle = h.collect_stats(&mut roots);
+    assert_eq!(idle.generation, Generation::Minor);
+    assert_eq!(idle.copied_bytes, 0, "nothing young survived");
+    let old_bytes = old_cells * 16;
+    assert!(old_bytes / 8 > BUDGET_FLOOR, "the eighth is above the floor");
+
+    allocate_garbage_cells(&mut h, old_bytes / 8 / 16 - 1);
+    assert!(!h.should_gc(), "one cell short of an eighth of the old bytes");
+    allocate_garbage_cells(&mut h, 1);
+    assert!(h.should_gc(), "an eighth of the old bytes makes a collection due");
+}
+
+/// A budget larger than the largest pooled block is met with more pooled
+/// blocks: the fresh tip is the largest pooled block, and every block the young
+/// data fills is a pooled one (warm idle blocks first), however many the budget
+/// asks for; none is a block off the table.
+#[test]
+fn a_young_budget_past_the_largest_pooled_block_fills_pooled_blocks() {
+    let kept_cells = TABLE_CEILING / 32;
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut tail = EMPTY_LIST;
+    for i in 0..kept_cells {
+        tail = alloc_int_list_cons(&mut h, i as i64, tail);
+    }
+    let mut roots = [heap_ref(tail)];
+    assert_eq!(h.collect_stats(&mut roots).generation, Generation::Minor);
     assert!(
-        h.should_gc(),
-        "a collection is due once the pooled block's worth is allocated"
+        3 * kept_cells * 16 > TABLE_CEILING,
+        "the budget is past the largest pooled block"
     );
+    assert_eq!(h.block_size, TABLE_CEILING, "the fresh tip is the largest pooled block");
+
+    allocate_garbage_cells(&mut h, 3 * kept_cells - 1);
+    assert!(!h.should_gc(), "a pooled block's worth does not end the budget");
+    assert!(!h.young_blocks.is_empty(), "the young data spans more than the tip");
+    assert!(
+        h.young_blocks
+            .iter()
+            .all(|block| super::block_pool::is_pooled_capacity(block.capacity)),
+        "each filled young block is a pooled block"
+    );
+    allocate_garbage_cells(&mut h, 1);
+    assert!(h.should_gc(), "three times the kept bytes make a collection due");
 }
 
 /// To-space starts as a tip sized by a guess, the last live bytes. When the

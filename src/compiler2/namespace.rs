@@ -389,6 +389,88 @@ impl NamespaceStore {
             .find_map(|(bound, symbol)| (bound == name).then_some(symbol))
     }
 
+    /// The value the module `head` stands in last set for the attribute bound
+    /// as `name`. An attribute is its module's own, so the search ends where
+    /// the module's scope starts, at its own name.
+    pub(crate) fn lookup_attribute(&self, head: Namespace, name: &str) -> Option<&QuotedSourceRoot> {
+        self.named(head)
+            .take_while(|(bound, symbol)| *bound != ENCLOSING_MODULE || !matches!(symbol, NamespaceSymbol::Module(_)))
+            .find_map(|(bound, symbol)| match symbol {
+                NamespaceSymbol::Splice(value) if bound == name => Some(value),
+                _ => None,
+            })
+    }
+
+    /// `head` as it would be had the nearest `name` never been bound.
+    pub(crate) fn unbind(&mut self, head: Namespace, name: &str) -> Namespace {
+        let mut above = Vec::new();
+        let mut link = head;
+        while !link.is_end() {
+            let binding = self.binding(link).clone();
+            link = binding.prev;
+            if matches!(&binding.entry, Entry::Named { name: bound, .. } if bound == name) {
+                return above
+                    .into_iter()
+                    .rev()
+                    .fold(link, |head, entry| self.rebind(head, entry));
+            }
+            above.push(binding.entry);
+        }
+        head
+    }
+
+    fn rebind(&mut self, head: Namespace, entry: Entry) -> Namespace {
+        match entry {
+            Entry::Named {
+                name,
+                symbol: symbol @ NamespaceSymbol::Splice(_),
+                imported_from: None,
+            } => self.bind(head, name, symbol),
+            entry => self.push(head, entry),
+        }
+    }
+
+    /// Whether `left` and `right` hold the same entries once the module
+    /// attributes of both are left out, so that every other name means the
+    /// same in each.
+    pub(crate) fn differ_only_in_attributes(&self, left: Namespace, right: Namespace) -> bool {
+        let (mut left, mut right) = (left, right);
+        loop {
+            if left == right {
+                return true;
+            }
+            left = self.past_attributes(left);
+            right = self.past_attributes(right);
+            if left == right {
+                return true;
+            }
+            if left.is_end() || right.is_end() {
+                return false;
+            }
+            let (left_binding, right_binding) = (self.binding(left), self.binding(right));
+            if left_binding.entry != right_binding.entry {
+                return false;
+            }
+            (left, right) = (left_binding.prev, right_binding.prev);
+        }
+    }
+
+    /// `head`, or the nearest link back from it that binds no attribute.
+    fn past_attributes(&self, mut head: Namespace) -> Namespace {
+        while !head.is_end() {
+            let binding = self.binding(head);
+            if !matches!(&binding.entry, Entry::Named { name, .. } if name.starts_with('@')) {
+                break;
+            }
+            head = binding.prev;
+        }
+        head
+    }
+
+    fn binding(&self, link: Namespace) -> &Binding {
+        &self.bindings[link.0 as usize - 1]
+    }
+
     /// Whether `require` made `macro_function` callable by its qualified name
     /// in the chain from `head`.
     pub fn is_required_macro(&self, head: Namespace, macro_function: FunctionId) -> bool {

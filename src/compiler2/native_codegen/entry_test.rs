@@ -7,6 +7,7 @@ use cranelift_codegen::ir::{InstBuilder, InstructionData, Opcode, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use fz_runtime::any_value::CLOSURE_CAPTURES_OFFSET;
 use fz_runtime::counting::Counting;
+use fz_runtime::process_abi::PROCESS_REGION_TOP_OFFSET;
 
 /// User captures of the frame under test, behind the outer continuation.
 const USER_CAPTURES: usize = 2;
@@ -82,23 +83,21 @@ fn header_reads(func: &ir::Function) -> usize {
         .count()
 }
 
-/// The constants added to a value by the function's adds.
-fn added_constants(func: &ir::Function) -> Vec<i64> {
+/// The stores of a value into the region's top word.
+fn region_top_stores(func: &ir::Function) -> usize {
     instructions(func)
-        .filter_map(|inst| match inst {
-            InstructionData::Binary {
-                opcode: Opcode::Iadd,
-                args: [_, addend],
-            } => match func.dfg.insts[func.dfg.value_def(*addend).inst()?] {
-                InstructionData::UnaryImm {
-                    opcode: Opcode::Iconst,
-                    imm,
-                } => Some(imm.bits()),
-                _ => None,
-            },
-            _ => None,
+        .filter(|inst| {
+            matches!(inst, InstructionData::Store { opcode: Opcode::Store, offset, .. }
+                if i32::from(*offset) == PROCESS_REGION_TOP_OFFSET)
         })
-        .collect()
+        .count()
+}
+
+/// The comparisons and selects of a function: the choices it makes.
+fn choices(func: &ir::Function) -> usize {
+    instructions(func)
+        .filter(|inst| matches!(inst.opcode(), Opcode::Icmp | Opcode::Select | Opcode::Brif))
+        .count()
 }
 
 /// The resume entry is compiled for one frame shape, so the capture count is
@@ -108,12 +107,20 @@ fn a_resume_entry_of_a_known_frame_shape_does_not_read_the_frame_header() {
     assert_eq!(header_reads(&resume_entry(false)), 0);
 }
 
-/// The frame's end, which the release compares with the heap's tip, is its
-/// address plus the size the compiler computed for the frame's shape.
+/// Giving back a resumed frame is one store of the frame's address into the
+/// region's top: no size, no compare with a tip, no choice.
 #[test]
-fn a_resume_entry_finds_the_frame_end_by_a_constant_size() {
-    let size = frame_shape().size() as i64;
-    assert!(added_constants(&resume_entry(false)).contains(&size));
+fn a_resume_entry_releases_its_frame_with_one_store_and_no_choice() {
+    let func = resume_entry(false);
+    assert_eq!(region_top_stores(&func), 1);
+    assert_eq!(choices(&func), 0, "{}", func.display());
+}
+
+/// A body frame is shared by every continuation of its body, so no resume
+/// releases it.
+#[test]
+fn a_body_frame_entry_does_not_release_its_frame() {
+    assert_eq!(region_top_stores(&resume_entry(true)), 0);
 }
 
 /// A shared body frame is wider than the continuation's own captures and is

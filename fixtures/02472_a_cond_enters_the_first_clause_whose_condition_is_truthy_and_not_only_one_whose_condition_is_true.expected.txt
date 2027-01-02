@@ -1,0 +1,6 @@
+1 truthy first
+0 truthy first
+"" truthy first
+[] truthy first
+nil falsy second
+false falsy second

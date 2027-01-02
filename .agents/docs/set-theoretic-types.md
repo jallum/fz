@@ -82,11 +82,14 @@ brands     which brand a value carries: top = "no constraint" (the unbranded
 `bitstring` and the lone second bit as `bitstring and not binary`. Both words
 are type names: `resolve.rs` registers `binary` and `bitstring`. A value is
 typed by the bits its construction adds (`Types::bitstring_of_len`, fed by
-`LoweredBitFieldSpec::bit_remainder`): known sizes that sum to whole bytes give
+`ast::bits_past_whole_bytes` over each segment's `LoweredBitFieldSpec::bit_remainder`): known sizes that sum to whole bytes give
 `binary`, any other known total gives `bitstring and not binary`, and a size
 known only at run time, or an unsized `bits` segment holding a value that is not
 a binary, gives `bitstring`. A literal and `<<>>` are `binary`. A match binds
-`rest :: binary` as `binary` and `rest :: bits` as `bitstring`.
+a `binary` or `bits` field as `bitstring_of_len` of the bits its own size and unit
+span: `rest :: binary` is a `binary` and an unsized `rest :: bits` is a `bitstring`.
+A pattern that is that one rest (`<<rest::binary>>`) reads no field: `rest` is the
+subject, at the subject's type met with `binary` (or `bitstring`).
 `Types::is_bitstring` asks whether every value of a type is a bitstring, which
 is what chooses a cursor for a matched rest.
 
@@ -127,8 +130,7 @@ when each of its positive and negative literals is also a literal of the
 other: the other only adds conditions, so dropping it changes no denotation
 (`A ∨ (A ∧ B) = A`; equal clauses cover each other, so `A ∨ A = A` is the
 same rule). Because of it, the negation of n clauses that share one negative
-literal is two clauses rather than 2^n; every map literal carries the
-struct-exclusion negative, so a union of n map literals negates this way.
+literal is two clauses rather than 2^n.
 `dnf_union` drops duplicate clauses and `dnf_neg` skips duplicate factors.
 
 The structural difference in `kernel/dnf.rs` intersects the left clauses with the
@@ -139,6 +141,28 @@ intersection also accepts repeated factors within its right operand.
 
 The persistence boundary (`Types::intern`) canonicalizes every descriptor
 entering the interner.
+
+Its first pass drops IDLE NEGATIVES (`axis::drop_idle_negatives`): a negative
+the rest of its clause is already disjoint from takes nothing away (`A ∧ ¬N =
+A` when `A ∧ N = ∅`), so it is dropped from the clause. "The rest" includes
+the other negatives, so a negative another one already covers goes too. An open
+map known to be no struct holds no atom under `__struct__`, so that map less
+`%Range{}` is the map itself, one id, not a second spelling with
+`& not(%Range{...})`. A
+negative is idle when its clause with that negative made positive denotes
+nothing, asked of the axis's own clause emptiness. It runs on the tuple,
+resource and map axes. The list normal form below already rewrites a list
+clause to the lists it denotes, so a subtraction that removes nothing is gone
+there too; the callable axis keeps what was written, for the reasons the
+absorption exclusion gives. A clause's negatives are put in canonical order
+first, and each is asked about against those still kept, so of two negatives
+that each make the other idle the first in that order stays, whatever order
+the operations wrote them in. A clause that names a type variable keeps its
+negatives: the kernel reads a variable as disjoint from every other value,
+and a substitution can undo that (`{α, int} \ {int, int}` is empty once `α` is
+`int`). The pass runs before the tuple normalizer, so a tuple clause it leaves
+a plain rectangle is carved with its siblings: `({int, int} \ {atom, atom}) ∨
+{int, atom}` is `{int, int | atom}`.
 
 `Types::widen_literals` maps a type to the same type with every finite atom set
 (a literal atom, a union of them, `true`, `false`, `nil`, `boolean`) replaced by
@@ -176,6 +200,17 @@ of the requested arity minus its negatives; with no arity named, arities past
 its negatives leave every field unconstrained, so the field is `any`. For
 example, the union of `tuple() \ {:a, any}` and `{:a, :a}` still admits
 `{:b, :c}`.
+
+Every projection is a set operation: it reads what the members of a type that
+have its shape hold, and a type with no such member holds nothing there, so the
+projection is `none`. The heads of `int` are `none`, and so are the fields of
+`int` read as a pair, what `int` holds at `:a`, and the payloads of a type with
+no resource; `none` itself projects to `none` everywhere. A type variable is a
+member of its own, disjoint from lists, tuples, maps and resources, so it adds
+nothing to any projection. Beside a member without the shape, a member with it
+answers alone: the heads of `int | [int]` are `int`. Whether a type has such a
+member at all is a separate question with its own answer (`has_list_shape`,
+`has_resource_shape`, `exact_tuple_arity`), never read off a projection.
 
 A map clause is the same product (`crates/fz-types/src/kernel/map_line.rs`).
 Its positive signatures meet in a `MapLine`: the entry (a type, and whether the
@@ -250,6 +285,27 @@ If the coordinate lacks a handle, the original rectangles already express
 the exact union. Outside the commit, the in-flight protocol of "Recursive
 types" handles re-entry while materializing the coordinate.
 
+Then the MAP NORMAL FORM (`Types::normalize_map_axis`): what a clause says about
+one key is said by that key's field, a type and whether the key may be absent. A
+negative that admits everything its clause holds except at one key is folded
+into that key's field, whether or not the clause already named it: `%{a: int |
+:x} \ %{a: int}` is `%{a: :x}`, and `map_top \ %{status: :ok}` is one field,
+`status`, optional and holding every value but `:ok`. A negative that cuts at two
+keys stays a negative, as it does on the tuple axis, and a clause that names a
+type variable keeps its negatives. A field that says what its key's domain
+already says is not written. Then two plain clauses that differ at one key only,
+one of them without it, become one clause in which the key is optional: the maps
+without `k` beside the maps whose `k` holds `T`. Dispatch asks for a key and then
+for its value, so the maps that miss `%{k: :v}` arrive in those two parts; stated
+as one clause, n clauses testing n different keys leave one clause that names n
+fields rather than 2^n clauses. Two clauses that both hold the key stay apart
+(`%{k: :a} ∨ %{k: :b}`), so a union of structs still lists each struct
+(`Types::listed_structs`). A clause that tests two keys misses in two parts that
+differ at both, which no one signature states, so clauses testing pairs of keys no
+other clause tests do multiply, as tuples and structs with that shape do.
+`display` writes a field that takes something from every map as what it takes:
+`not(%{:status: :ok})`.
+
 When deciding which list terminators survive a subtraction, the kernel constructs
 the difference between the allowed and excluded element types. A single positive
 constraint retains its element ID. The type world can then reuse the difference
@@ -258,6 +314,19 @@ change. An intersection built during the fold, an unsettled solver slot, or a
 cluster still being normalized takes the direct construction path. Each proof
 tests the difference for emptiness under its own recursive assumptions.
 
+A list signature holds its non-empty lists as one cell (`ConsSig`,
+`crates/fz-types/src/kernel/cell.rs`), in one of two forms. A SUMMARY cell
+(`ConsSig::summary`) has no tail: `head`, `elem` and `last` are what it says. An
+EXACT cell (`ConsSig::exact`) is a head and the interned tail that follows it;
+its `elem` and `last` are copies, which the constructor derives from the head
+and tail with `fold_tail`. The fields are private to that module, so every cell
+is written by one of its constructors, and a changed cell is a newly built one.
+A third entry, `ConsSig::with_copies_as_written`, stores the fields it is given
+without deriving the copies. `Descr::map_children`, the activation-key
+addressing of lists, the run-time envelope of a list, `unfold_folded` and the
+merge of cells that differ only in `head` write through it, so the copies in an
+exact cell they wrote can differ from what its head and tail give.
+
 A constructed list cell built by `Types::cons_cell(head, tail)` stores the
 interned tail. For a frame built from two such cells, popping twice retrieves
 the original suffix. Narrowing a union of frames by tag preserves the matching
@@ -265,7 +334,12 @@ payload. Recursive widening follows head and tail separately. When a growing
 position reopens, nested members reached only through a field retain their
 own equations. A reference to a positional member inside the reopened family
 retains its first-cell constraint and its original empty-list possibility.
-Two references with the same constraint share the projected equation. A positive exact prefix can be summarized by
+Two references with the same constraint share the projected equation. A cell
+whose stored tail becomes a member's reference reads its elements and
+terminator again from that reference (`ConsSig::exact`). The list axis drops a
+clause by comparing those two fields when the covering clause stores no tail,
+so a cell still carrying the replaced member's elements and `[]` would be
+dropped from a union that does not hold it. A positive exact prefix can be summarized by
 `Types::forget_list_heads`.
 
 When reopening a single-equation member with no exact tail, projection or
@@ -361,9 +435,11 @@ explicit cell tails. A nullable exact frame therefore recovers its original
 interned type when the empty alternative is removed. Two ground exact cells
 with the same head or tail share that coordinate through subtraction. For
 example, removing `[:a]` from the two singleton lists `[:a] | [:b]` leaves
-`[:b]`, whose element type is just `:b`. The remaining cell supplies its own
-element and terminator summaries. The empty alternative survives precisely
-when the positive clause admits it and the cut excludes it.
+`[:b]`, whose element type is just `:b`. When the coordinates being subtracted
+are disjoint, the positive pair survives. An existing element or terminator
+summary can be reused after comparing it with the projection of the current
+pair. The empty alternative survives precisely when the positive clause admits
+it and the cut excludes it.
 
 Element ARITHMETIC — meeting two positives' elements, or meeting a subtraction
 with the fragment — is skipped when a clause's elements carry type variables.
@@ -439,7 +515,12 @@ sibling holds it alone. Exact duplicates are its degenerate case — once the
 first is dropped it stops covering its twin, so one survives. The containment
 question goes to the shared calculator, by installing the clauses on an
 otherwise contentless descriptor and asking `is_subtype`; there is no per-axis
-subsumption rule left. Absorption has to run AFTER the sort: it visits in index
+subsumption rule left. Coverage measured with free variables can change after
+substitution, so absorption uses set comparisons on closed parts. Factor
+containment and structural equality still prove coverage for open clauses.
+Variables in a closure literal's own surface belong to that closure.
+Recursive union shortcuts that return an existing operand also require closed
+operands. Absorption has to run AFTER the sort: it visits in index
 order and drops the FIRST of a mutually-covering pair, so without a canonical
 order the schedule would still choose which clause lives.
 
@@ -473,7 +554,7 @@ What that costs is that a reader projecting a positive signature off a list or
 resource clause has to read a contentless clause as the widest signature
 (every list, `resource(any)`) rather than as "no list at all": `Descr::as_pure_list`
 and `Descr::pure_resource` take the caller's interned `any` for exactly that,
-`list_element_type` and `resource_payload_type` already answered `any` there,
+`list_element_type` and `resource_payload_type` answer `any` there,
 and `Types::display` renders each axis top as the widest type a user could
 write.
 
@@ -487,9 +568,9 @@ The split falls where it does because a clause carrying a NEGATIVE factor
 carves a set no signature comparison can read. A finite union of positive-only
 TUPLE clauses is never every tuple — a positive `TupleSig` fixes an arity, and
 arity is unbounded — and a finite union of positive-only MAP clauses is never
-every map, because a positive `MapSig` that requires a key excludes the maps
-holding none of them, and no finite union of key requirements covers them.
-The one positive-only clause that is every map is the open map: no field and
+every map while each clause requires some key, because the maps holding none of
+those keys are in no clause. A clause of optional fields only is asked of the
+calculator. The one clause that is every map alone is the open map: no field and
 every domain `any`. But `{any, any} ∨ ¬{any, any}`
 IS every tuple and `%{k: any} ∨ ¬%{k: any}` is every map, so "those axes have no
 top to reach" would be false, and the two carvings would intern apart while the
@@ -751,7 +832,7 @@ The `opaques` axis is reserved for the one shape a brand cannot express: a
 nominal tag with NO inner, disjoint from every structural value including its
 own bare representation. The compiler mints exactly one of these from source —
 `Protocol.t(...)`'s domain marker, `OpaqueTag::ProtocolDomain(ModuleName)` — plus
-the closed `BuiltinOpaque` identities (`pid`, `ref`, `c_pointer`) and
+the closed `BuiltinOpaque` identities (`pid`, `reference`, `c_pointer`) and
 `OpaqueTag::ProtocolTarget(ModuleName)`, a nominal protocol-impl receiver. No
 expression in the language can produce a value on the `opaques` axis directly;
 only a resolved `Protocol.t` reference, a builtin constructor, or a protocol
@@ -955,30 +1036,34 @@ list is.
 
 A `MapSig` has named `fields` and one `domains` entry per kind of key
 (`MapDomain::ALL`: atom, binary, bitstring that is no binary, int, float, pid,
-ref, c_pointer, fun, tuple, map, list, resource). A key a field names holds that
+reference, c_pointer, fun, tuple, map, list, resource). A key a field names holds that
 field's type and is required unless the field is `optional`. Any other key
 holds the domain of its kind, when present; a domain is never required, so the
 empty map belongs to every domain. A domain of `any` constrains nothing, so the
 open map (`Types::map_top`) is the signature whose every domain is `any`. No
 flag marks a map type open or closed: the domains say it.
 
-A map type that writes at least one kind of key (`%{binary => integer}`,
-`%{atom => t}`, a literal such as `%{"a" => 1}`) holds only keys of the kinds it
-writes. `Types::map_of_entries`, which builds written types and literals alike,
-sets every domain it does not write to `none`, so a key of another kind is never
-present: on a `%{binary => integer}`, `m[:zzz]` is `nil`, a binary key reads
-`integer | nil`, and a map literal that carries an atom key violates a spec of
-that type. A map that writes only named fields (`%{a: integer}`, `%{a: 1}`) or
-nothing (`%{}`) writes no kind, so every domain stays `any` and it holds other
-keys too; so does a struct record, `map_top` and a pattern, so `%{a: x}` still
-matches a map that holds more. Entries are read in order, as a literal writes them:
+A written map type that writes at least one kind of key
+(`%{binary => integer}`, `%{atom => t}`) holds only keys of the kinds it
+writes. `Types::map_of_entries` sets every domain it does not write to `none`,
+so a key of another kind is never present: on a `%{binary => integer}`,
+`m[:zzz]` is `nil`, a binary key reads `integer | nil`, and a map literal that
+carries an atom key violates a spec of that type. A written type that names only
+fields (`%{a: integer}`) or nothing (`%{}`) writes no kind, so every domain
+stays `any` and it holds other keys too; so does `map_top` and a pattern (a
+`%S{}` pattern included), so `%{a: x}` still matches a map that holds more. A
+map literal holds the keys it writes and no other (`Types::map_literal_of_entries`,
+below). A struct the program builds
+holds exactly its declared fields and `__struct__`: every domain is `none`
+(`Types::closed_struct_map`; which structs close is in the struct paragraph
+below). Entries are read in order, as a literal writes them:
 a required entry writes its key and replaces what the key held, and an optional
 entry may or may not write it, so the key then holds either value and is still
 required if it was. So `%{a: n, a: 1}` holds `a` as `1`, and a map built from
 pairs that may be `{:k, 1}` or `{:k, "x"}` holds `:k` as an integer or a binary. The printer names the kinds a type that writes
 a kind holds and leaves out the rest. Elixir's checker closes literals, leaves
 patterns open and does not read specs; fz closes what writes a key kind and
-leaves the rest open.
+a struct the program builds, and leaves the rest open.
 
 `@type` writes these as Elixir's type language does: a literal key is a
 field, `optional(k) => v` and `required(k) => v` choose whether it may be
@@ -999,7 +1084,45 @@ key; a required field against a domain of its kind with a disjoint value type is
 empty. A struct type is the record whose `__struct__` field is the
 literal atom `Elixir.<Name>` beside the declared fields, so
 `%Range{first: integer}` is `%{__struct__: Range, first: integer}`
-(`Types::struct_map`). Nothing else marks a struct:
+(`Types::struct_map`). Where the program builds the struct it is closed
+over its declared fields (`Types::closed_struct_map`, the same record with
+every domain `none`; both share `struct_map_over`):
+
+- a literal `%Range{..}` (`World::struct_literal_ty`);
+- an update of a built struct: `refine_map_field` keeps the domains, so
+  `%{r | first: 2}` is still closed, and a put of a key `Range` does not
+  declare gives a closed map holding that key, which is no `%Range{}`;
+- an exception the runtime builds from its `defexception`
+  (`World::declared_exception`; a handler clause that binds it waits for
+  the definition, see [exceptions](exceptions.md)), and a raised value's
+  exception shape when
+  the value holds no other key (`World::proven_exception_ty`).
+
+Every other `%Range{}` stays open, holding other keys too:
+
+- a pattern (`World::struct_pattern_ty`): at run time it tests `__struct__`,
+  and each field it writes is a map-key question of its own
+  ([pattern matching](pattern-matching.md)), so a map built by hand that names `Range`, and a
+  `%Range{}` that lost a field or grew a key, still match it (fixture
+  `02514`); a closed pattern would compile such a clause away;
+- a written type (`@spec`, `@type`, `@callback`, a typed parameter;
+  `World::struct_record_ty`): a value is proven to be of it by a `%Range{}`
+  pattern, which proves only the open struct, and a written type promises no
+  more than is proven (a spec is never tighter than what is computed,
+  fz-i89). So it requires only the fields it writes: a `%Range{}` return that
+  lost a field may lack it, and a key question about it is asked at run time.
+  A closed written type makes a call that passes a map naming
+  `Range` that grew a key a `spec/violation`, and a `%Range{}` return that
+  grew a key answer `Map.has_key?/2` wrongly; Elixir runs both (fixture
+  `02515`);
+- a protocol impl's target (`World::module_impl_target_ty`): dispatch reads
+  only `__struct__`;
+- a map literal that writes `__struct__: Range`: it is a map naming `Range`.
+
+A built struct meeting an open `%Range{}` pattern keeps its closed domains,
+so a question about a key `Range` does not declare is decided on a value known
+to be built and stays open on a value known only by a pattern or a written
+type. Nothing else marks a struct:
 
 - `%Pt{} <: map_top`, and `map_top` is every map.
 - Two structs are disjoint because their `__struct__` atoms are.
@@ -1010,18 +1133,21 @@ literal atom `Elixir.<Name>` beside the declared fields, so
   which struct the type names.
 
 `Types::value_at(map, key)` is the one answer to "what does this map type hold
-at this key". The key is a `KeyAt`: `Exact(MapKey)` for an atom or integer the
-source wrote, `OfType(ty)` for a key known only by its type (a binary, a float,
+at this key". The key is a `KeyAt`: `Exact(MapKey)` for an atom (`nil`, `true` and `false` among them) or
+integer the source wrote, named by `GroundValue::as_map_key`, `OfType(ty)` for a key known only by its type (a binary, a float,
 a pinned variable's type). It answers the value's type WHEN PRESENT and never
 adds `nil`: an exact key reads the field that names it, else the domain of its
 kind; a type key joins the named fields it can equal with the domains of the
 kinds it reaches. A union joins over its members, a map that leaves the key
 unconstrained holds `any` (maps are open), a resource answers its payload for
-the atom `value`, and `None` means no member can hold the key (or the key type
-is no kind of key: `any`, a type variable). A subtracted map narrows an exact
-key through the split above, and a key that must be absent holds `none`.
+the atom `value`, and a type no member of which can hold the key holds `none`
+there. A key whose type names no kind of key (`any`, a type variable) may be any
+value, so it reads every slot. A subtracted map narrows an exact key through
+the split above, and a key that must be absent holds `none`.
 `Types::can_miss(map, key)` says whether some map of the type may lack the key
-after subtraction; an `OfType` key can always miss. A map pattern reads its key as `Exact` when the source wrote an atom or an
+after subtraction, or a resource is asked for a key other than its payload; an
+`OfType` key can always miss. A value that is no map and no resource answers no
+read (the runtime refuses it), so it has nothing to miss. A map pattern reads its key as `Exact` when the source wrote an atom or an
 integer, and as `OfType` when it wrote a binary (`binary`), a float (`float`)
 or a pinned variable (the type the dispatch's input or its enclosing scope holds
 the pin at: `calculate_dispatch_reachability` and `project_subject` take that
@@ -1055,32 +1181,35 @@ no kind of key leaves every domain `any`, so it is the same rule's answer,
 `(any, any)`, beside its named keys; so is a clause with no positive signature.
 A clause reads through the meet of its positives, and a named slot holds what
 survives the clause's negatives. A union lists the slots of each member, so the pairing of a key
-with its own value survives it. `None`
-means the type has no map in it. `Types::read_map(map, reading)` lists one
+with its own value survives it. A type with no map in it holds no slot.
+`Types::read_map(map, reading)` lists one
 `MapReading` of those slots: `Keys` is a list of the union of the key types,
 `Values` a list of the union of the value types, `Entries` a list of the union
 of the `{key, value}` pairs. For `%{required(:a) => integer, binary => float}`
 the entries are `[{:a, int} | {binary, float}]`, not `[{:a | binary, int |
 float}]`. Neither adds anything for absence, and a map that holds no entry reads
-as the empty list.
+as the empty list. A type with no map in it reads as `none`: the read raises, so
+it produces no list at all.
 
 A plain map is a map that names no module: `Types::plain_map` is
-`map_top \ %{__struct__: atom}`. `Types::map_literal_of_entries` intersects it
-into the type of any nonempty literal that writes no `__struct__` key, so a
-literal map is known not to be a struct. A literal that writes the key is typed
-by the record alone.
+`map_top \ %{__struct__: atom}`, stored as an optional `__struct__` field that
+holds every value but an atom. `Types::map_literal_of_entries` intersects it
+into the type of any literal that writes no `__struct__` key, so a literal map
+is known not to be a struct. The exclusion shows in the type only of a literal
+with a key that is some unknown atom; any other holds no `__struct__` to begin
+with. A literal that writes the key is typed by the record alone.
 
-The empty literal `%{}` constructs exactly the empty map. An empty map
-pattern still matches any plain map or struct.
-
-A map literal's type says each key the literal writes. An atom or integer
-literal key is a required field. Any other key whose type is known (a binary,
-a float, a tuple, a variable of known type; `unnamed_key_entries`) writes its
-value's type into the domain of each kind its type reaches, and the values of
-every such key of one kind join. The kinds no key writes stay `any`, as
-`%{a: 1}` leaves every domain. So `%{"a" => 1, "b" => 2.0}` is
+A map literal's type holds the keys the literal writes and no other. An atom or
+integer literal key is a required field. Any other key whose type is known (a
+binary, a float, a tuple, a variable of known type; `unnamed_key_entries`)
+writes its value's type into the domain of each kind its type reaches, and the
+values of every such key of one kind join. The kinds no key writes are `none`.
+So `%{}` is the empty map alone, `%{"a" => 1, "b" => 2.0}` is
 `%{binary => int | float}`, `%{:a => 1, "b" => 2}` is `%{:a: int, binary => int}`,
-and `value_at` of either at a binary key answers the joined value type. One
+and `value_at` of either at a binary key answers the joined value type.
+`Map.fetch!(%{a: 1}, :b)` is typed as never returning, and `Map.to_list(%{a: 1})`
+as `[{:a, int}]` (`map_literal_type_test.rs`). A pattern stays open: `%{a: x}`
+and `%{}` match a map or struct that holds more. One
 function types a literal with a constant key and a literal built from
 variables. A key that is no kind of key leaves the literal bare `map`. A
 domain says every key of that kind the map holds is of that type, so
@@ -1137,13 +1266,20 @@ has to stop where it started.
   clauses, and merges nodes that unfold alike by partition refinement. Each
   strongly connected group that remains is a cluster, keyed by its bodies with
   members renamed to canonical binders in an order computed from the bodies.
-  Resolving aliases can expose tuple alternatives with identical siblings.
-  If factoring their closed coordinate gives two members the same body, the
-  solver partitions again before assigning either member a type id.
+  Putting the members in normal form can change what they say. Members that
+  then say the same become one (`merge_members`): one of them is kept, the
+  members that named the others name it instead, and only those are put in
+  normal form again, until no two say the same. What is left is read as
+  equations (`solve_normal_forms`): a member off the cycle is an ordinary type,
+  and a system already solved gives the types it gave before
+  (`Recursion::by_key` holds a system under its normal forms and under the
+  spelling it arrived in). The ids of members that merged, or of a system that
+  turns out to be another one, are never indexed.
   Members are indexed like any other descriptor, so one written-out unfolding
   (`:nil | {int, T, T}`) interns to `T`.
 - **Commit window.** `add_cluster` hands every member an id, puts each
-  member's descriptor in normal form, then indexes the members. Until they are
+  member's descriptor in normal form, solves what those normal forms say if
+  they differ from the key, then indexes the members. Until they are
   indexed the interner cannot see a member behind a second id, so while the
   members normalise (`Recursion::committing`) a rewrite that would intern a
   type naming one of them is not applied: tuple fusion keeps the clauses it
@@ -1157,31 +1293,60 @@ has to stop where it started.
 - **Questions.** `Descr::is_empty`, `is_subtype` and `is_disjoint` keep one
   table of questions (`Recursion::questions`) once any recursive type exists
   and only for descriptors whose children reach one (`TyAttrs::recursive`).
-  A borrowed structural key looks up a root-local slot. A miss stores the key
-  once. Closing uses the slot directly. Returning to an open question assumes it holds.
+  A structural key looks up a root-local slot. Intersections can reach the
+  same tuple constraints in a different order before interning. For lookup,
+  `proof_operand` orders the positive and negative factors separately, then
+  orders the tuple alternatives. Tuple positions and equality links stay intact.
+  This order uses handles local to the proof table because unfinished equations
+  can refer back to one another. The proof walks the original descriptor.
+  An ordered operand is borrowed. A reordered copy becomes the stored key
+  on a miss. Closing uses the slot directly. Returning to an open question assumes it holds.
   A frame records which open questions its answer used, including assumptions
   inherited from a cached answer. For example, if B used A, a second request
   for B can reuse either verdict while A is open. If A closes false, B must
   be decided again. If A closes true using C, B now depends on C.
   Each conditional slot waits on its deepest assumption, which closes first.
   Discharging the last assumption makes the answer decided for the rest of
-  the root. Closing the root clears every slot, and moves the decided answers
-  about finished descriptors to a second table (`Questions::finished`) that
-  lasts as long as the types do. A descriptor is finished when no cluster is
-  being committed and none of its children is a node of an equation still
-  being solved (`TyCtx::parts_are_finished`); what it denotes no longer
-  changes, so neither do the answers about it. A question that misses its
-  root-local slot is answered from that table before it is opened. Each
-  descriptor the table mentions is held once (`Questions::operands`). Kernel
-  tests compare root verdicts with a walk that keeps nothing and recheck
-  decided hits in isolation.
+  the root. Closing the root clears every slot and keeps each decided answer
+  for as long as it stays true (`TyCtx::answer_lifetime`). An answer about
+  finished descriptors (no cluster is being committed and no child is a node
+  of an equation still being solved) goes to `Questions::lasting`, which
+  lasts as long as the types do. An answer that names a node of the equations
+  being settled goes to `Questions::settling` until the settle ends: settling
+  rewrites a node only into the same set, so the answer holds until then.
+  `Interner::truncate`, the one place ids are taken back, forgets those answers
+  before an id can name another type. An answer during a commit is kept in the
+  same table until the commit ends, since normal form rewrites a member only
+  into the same set and members that merge are one set; a meet built during a
+  commit is a spelling, which can still change, and is not kept. An answer that
+  rested on
+  an assumption when its root closed is never kept. A question that misses
+  its root-local slot is answered from those tables before it is opened. Each
+  descriptor they mention is held once (`Questions::operands`). The emptiness
+  walk of a list clause meets the cell types of its positive cells, and meets
+  their first cells with their cells (the meet of the union of the two sets,
+  `Evidence::meet_with`). A clause with an exact tail is decided by its
+  pieces (`split::list_clause_pieces`), which meet the first cells of its
+  positive cells and what follows them; for a summary cell that is a
+  function of its cells and terminator (`emptiness::Factor::SummaryTails`).
+  A meet is a function of its sorted set of factors, so `emptiness::Meets`
+  builds each once (`Met::of`) and keeps it for the same lifetime an answer
+  about those types gets (`TyCtx::types_lifetime`), and `Interner::truncate`
+  forgets the meets over the ids it takes back. A type met again leaves the
+  set, and its meet, as they were. Kernel tests
+  compare root verdicts with a walk that keeps nothing and recheck decided
+  hits in isolation (`settle_questions_test.rs` for a settle's answers).
 - **Constructions.** A set operation on a recursive operand, and the interning
   of a descriptor that reaches one, run through `Types::recursive_operation`:
   each construction reserves a binder name. A re-entry gets the interned
   variable for that name. A result mentioning an operation binder supplies
   a body for the equations the kernel solves. A construction that finishes
   without either use spends no arena slot on its binder. A result that still names a
-  construction in flight is not remembered.
+  construction in flight is not remembered past it. Until the construction it
+  names settles, `Recursion::constructions` keeps its body and its binder
+  answers the same construction asked again, so each is computed once. A key
+  over a node still being solved, or begun while a cluster commits, does not
+  answer again: its types are not final.
 - **Mappers.** A reading of a type as a type (`widen_literals`,
   `runtime_reading`, `structural_surface`, `value_lane_repr`,
   `erase_closure_identity`, `fold_self_nested_closures`, `instantiate`,
@@ -1219,9 +1384,10 @@ has to stop where it started.
   the non-list ends stay terminators. That is the one normal form of a list
   tail, and `fold_tail` is the one function that computes it. `Types::cons`,
   `possibly_empty_cons` and the list normal form call it on an ordinary tail;
-  the solver calls it on each plain list clause of the equation graph before
+  the solver calls it on each positive list cell of the equation graph before
   the graph is searched for cycles (`unfold_folded`), reading a binder in a
-  tail as its right-hand side (`fold_tail_read_by`). A terminator that is the
+  tail as its right-hand side (`fold_tail_read_by`). This reads the unfolded
+  descriptor directly and interns its projections. A terminator that is the
   clause's own binder therefore leaves no cycle: `[] | cons(int, X)` is
   `[int]`, `binary | [int | X]` is `binary | [int | binary | []]`, and
   `μt. int | binary | [t | t]` is `μt. int | binary | [t | int | binary | []]`.
@@ -1229,8 +1395,10 @@ has to stop where it started.
   tail that is not recursive, so `μt. binary | [int] | [t | t]` allows an int
   before a non-int element, as `cons(x, [int] | binary)` does. A cycle through
   the elements (`μt. int | [t]`) is not a terminator and stays a recursive
-  type distinct from `[int]`. A clause that intersects or subtracts keeps its
-  spelling.
+  type distinct from `[int]`. A cell folds whatever its clause subtracts:
+  with `X = [] | [:a | Y]` and `Y = [] | ([:b | X] - [:b])`, `Y` holds
+  `[:b, :a]` and its elements are `:a | :b` (the kernel test
+  `a_subtracted_cell_over_a_member_holds_the_members_cells`).
 
 ### Callable signatures in input rows
 

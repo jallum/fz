@@ -52,7 +52,8 @@ construction's semantic type; invocation target prefixes supply neither.
 **Truthiness** — owner `fz_truthy_ref` (`runtime/src/ir_runtime.rs`). The rule is
 "every value is true except `false` and `nil`". `fn_ctx::truthy_ref` calls
 it; the interpreter's `AnyValue::is_truthy` (`ir_interp/value.rs`) is the
-interp-side statement of the same rule.
+interp-side statement of the same rule. A guard does not ask it: a guard
+passes only on `true` (`pattern-matching.md`).
 
 **Equality — two questions, and the IR names both.** `TermComparator::compare`
 (`runtime/src/term.rs`) owns comparison over borrowed immutable values, Node,
@@ -321,6 +322,25 @@ demands and indexed the arguments, so it refused the call (fz-5xp.74). Charging
 asserts every ordinal is inside the declared count, which keeps a recurrence at
 the plan that produced it rather than at whichever door reads it first.
 
+Every value a guard computes has a type, and `guard_expr_ty`
+(jobs/dispatch.rs) is the one function that says which:
+- a constant is its literal's type (`GroundValue::ty`);
+- a subject is its projection from the plan's input types, and a pin is its
+  scope's type;
+- a comparison or a boolean operator is `bool`, and a node that only fails is
+  `none`;
+- an extern call is what its contract returns for its arguments' types:
+  `extern_row`, the same answer a body's call gets;
+- a helper call is the union of the helper's bodies, each typed with the
+  helper's inputs set to the types of the expressions its caller hands it.
+
+Native gives a helper's dispatch those input types, so what the helper projects
+from its inputs is typed, and the block where its bodies' answers join is born
+with the type of the helper call. A call whose type is `none` -- every body
+fails for what this caller hands it -- fails the guard and is not made, as an
+extern call whose row is `none` is not. The helpers form no cycle
+(`build_guard_dispatch` refuses one), so the recursion ends.
+
 **Which target a dispatch outcome selects** — owner `OutcomeId` in the
 completed `DispatchGraph`. Matrix construction assigns those ids densely;
 `PatternDispatchPlan` validates and retains the matching source payload in the
@@ -500,10 +520,18 @@ belongs in fz once a table can be data rather than clauses (fz-5xp.68).
 function's return evidence comes from observing its clauses and refining that
 observation against `FunctionContract::apply`'s answer for the row
 (`refine_call_return`). An EXTERN has no body to observe, so its return
-evidence is its `FunctionContract` applied to its own row, set directly —
-never refined against an observation that does not exist. Not-yet-known
-evidence is `None`, the bottom of the join; it is never the type `none`, which
-is a real, earned answer. `LoweredExtern` carries only the physical wire ABI;
+evidence is its `FunctionContract` applied to its own row, set directly: the
+joined result of every clause the row overlaps
+(`AppliedFunctionContract::overlap_result`; `result` joins only the clauses that
+admitted the row) —
+never refined against an observation that does not exist (`extern_row_return`;
+see [`specs`](specs.md)). A return without a value is stored as a `PathResult`
+that says why: `Unknown` where nobody knows it, `NeverReturns` where it is
+proven never to come. A value beside a path that is open, or from a callee that
+is, is stored as `ValueSoFar`, with the reason. Neither an unknown nor a proof is the type `none`, which settled code reads only
+for the proof. What a concluded return says is `World::conclude_return`
+(`compiler2/world/return_proof.rs`), which also draws the one proof no single
+activation can: a call cycle with no way out. `LoweredExtern` carries only the physical wire ABI;
 its wire derivation reads the same `FunctionContract` fact the return does, so
 the declaration is resolved once.
 
@@ -516,10 +544,19 @@ to a `reads: :field` extern (`forwarded_read`) is a field reader, the index
 parameter written plain or shifted by an integer literal (`i - 1`), and a call
 of it, by name or as a module value (`:erlang.element(2, t)`), with a constant
 index W holds `tuple_field_type(T, W + shift)` of the tuple argument.
-The narrowing is sound only if no other clause of the callee answers a value:
-`ActivationAnalysis::answering_clauses` lists the reachable clauses whose body
-answers one, and a call is narrowed only when that list is at most the first
-clause. `Kernel.elem/2` qualifies because each of its other clauses raises.
+The narrowing is sound only if no other clause of the callee answers a value.
+`ActivationAnalysis::clause_outcomes` says what each reachable clause gives
+(`ClauseOutcome::of` its joined `PathResult`):
+
+- `Answers`: a value.
+- `Silent`: provably nothing, because the clause never returns or returns `none`.
+- `Open`: nothing so far, but one of its paths waits on an answer nobody has yet.
+
+A call is narrowed only when every other clause, across every activation the
+call reaches, is `Silent`. An `Open` clause may still answer, and so may a
+callee not analysed yet, so either keeps the call whole. Each such decision is
+a `fz.compiler2.semantic.forwarded_read` event naming what the other clauses
+give. `Kernel.elem/2` qualifies because each of its other clauses raises.
 When the argument is entirely tuples and none the type admits the shifted field
 (a shifted index below zero admits none), the call can never answer on that
 path. The path claims the fault (`WalkClaims::field_past_every_arity`), and the
@@ -535,8 +572,8 @@ run time, which raises Elixir's `ArgumentError`.
 `calculate_dispatch_reachability` (`compiler2/dispatch_reachability.rs`).
 Activation analysis calls it for every function-clause plan and every `case`
 plan it reaches, and folds the answer into the walk it already makes. A
-`TestEdges` records, per test node, which of its two edges some visit could
-take. `ReachedEdges` joins those records over every scope that reaches the same
+`TestEdges` records, per test node, which of its two edges some row that
+reached it could take. `ReachedEdges` joins those records over every scope that reaches the same
 plan, and `trimmed()` rebuilds the plan from them through
 `DispatchGraphBuilder` (`PatternDispatchPlan::trimmed`): a test with one live
 edge becomes its child, an arm no live edge reaches goes, a fail nothing
@@ -550,10 +587,26 @@ the trimmed entry plan and one plan per `ControlEntryId`, plus the
 reports. Type analysis does not walk an unreachable miss.
 
 `project_executable_facts` puts the trimmed plans into the executable:
-`LoweredBody::adopt_trimmed_plans` replaces each reached `ControlDispatch.plan`
-and sets its `miss_entry` to `None` exactly when the trimmed plan cannot fail,
-and `ExecutableDispatch` wraps the trimmed entry plan. Readers of a case's
-successors walk `ControlDispatch::successors()`. Native lowering and the
+`LoweredBody::adopt_trimmed_plans` replaces each reached `ControlDispatch.plan`,
+sets its `miss_entry` to `None` exactly when the trimmed plan cannot fail, and
+drops the edge of every outcome the plan cannot win (`ControlDispatch` keeps one
+slot per plan outcome, in the plan's order, and that slot is empty).
+`ExecutableDispatch` wraps the trimmed entry plan.
+
+The plan is the one authority on which edges of a `case` control can take, and
+a dispatch holds an edge for exactly those outcomes
+(`PatternDispatchPlan::can_win`, recorded when its graph is built).
+`ControlDispatch::targets()` yields the entry of each such edge, then the miss
+when the plan can fail; `edges()` and `numbered_edges()` yield the edges
+themselves. Every walk of an executable's body follows `targets()`: executable
+facts' need walk, runtime demand, the return-origin walk, `BodyTables::ways_in`
+and the divergence check, and so do pruning and native lowering.
+For `pick(1)` over `case x do nil -> :none; n -> n end`, the trimmed plan wins
+only the `n` arm, so type analysis, executable facts and runtime demand all
+enter the clause's entry and the `n` arm and never the `nil` arm; the pruned
+body keeps no entry for it and the backend dump lists `arms [o1 -> e1 []]`.
+`ControlDispatch::outcome(id)` answers only for an outcome the plan can win.
+Native lowering and the
 interpreter lower the plan they are given and nothing else: native reports an
 internal error when a fail is reached with no miss entry, and the interpreter
 reports one naming the entry. A `case` the analysis never reached keeps its

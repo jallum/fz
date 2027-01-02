@@ -1,0 +1,15 @@
+#---
+# purpose: "A closure taken out of a map with Map.get is called by code that cannot tell which function it has, and runs to its end"
+# kind: run
+# oracle: self
+# oracle.stamp: f7c45cdbdae007f7
+#---
+defmodule Main do
+  def main() do
+    held = Map.put(%{}, :run, fn f -> [f.(1), :end] end)
+    run = Map.get(held, :run)
+    IO.inspect(run.(fn x -> x + 1 end))
+  end
+end
+
+Main.main()

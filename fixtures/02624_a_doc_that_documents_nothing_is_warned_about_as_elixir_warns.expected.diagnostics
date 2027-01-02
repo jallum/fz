@@ -1,0 +1,42 @@
+warning[lower/no-effect]: module attribute @doc in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)
+  --> fixtures/02624_a_doc_that_documents_nothing_is_warned_about_as_elixir_warns.fz:3:3
+   |
+3 |   @doc
+   |   ^^^^
+   |
+
+warning[lower/redefined-doc]: redefining @doc attribute previously set at line 11
+  --> fixtures/02624_a_doc_that_documents_nothing_is_warned_about_as_elixir_warns.fz:7:3
+   |
+7 |   @doc "kept"
+   |   ^^^^^^^^^^^
+   |
+
+warning[lower/undefined-attribute]: undefined module attribute @doc, please remove access to @doc or explicitly set it before access
+  --> fixtures/02624_a_doc_that_documents_nothing_is_warned_about_as_elixir_warns.fz:9:14
+   |
+9 |   IO.inspect(@doc)
+   |              ^^^^
+   |
+
+warning[lower/private-doc]: defp private/0 is private, @doc attribute is always discarded for private functions/macros/types
+  --> fixtures/02624_a_doc_that_documents_nothing_is_warned_about_as_elixir_warns.fz:11:3
+   |
+11 |   @doc "nobody sees it"
+   |   ^^^^^^^^^^^^^^^^^^^^^
+   |
+
+warning[lower/undefined-attribute]: undefined module attribute @doc, please remove access to @doc or explicitly set it before access
+  --> fixtures/02624_a_doc_that_documents_nothing_is_warned_about_as_elixir_warns.fz:16:23
+   |
+16 |   def clauses(_), do: @doc
+   |                       ^^^^
+   |
+
+warning[lower/unattached-doc]: module attribute @doc was set but no definition follows it
+  --> fixtures/02624_a_doc_that_documents_nothing_is_warned_about_as_elixir_warns.fz:22:3
+   |
+22 |   @doc "nothing follows"
+   |   ^^^^^^^^^^^^^^^^^^^^^^
+   |
+

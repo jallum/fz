@@ -1,0 +1,46 @@
+#---
+# purpose: "The variables of a definition that holds an unquote are the ones its source wrote: a macro's var! reaches its parameter, a parameter spliced in as plain code is read by the written body, and an unused or repeated underscored variable warns where it stands, as in Elixir"
+# oracle: self
+# oracle.stamp: f24f372c9d544c11
+#---
+defmodule Reach do
+  defmacro parameter() do
+    quote do: var!(x)
+  end
+
+  defmacro context(variable), do: elem(variable, 2)
+end
+
+defmodule Named do
+  require Reach
+
+  def unquote(:reached)(x), do: Reach.parameter()
+
+  def unquote(:context)(x), do: {x, Reach.context(x)}
+
+  parameters = [{:a, [], nil}, {:b, [], nil}]
+  def sum(unquote_splicing(parameters)), do: a + b
+
+  def unquote(:unused)(x), do: 1
+
+  def unquote(:repeated)(_x, _x), do: :same
+
+  def unquote(:body)(x) do
+    y = x
+    x
+  end
+
+  answer = 42
+  def answer(x), do: unquote(answer)
+
+  def unquote(:quoted)(x), do: {x, quote(do: z)}
+end
+
+IO.inspect(Named.reached(1))
+IO.inspect(Named.context(1))
+IO.inspect(Named.sum(1, 2))
+IO.inspect(Named.unused(1))
+IO.inspect(Named.repeated(1, 1))
+IO.inspect(Named.body(1))
+IO.inspect(Named.answer(1))
+IO.inspect(Named.quoted(1))

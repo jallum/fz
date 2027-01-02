@@ -28,6 +28,7 @@ mod keying;
 mod native;
 mod reach;
 pub(super) use native::produce_native_program;
+pub use semantic::WalkOutcome;
 pub(super) use semantic::callees_awaiting_their_module;
 mod root;
 pub(crate) mod runtime_demand;
@@ -43,6 +44,7 @@ mod type_predicate;
 #[cfg(test)]
 mod type_predicate_test;
 mod types;
+mod unseen_caller;
 
 pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
     context: &mut ExecutionContext<'_, T>,
@@ -81,12 +83,14 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
         Job::DeriveStaticReach(function_id) => reach::derive_static_reach(world, *function_id),
         Job::DeriveExecutableReach(seed) => reach::derive_executable_reach(world, seed),
         Job::DeriveTransportLayout(executable, part) => transport_layouts::derive_layouts(world, executable, *part),
+        Job::DeriveMaterializedExecutable(executable) => artifact::derive_materialized(world, tel, executable),
         Job::DeriveInputDemand(function_id) => keying::derive_input_demand(world, tel, *function_id),
         Job::SeedRoot(root_id) => root::seed_root(world, tel, *root_id),
-        Job::SeedActivation(activation) => root::seed_activation(world, tel, activation),
+        Job::SeedActivation(activation) => root::seed_activation(world, activation),
         Job::AnalyzeActivation(activation) => semantic::analyze_activation(world, tel, activation),
         Job::DeriveExecutableFacts(executable) => executable_facts::derive_executable_facts(world, tel, executable),
-        Job::DeriveCallableConstructionTarget(key) => callable_target::derive(world, key),
+        Job::DeriveCallableConstructionTargets(key) => callable_target::derive(world, key),
+        Job::DeriveUnseenCaller(key) => unseen_caller::derive(world, tel, key),
         Job::DeriveRuntimeDemand(executable) => runtime_demand::derive_runtime_demand_fact(world, tel, executable),
     }
 }
@@ -116,8 +120,10 @@ fn retire_orphan(world: &mut World, job: &Job) -> Option<(RetirementGround, JobE
         .subject_function(world)
         .filter(|function| world.is_orphaned(*function))?;
     let owner = world.generated_owner(function)?;
-    if let Job::AnalyzeActivation(activation) = job {
-        world.clear_activation(activation);
+    match job {
+        Job::AnalyzeActivation(activation) => world.clear_activation(activation),
+        Job::DeriveMaterializedExecutable(executable) => world.clear_materialized(executable),
+        _ => {}
     }
     Some((
         RetirementGround::OrphanedLambda { function, owner },
@@ -131,9 +137,12 @@ fn retire_orphan(world: &mut World, job: &Job) -> Option<(RetirementGround, JobE
 /// A job on an activation no caller claims (`Job::lacks_its_claim`): its
 /// analysis, or any job about one of its executables. The read of its
 /// `Activation` wakes it on a first or later claim.
-fn retire_unclaimed(world: &World, job: &Job) -> Option<(RetirementGround, JobEffects)> {
+fn retire_unclaimed(world: &mut World, job: &Job) -> Option<(RetirementGround, JobEffects)> {
     let activation = job.lacks_its_claim(world)?;
     let effects = semantic::retire_unclaimed(world, job, activation)?;
+    if let Job::DeriveMaterializedExecutable(executable) = job {
+        world.clear_materialized(executable);
+    }
     Some((RetirementGround::UnclaimedActivation, effects))
 }
 
@@ -156,7 +165,9 @@ impl Job {
             Job::DeriveExecutableReach(crate::compiler2::reach::ReachSeed::Callee(executable))
             | Job::DeriveExecutableFacts(executable)
             | Job::DeriveTransportLayout(executable, _)
+            | Job::DeriveMaterializedExecutable(executable)
             | Job::DeriveRuntimeDemand(executable) => Some(&executable.activation),
+            Job::DeriveUnseenCaller(construction) => Some(&construction.owner.activation),
             _ => None,
         }
     }
@@ -190,7 +201,9 @@ impl Job {
             Job::DeriveExecutableReach(super::ReachSeed::Callee(executable))
             | Job::DeriveExecutableFacts(executable)
             | Job::DeriveTransportLayout(executable, _)
+            | Job::DeriveMaterializedExecutable(executable)
             | Job::DeriveRuntimeDemand(executable) => Some(executable.activation.function),
+            Job::DeriveUnseenCaller(construction) => Some(construction.owner.activation.function),
             _ => None,
         }
     }
@@ -257,12 +270,16 @@ impl Job {
             | Job::ReifyGuardDispatch(_)
             | Job::PlanEntryDispatch(_)
             | Job::SeedActivation(_)
-            | Job::DeriveCallableConstructionTarget(_) => Vec::new(),
+            | Job::DeriveCallableConstructionTargets(_)
+            | Job::DeriveUnseenCaller(_) => Vec::new(),
             Job::DeriveExecutableFacts(executable) => {
                 settled_uses(executable_facts::derive_executable_facts_gates(world, executable))
             }
             Job::DeriveTransportLayout(executable, part) => {
                 settled_uses(transport_layouts::layout_gates(world, executable, *part))
+            }
+            Job::DeriveMaterializedExecutable(executable) => {
+                settled_uses(artifact::materialization_gates(world, executable))
             }
         }
     }

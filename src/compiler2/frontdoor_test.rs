@@ -116,7 +116,10 @@ fn quoted_shape(cursor: &super::QuotedSourceCursor, sources: &crate::source::Sou
         ),
         ValueKind::STRUCT => {
             if let Some(node) = cursor.ast_node(sources).expect("quoted AST probe") {
-                let head = node.head.atom_name().expect("quoted AST head");
+                let head = match node.head.root().value_kind() {
+                    ValueKind::ATOM => node.head.atom_name().expect("quoted AST head").to_string(),
+                    _ => quoted_shape(&node.head, sources),
+                };
                 if node.tail.root().value_kind() == ValueKind::LIST {
                     let args = node
                         .tail
@@ -586,7 +589,7 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
         ),
         (
             "extern \"C\" defp f(integer) :: integer, throws: ArithmeticError\n",
-            "expected `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got `throws:`; an extern takes one of them",
+            "expected `borrows:`, `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got `throws:`",
         ),
         (
             "extern \"fz\" defp f(any) :: none, delivers: :panic\n",
@@ -601,6 +604,14 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
             "`reads:` names what the extern returns, `:field`, `:keys`, `:values` or `:entries`, got the atom `:pairs`",
         ),
         (
+            "extern \"fz\" defp f(any) :: integer, borrows: false\n",
+            "`borrows:` takes `true`: an extern that does not say so may keep or pass on what it is given, got",
+        ),
+        (
+            "extern \"fz\" defp f(any) :: none, borrows: true, delivers: :throw\n",
+            "only `raises:` goes with `borrows: true`, got `delivers:`",
+        ),
+        (
             "extern \"fz\" defp f(any) :: none, delivers: Throw\n",
             "`delivers:` names the kind a handler receives, `:error`, `:throw` or `:exit`, got",
         ),
@@ -609,6 +620,30 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
         let error = parse_quoted_program("extern_option.fz", source, &tel)
             .expect_err("a malformed extern option is a parse error");
         assert!(error.msg.contains(message), "{source}: {error:?}");
+    }
+}
+
+/// An extern can borrow what it is given and still fail.
+#[test]
+fn compiler2_frontdoor_extern_borrows_stands_alone_or_beside_raises() {
+    let tel = ConfiguredTelemetry::new();
+    for (tail, raises) in [("borrows: true", false), ("borrows: true, raises: ArgumentError", true)] {
+        let root = parse_quoted_program(
+            "extern_borrows.fz",
+            &format!("extern \"fz\" defp f(any) :: any, {tail}\n"),
+            &tel,
+        )
+        .expect("an extern that borrows parses");
+        let form = root.cursor().list_items().unwrap()[0]
+            .ast_node(&root.sources)
+            .unwrap()
+            .unwrap();
+        let details = form.tail.list_items().unwrap()[1].clone();
+        assert!(
+            details.map_value("borrows").unwrap().is_some(),
+            "{tail}: the promise rides the declaration"
+        );
+        assert_eq!(details.map_value("raises").unwrap().is_some(), raises, "{tail}");
     }
 }
 
@@ -880,6 +915,232 @@ fn compiler2_frontdoor_a_clause_line_beginning_with_an_arrow_is_a_syntax_error()
             "{section}"
         );
     }
+}
+
+/// A `;` ends the clause before it, so the `->` after it heads a clause that
+/// takes no arguments. It reads the same as that clause written with `()`.
+#[test]
+fn compiler2_frontdoor_an_arrow_after_a_semicolon_heads_a_clause_without_arguments() {
+    for (bare, written_out) in [
+        ("fn -> 0; -> 1 end", "fn () -> 0; () -> 1 end"),
+        ("fn -> 0;\n  -> 1 end", "fn () -> 0;\n  () -> 1 end"),
+        ("fn -> 0\n  ; -> 1 end", "fn () -> 0\n  ; () -> 1 end"),
+        ("fn -> a; b; -> 1 end", "fn () -> a; b; () -> 1 end"),
+        ("fn x -> ; -> 0 end", "fn x -> ; () -> 0 end"),
+    ] {
+        let shape = |function: &str| only_shape("headless_clause.fz", &format!("probe({function})\n"));
+        assert_eq!(shape(bare), shape(written_out), "{bare}");
+    }
+}
+
+/// `#{...}` holds a block, which reads the same as one in parentheses.
+#[test]
+fn compiler2_frontdoor_an_interpolation_holds_a_block() {
+    for (block, in_parentheses) in [
+        ("a; b", "(a; b)"),
+        ("a\nb", "(a; b)"),
+        ("\n\n a\n;\n b\n", "(a; b)"),
+        ("a;", "a"),
+        (";a", "a"),
+        ("", "()"),
+        (" \n ", "()"),
+        ("hd a", "hd(a)"),
+    ] {
+        let shape = |held: &str| only_shape("interpolation.fz", &format!("probe(\"#{{{held}}}\")\n"));
+        assert_eq!(shape(block), shape(in_parentheses), "{block:?}");
+    }
+}
+
+/// What cannot go on a block is refused where it stands, not at the string
+/// around it.
+#[test]
+fn compiler2_frontdoor_an_interpolation_is_refused_at_the_token_that_ends_it() {
+    let tel = ConfiguredTelemetry::new();
+    for (held, refused) in [("1, 2", ","), ("x -> 1", "->"), ("1;;2", ";2"), ("a\n 2 3", "3")] {
+        let text = format!("probe(\"#{{{held}}}\")\n");
+        let (error, _) = parse_quoted_error("interpolation.fz", &text, &tel);
+        let start = text.rfind(refused).expect("the refused token");
+        assert_eq!(error.span.start as usize, start, "{held:?}: {}", error.msg);
+    }
+}
+
+/// A warning about the code in an interpolation is given, whether or not that
+/// code is then refused.
+#[test]
+fn compiler2_frontdoor_an_interpolation_gives_its_warnings() {
+    for (held, is_refused) in [("fn -> end", false), ("fn -> end, 1", true)] {
+        let text = format!("probe(\"#{{{held}}}\")\n");
+        let tel = ConfiguredTelemetry::new();
+        let capture = crate::telemetry::Capture::new();
+        capture.install(&tel, &["fz", "diag"]);
+        let mut sources = crate::source::SourceMap::default();
+        let version = sources.add_code(Some("interpolation.fz"), text.as_str());
+        let parsed = super::parse_quoted_program(&sources, version, &tel);
+        assert_eq!(parsed.is_err(), is_refused, "{held:?}");
+        let warnings = capture.find(&["fz", "diag", "warning"]);
+        let codes: Vec<_> = warnings
+            .iter()
+            .map(|event| {
+                event
+                    .diagnostic
+                    .as_ref()
+                    .expect("a warning carries its diagnostic")
+                    .code
+            })
+            .collect();
+        assert_eq!(codes, [crate::diag::codes::PARSE_EMPTY_CLAUSE_BODY], "{held:?}");
+    }
+}
+
+/// An item `@name` takes a value where a call without parentheses would take
+/// an argument: after a space, on the same line. Otherwise it is read.
+#[test]
+fn compiler2_frontdoor_an_attribute_item_is_set_only_by_a_value_beside_it() {
+    let items = |body: &str| {
+        let tel = ConfiguredTelemetry::new();
+        let root = parse_quoted_program("attribute.fz", body, &tel).unwrap_or_else(|error| panic!("{body:?}: {error}"));
+        quoted_shapes(&root)
+    };
+    for (item, set_to) in [
+        ("@a 5", "5"),
+        ("@a -1", "-(1)"),
+        ("@a [:k]", "[:k]"),
+        ("@a (1)", "1"),
+        ("@a(1)", "1"),
+        ("@a @b", "@($b)"),
+        ("@a k: 1", "[{:k, 1}]"),
+        ("@a not b", "not($b)"),
+    ] {
+        assert_eq!(items(item), [format!("@a({set_to})")], "{item:?}");
+    }
+    for (item, read) in [
+        ("@a", "@($a)"),
+        ("@a - 1", "-(@($a), 1)"),
+        ("@a + b", "+(@($a), $b)"),
+        ("@a |> f()", "|>(@($a), f())"),
+        ("@a == 1", "==(@($a), 1)"),
+    ] {
+        assert_eq!(items(item), [read], "{item:?}");
+    }
+    for (beside, in_parentheses) in [
+        ("@a %__MODULE__{}", "@a(%__MODULE__{})"),
+        ("@a %Point{}", "@a(%Point{})"),
+        ("@a %__MODULE__.In{}", "@a(%__MODULE__.In{})"),
+        ("f %__MODULE__{}", "f(%__MODULE__{})"),
+        ("f %unquote(m){x: 1}", "f(%unquote(m){x: 1})"),
+        ("f @a", "f(@a)"),
+    ] {
+        assert_eq!(items(beside), items(in_parentheses), "{beside:?}");
+    }
+    assert_eq!(items("a %b"), items("a % b"), "the modulus");
+    assert_eq!(items("a %b(1)"), items("a % b(1)"), "the modulus by a call");
+    for beside in ["@a\nb", "@a; b", "@a\n\n# note\nb"] {
+        assert_eq!(items(beside), ["@($a)", "$b"], "{beside:?}");
+    }
+}
+
+/// The `{` after a struct's name is the struct's, never an argument of the name.
+#[test]
+fn a_space_before_a_structs_braces_changes_nothing() {
+    let shapes = |body: &str| {
+        let tel = ConfiguredTelemetry::new();
+        let root = parse_quoted_program("struct.fz", body, &tel).unwrap_or_else(|error| panic!("{body:?}: {error}"));
+        quoted_shapes(&root)
+    };
+    for (spaced, joined) in [
+        ("%m {x: 1}", "%m{x: 1}"),
+        ("%^m {x: 1}", "%^m{x: 1}"),
+        ("%unquote(m) {x: 1}", "%unquote(m){x: 1}"),
+        ("%A.b() {x: 1}", "%A.b(){x: 1}"),
+    ] {
+        assert_eq!(shapes(spaced), shapes(joined), "{spaced:?}");
+    }
+}
+
+/// One `;` may stand between `fn` and its first clause, as in Elixir. It reads
+/// the same as the function written without it.
+#[test]
+fn compiler2_frontdoor_a_semicolon_may_follow_fn() {
+    for (with_semicolon, without) in [
+        ("fn; -> 0 end", "fn -> 0 end"),
+        ("fn; x -> x end", "fn x -> x end"),
+        ("fn;\n  x -> x end", "fn\n  x -> x end"),
+        ("fn\n  ; x -> x end", "fn\n  x -> x end"),
+    ] {
+        let shape = |function: &str| only_shape("semicolon_after_fn.fz", &format!("probe({function})\n"));
+        assert_eq!(shape(with_semicolon), shape(without), "{with_semicolon}");
+    }
+}
+
+/// An anonymous function has at least one clause, so an `end` in place of the
+/// first one is refused where it stands.
+#[test]
+fn compiler2_frontdoor_a_fn_without_clauses_is_refused_at_its_end() {
+    let tel = ConfiguredTelemetry::new();
+    for text in ["f = fn end\n", "f = fn; end\n", "f = fn\nend\n"] {
+        let (error, version) = parse_quoted_error("no_clauses.fz", text, &tel);
+        let end = text.rfind("end").expect("the end") as u32;
+        assert_eq!(error.msg, "syntax error before: `end`", "{text:?}");
+        assert_eq!(error.span, crate::source::Span::new(version, end, end + 3), "{text:?}");
+    }
+}
+
+/// A source that stops after `fn` lacks the `end`, as one that stops in a
+/// clause does.
+#[test]
+fn compiler2_frontdoor_a_fn_cut_off_by_the_end_of_the_source_names_its_missing_end() {
+    let tel = ConfiguredTelemetry::new();
+    for text in ["f = fn", "f = fn;", "f = fn x -> 1"] {
+        let (error, _) = parse_quoted_error("cut_off.fz", text, &tel);
+        assert_eq!(error.msg, "expected `end`, got Eof", "{text:?}");
+    }
+}
+
+/// A `->` directly after a `->` leaves the first one without a body, which
+/// warns, and cannot itself head a clause, which refuses the program.
+#[test]
+fn compiler2_frontdoor_an_arrow_after_an_arrow_warns_of_the_empty_body_and_is_refused() {
+    for text in [
+        "f = fn -> -> 1 end\n",
+        "f = fn x ->\n  -> 1 end\n",
+        "case x do 1 -> -> 2 end\n",
+        "try do x catch v -> -> 2 end\n",
+    ] {
+        let tel = ConfiguredTelemetry::new();
+        let capture = crate::telemetry::Capture::new();
+        capture.install(&tel, &["fz", "diag"]);
+        let (error, version) = parse_quoted_error("two_arrows.fz", text, &tel);
+        let first = text.find("->").expect("the first arrow") as u32;
+        let second = text.rfind("->").expect("the second arrow") as u32;
+        assert_eq!(error.msg, "syntax error before: `->`", "{text:?}");
+        assert_eq!(
+            error.span,
+            crate::source::Span::new(version, second, second + 2),
+            "{text:?}"
+        );
+        let warned = capture
+            .find(&["fz", "diag", "warning"])
+            .iter()
+            .map(|event| {
+                let diagnostic = event.diagnostic.as_ref().expect("a warning carries its diagnostic");
+                (diagnostic.code, diagnostic.primary.span.start)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            warned,
+            [(crate::diag::codes::PARSE_EMPTY_CLAUSE_BODY, first)],
+            "{text:?}"
+        );
+    }
+}
+
+/// A `case` clause always has a pattern, so a `;` does not let one start with
+/// its `->`.
+#[test]
+fn compiler2_frontdoor_a_pattern_clause_needs_its_pattern_after_a_semicolon() {
+    let tel = ConfiguredTelemetry::new();
+    let (error, _) = parse_quoted_error("no_pattern.fz", "case x do\n  1 -> 1; -> 0\nend\n", &tel);
+    assert_eq!(error.msg, "syntax error before: `->`");
 }
 
 #[test]
@@ -1828,7 +2089,7 @@ fn compiler2_frontdoor_a_percent_is_not_an_operator_capture() {
     let (error, _) = parse_quoted_error("percent_capture.fz", "def main(), do: &%/2\n", &tel);
 
     assert!(
-        error.msg.contains("expected uppercase struct path"),
+        error.msg.contains("got Slash"),
         "a captured `%` should be read as a map opener, not a function name; got `{}`",
         error.msg
     );
@@ -2336,7 +2597,7 @@ fn compiler2_frontdoor_expression_start_set_is_what_the_prefix_parser_accepts() 
             "starts_expression disagrees with the expected set for `{snippet}`"
         );
         let refused_as_prefix = match super::parse_quoted_program(&sources, version, &tel) {
-            Err(error) => error.to_string().contains("unsupported expression prefix"),
+            Err(error) => error.to_string().contains("expected an expression, got"),
             Ok(_) => false,
         };
         assert_eq!(

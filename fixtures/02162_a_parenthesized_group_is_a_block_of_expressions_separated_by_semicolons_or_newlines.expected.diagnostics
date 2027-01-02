@@ -1,0 +1,14 @@
+warning[lower/unused-literal]: code block contains unused literal 1 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02162_a_parenthesized_group_is_a_block_of_expressions_separated_by_semicolons_or_newlines.fz:6:13
+   |
+6 | IO.inspect((1;
+   |             ^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 1 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02162_a_parenthesized_group_is_a_block_of_expressions_separated_by_semicolons_or_newlines.fz:8:13
+   |
+8 | IO.inspect((1
+   |             ^
+   |
+

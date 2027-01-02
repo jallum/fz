@@ -473,6 +473,35 @@ fn complete(
 }
 
 #[test]
+fn retiring_producers_releases_their_claims_and_first_run_waits() {
+    let mut scheduler = TestScheduler::new();
+    complete(
+        &mut scheduler,
+        1,
+        HashSet::from_iter([current("source")]),
+        HashSet::default(),
+        vec!["body"],
+        vec!["body"],
+    );
+    scheduler.wait_without_running(2, dead_waits([settled("missing")]));
+    scheduler.enqueue(3, TestReason::Seeded);
+    scheduler.enqueue(4, TestReason::Seeded);
+    let movements = scheduler.retire_jobs(
+        |job| *job < 4,
+        &crate::scheduler::NoExternalDependencyStates,
+        &TestOrder,
+    );
+    assert!(movements.iter().any(|m| m.key == "body" && m.state.revision.is_none()));
+    for job in [1, 2, 3] {
+        assert!(!scheduler.has_run(&job));
+        assert!(!scheduler.is_queued(&job));
+    }
+    assert!(!scheduler.has_dependency_consumers(&"source"));
+    assert!(!scheduler.has_dependency_consumers(&"missing"));
+    assert_eq!(popped_job(&mut scheduler), Some(4));
+}
+
+#[test]
 fn compiler2_agenda_coalesces_and_requeues_after_pop() {
     let mut agenda = Agenda::new();
 
@@ -4346,7 +4375,7 @@ fn a_moved_read_starts_a_job_whose_wait_has_no_producer() {
     let drained = scheduler.start_dead_waiters_ordered(&TestOrder);
     assert_eq!(started_jobs(&drained), vec![job]);
     assert_eq!(wakes_for(&drained, job)[0].cause, current("orphan"));
-    assert_eq!(popped_job(&mut scheduler), Some(job));
+    assert_eq!(scheduler.pop(), Some((job, StartCause::DeadWait(current("orphan")))));
 }
 
 /// A job waiting on a producer that is itself blocked on a fact nothing

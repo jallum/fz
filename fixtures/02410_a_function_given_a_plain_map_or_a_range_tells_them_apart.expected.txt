@@ -1,0 +1,6 @@
+{{{:ok, 5}, :range}, {{:ok, 2}, :map}, {{:ok, 4}, :other}}
+{{{:ok, 1}, :map}, {{:ok, 5}, :range}, {{:ok, 0}, :map}}
+{{{:ok, 4}, :other}, {{:ok, 4}, :other}, {{:ok, 5}, :range}}
+{{{:ok, 5}, :range}, {{:ok, 2}, :map}, {{:ok, 4}, :other}}
+{{{:ok, 1}, :map}, {{:ok, 5}, :range}, {{:ok, 0}, :map}}
+{{{:ok, 4}, :other}, {{:ok, 4}, :other}, {{:ok, 5}, :range}}

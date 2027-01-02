@@ -16,16 +16,14 @@
 //! `Types::instantiate`, closing dependent bounds to a fixed point while leaving
 //! unbounded or cyclic variables polymorphic.
 
-use crate::fast_hash::HashMap;
-
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::type_expr::ResolvedSpecDecl;
 
 use super::identity::FunctionId;
 use super::protocol::ProtocolDomainObligation;
-use super::types::{ArrowMatch, Ty, TypeVarId, Types};
+use super::types::{ArrowMatch, Sigma, Ty, TypeVarId, Types};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedContractArrow {
@@ -90,7 +88,7 @@ impl StructuralSurface {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContractArrow {
     pub arrow: Ty,
-    pub bounds: HashMap<TypeVarId, Ty>,
+    pub bounds: BTreeMap<TypeVarId, Ty>,
     pub protocol_domain_obligations: BTreeSet<ProtocolDomainObligation>,
     /// The arrow read for the values it admits, present only when it differs
     /// from `arrow` (when it declares protocol-domain markers).
@@ -107,7 +105,7 @@ pub struct ContractArrow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructuralSurface {
     pub arrow: Ty,
-    pub bounds: HashMap<TypeVarId, Ty>,
+    pub bounds: BTreeMap<TypeVarId, Ty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,7 +125,14 @@ pub struct FunctionContract {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedFunctionContract {
     pub matched_arrows: Vec<Vec<Ty>>,
+    /// The joined result of the clauses that admitted the row.
     pub result: Option<Ty>,
+    /// The joined result of every clause the row overlaps, admitted or not:
+    /// what the part of the row the callee takes returns. A clause whose type
+    /// variables the row does not solve answers here only when its result names
+    /// none. An extern has only its declaration to say what it returns, so this
+    /// is what it answers.
+    pub overlap_result: Option<Ty>,
     pub satisfied: bool,
     pub enforceable: bool,
     pub enforceable_satisfied: bool,
@@ -200,6 +205,7 @@ impl FunctionContract {
     pub fn apply(&self, types: &mut Types, arg_tys: &[Ty]) -> AppliedFunctionContract {
         let mut matched_arrows = Vec::new();
         let mut result = None;
+        let mut overlap_result = None;
         let mut params: Vec<Ty> = Vec::new();
         let mut row: Vec<Ty> = Vec::new();
         let mut matched_any = false;
@@ -225,24 +231,30 @@ impl FunctionContract {
                     // `narrow_row` found the row overlapping the clause's domain
                     // in every column, so no argument is proven unacceptable.
                     // A failure to instantiate the clause's type variables is
-                    // "not proven safe": the clause answers no result and
-                    // refines nothing. An extern has no body to answer for it,
-                    // so it still refuses.
-                    ArrowMatch::Invalid if self.extern_wire.is_none() => {
-                        matched_any = true;
-                        enforceable_matched |= clause_enforceable;
+                    // "not proven safe": the clause admits the row, answers no
+                    // result and refines nothing. An extern has no body to
+                    // answer for it, so it still refuses.
+                    ArrowMatch::Invalid => {
+                        if !types.has_vars(&clause_result) {
+                            join_result(types, &mut overlap_result, clause_result);
+                        }
+                        if self.extern_wire.is_none() {
+                            matched_any = true;
+                            enforceable_matched |= clause_enforceable;
+                        }
                         continue;
                     }
-                    ArrowMatch::Invalid => continue,
                 };
-            if !Self::admits_instantiated_clause(types, arg_tys, &matched_params, self.extern_wire.is_some()) {
+            if let Some(matched) = matched_result {
+                join_result(types, &mut overlap_result, matched);
+            }
+            let admitted =
+                Self::admits_instantiated_clause(types, arg_tys, &matched_params, self.extern_wire.is_some());
+            if !admitted {
                 continue;
             }
             if let Some(matched) = matched_result {
-                result = Some(match result {
-                    Some(current) => types.union(current, matched),
-                    None => matched,
-                });
+                join_result(types, &mut result, matched);
             }
             matched_arrows.push(clause.structural_params(types, matched_params, &row));
             matched_any = true;
@@ -257,11 +269,42 @@ impl FunctionContract {
         AppliedFunctionContract {
             matched_arrows,
             result,
+            overlap_result,
             satisfied: self.arrows.is_empty() || matched_any,
             enforceable,
             enforceable_satisfied: !enforceable || enforceable_matched,
             overlapped,
         }
+    }
+
+    /// A rejected single-clause contract can point at the exact callback
+    /// operand when its possible arities are disjoint from the domain.
+    pub(crate) fn callback_arity_mismatch(
+        &self,
+        types: &mut Types,
+        inputs: &[Ty],
+    ) -> Option<(usize, Vec<usize>, Vec<usize>)> {
+        let [clause] = self.arrows.as_slice() else {
+            return None;
+        };
+        let params = clause.matched_params(types, inputs.len()).into_owned();
+        if params.len() != inputs.len() {
+            return None;
+        }
+        let closed = types.close_bounds(&clause.bounds, &Sigma::default());
+        inputs
+            .iter()
+            .zip(params)
+            .enumerate()
+            .find_map(|(index, (input, param))| {
+                let domain = types.clause_domain_envelope(param, &closed);
+                let (actual, expected) = types.disjoint_callable_arities(input, &domain)?;
+                Some((
+                    index,
+                    actual.finite_elems()?.collect(),
+                    expected.finite_elems()?.collect(),
+                ))
+            })
     }
 
     /// Every clause's domain, rendered for naming what a rejected call of
@@ -275,6 +318,13 @@ impl FunctionContract {
             .map(|clause| clause.matched_domain_display(types, row_len))
             .collect()
     }
+}
+
+fn join_result(types: &mut Types, result: &mut Option<Ty>, clause: Ty) {
+    *result = Some(match *result {
+        Some(current) => types.union(current, clause),
+        None => clause,
+    });
 }
 
 impl ContractArrow {
@@ -367,7 +417,7 @@ impl ContractArrow {
         if params.len() != arg_tys.len() {
             return false;
         }
-        let closed = types.close_bounds(&self.bounds, &HashMap::default());
+        let closed = types.close_bounds(&self.bounds, &Sigma::default());
         for (witness, pattern) in arg_tys.iter().zip(params) {
             let domain = types.clause_domain_envelope(*pattern, &closed);
             let narrowed = if *witness == types.any() {
@@ -396,7 +446,7 @@ impl ContractArrow {
     /// `t: integer | c_pointer` is `(integer | c_pointer) -> nil`, and an
     /// unbounded variable stays free, leaving the column evidence in flight.
     /// Any other pattern keeps its domain.
-    fn domain_as_a_witness(types: &mut Types, pattern: Ty, domain: Ty, closed: &HashMap<TypeVarId, Ty>) -> Ty {
+    fn domain_as_a_witness(types: &mut Types, pattern: Ty, domain: Ty, closed: &Sigma<Ty>) -> Ty {
         let any = types.any();
         let mut covariant = closed.clone();
         for var in types.free_var_ids(&pattern) {

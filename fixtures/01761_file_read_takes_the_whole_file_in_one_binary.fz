@@ -1,6 +1,5 @@
 #---
 # purpose: File.read returns a file's bytes exactly, allocating one binary about the size of the file, whatever the file holds; an empty file reads as an empty binary and a missing file as an io error
-# kind: run
 # count: memory
 #---
 #

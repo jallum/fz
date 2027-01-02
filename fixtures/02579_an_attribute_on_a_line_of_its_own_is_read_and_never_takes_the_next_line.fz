@@ -1,0 +1,28 @@
+#---
+# purpose: "An attribute in a module body is set only by a value beside it: alone on a line, or before an operator, an access or a dot, it is read, and a read that is not the last line warns that it has no effect, as in Elixir"
+# oracle: self
+# oracle.stamp: 8c6699f8b4d3699c
+#---
+defmodule Limits do
+  @size 5
+  @size
+  def size(), do: @size
+  @size - 1
+  @size |> IO.inspect(label: "piped")
+  @options [deep: 3]
+  @options[:deep]
+  def options(), do: @options
+  @copy @size
+  @options
+  @negative -1
+  def rest(), do: {@copy, @negative}
+  @point %{x: 1}
+  @point.x
+  @size; def point(), do: @point
+  @size
+end
+
+IO.inspect(Limits.size())
+IO.inspect(Limits.options())
+IO.inspect(Limits.rest())
+IO.inspect(Limits.point())

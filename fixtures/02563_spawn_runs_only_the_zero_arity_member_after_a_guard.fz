@@ -1,0 +1,28 @@
+#---
+# purpose: "an arity guard lets spawn/1 run the zero-argument member of a mixed callable type"
+#---
+defmodule Main do
+  def pick(0, parent), do: fn -> send(parent, :ran) end
+  def pick(_, _parent), do: fn x -> x end
+
+  def started(choice) do
+    callback = pick(choice, self())
+    if is_function(callback, 0) do
+      pid = spawn(callback)
+      receive do
+        :ran -> is_pid(pid)
+      after
+        1000 -> raise("spawned callback did not run")
+      end
+    else
+      :skipped
+    end
+  end
+
+  def main() do
+    IO.inspect(started(0))
+    IO.inspect(started(1))
+  end
+end
+
+Main.main()

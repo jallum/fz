@@ -1,5 +1,4 @@
-use crate::fast_hash::HashMap;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diag::codes;
 use crate::modules::identity::ModuleName;
@@ -29,7 +28,7 @@ fn function_contract_application_refines_callable_params_from_outer_bindings() {
     let resolved = ResolvedSpecDecl {
         params: vec![t, types.arrow(&[t], nil)],
         result: types.resource(t),
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -49,15 +48,14 @@ fn function_contract_application_refines_callable_params_from_outer_bindings() {
         types.is_integer(&matched_callable.args[0]),
         "the matched contract callable arg should inherit the payload binding",
     );
+    let payload = types.resource_payload_type(applied.result.as_ref().expect("contract result"));
     assert!(
-        types
-            .resource_payload_type(applied.result.as_ref().expect("contract result"))
-            .is_some_and(|payload| types.is_integer(&payload)),
+        types.is_integer(&payload),
         "the result should refine to resource(integer)",
     );
     let refined_callable = types.intersect(actual_callable, matched[1]);
     let callable = types
-        .callable_value_clauses(&refined_callable)
+        .callable_clauses(&refined_callable)
         .expect("matched callable value surface")
         .into_iter()
         .next()
@@ -89,7 +87,7 @@ fn function_contract_application_refines_the_reducer_element_and_leaves_its_unre
     let resolved = ResolvedSpecDecl {
         params: vec![types.list(elem), acc, types.arrow(&[elem, acc], acc)],
         result: acc,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -125,7 +123,7 @@ fn function_contract_application_refines_the_reducer_element_and_leaves_its_unre
 
     let refined_callable = types.intersect(actual_callable, applied.matched_arrows[0][2]);
     let callable = types
-        .callable_value_clauses(&refined_callable)
+        .callable_clauses(&refined_callable)
         .expect("refined reduce callable value surface")
         .into_iter()
         .next()
@@ -165,7 +163,7 @@ fn function_contract_application_binds_tagged_halt_payload_separately_from_conti
     let resolved = ResolvedSpecDecl {
         params: vec![state],
         result,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -219,7 +217,7 @@ fn function_contract_application_binds_reduce_halt_payload_from_callable_return(
     let resolved = ResolvedSpecDecl {
         params: vec![types.list(elem), reducer_result, reducer],
         result,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -282,7 +280,7 @@ fn function_contract_application_keeps_reduce_halt_payload_free_until_callable_r
     let resolved = ResolvedSpecDecl {
         params: vec![types.list(elem), reducer_result, reducer],
         result,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -341,7 +339,7 @@ fn addressed_function_contract_keeps_reduce_halt_payload_free_until_callable_ret
     let contract = FunctionContract {
         arrows: vec![ContractArrow {
             arrow,
-            bounds: HashMap::default(),
+            bounds: BTreeMap::new(),
             protocol_domain_obligations: BTreeSet::new(),
             structural: None,
             variadic_tail: None,
@@ -400,7 +398,7 @@ fn function_contract_application_publishes_no_result_for_an_empty_list_seed() {
     let resolved = ResolvedSpecDecl {
         params: vec![types.list(elem), acc, types.arrow(&[elem, acc], acc)],
         result: acc,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -447,7 +445,7 @@ fn function_contract_application_does_not_publish_underconstrained_result_eviden
     let resolved = ResolvedSpecDecl {
         params: vec![types.arrow(&[t], t)],
         result: t,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -468,7 +466,7 @@ fn function_contract_application_does_not_recurse_through_concrete_any_inputs() 
     let resolved = ResolvedSpecDecl {
         params: vec![any],
         result: any,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -495,7 +493,7 @@ fn function_contract_application_reports_unsatisfied_when_no_arrow_accepts_obser
     let resolved = ResolvedSpecDecl {
         params: vec![float],
         result: float,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -524,12 +522,12 @@ fn function_contract_application_tracks_enforceable_arrows_separately_from_match
     let skipped = ResolvedSpecDecl {
         params: vec![int],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let enforced = ResolvedSpecDecl {
         params: vec![float],
         result: float,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_classified_arrows(
         &mut types,
@@ -563,7 +561,7 @@ fn function_contract_arrow_stores_direct_protocol_domain_obligations() {
     let resolved = ResolvedSpecDecl {
         params: vec![domain],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -592,12 +590,12 @@ fn function_contract_mixed_protocol_and_concrete_keeps_concrete_rejection_enforc
     let protocol_arrow = ResolvedSpecDecl {
         params: vec![domain],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let concrete_arrow = ResolvedSpecDecl {
         params: vec![float],
         result: float,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![protocol_arrow, concrete_arrow]);
 
@@ -620,7 +618,7 @@ fn function_contract_arrow_stores_protocol_domain_obligations_from_when_bounds()
     let param = types.type_var(var);
     let int = types.int();
     let domain = types.protocol_domain_of(enumerable_protocol());
-    let mut constraints = HashMap::default();
+    let mut constraints = BTreeMap::new();
     constraints.insert(var, domain);
     let resolved = ResolvedSpecDecl {
         params: vec![param],
@@ -650,7 +648,7 @@ fn function_contract_input_domains_instantiate_top_level_bounded_union() {
         vec![ResolvedSpecDecl {
             params: vec![param],
             result,
-            constraints: HashMap::from_iter([(var, domain)]),
+            constraints: BTreeMap::from_iter([(var, domain)]),
         }],
     );
 
@@ -675,7 +673,7 @@ fn function_contract_input_domains_instantiate_nested_bounded_variable() {
         vec![ResolvedSpecDecl {
             params: vec![tuple],
             result,
-            constraints: HashMap::from_iter([(var, domain)]),
+            constraints: BTreeMap::from_iter([(var, domain)]),
         }],
     );
 
@@ -701,7 +699,7 @@ fn function_contract_input_domains_close_dependent_bounds_without_grounding_unbo
         vec![ResolvedSpecDecl {
             params: vec![outer_ty],
             result,
-            constraints: HashMap::from_iter([(outer, inner_ty), (inner, domain)]),
+            constraints: BTreeMap::from_iter([(outer, inner_ty), (inner, domain)]),
         }],
     );
     let unbounded = FunctionContract::from_resolved(
@@ -709,7 +707,7 @@ fn function_contract_input_domains_close_dependent_bounds_without_grounding_unbo
         vec![ResolvedSpecDecl {
             params: vec![outer_ty],
             result,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         }],
     );
     let expanding = types.tuple(&[inner_ty]);
@@ -718,7 +716,7 @@ fn function_contract_input_domains_close_dependent_bounds_without_grounding_unbo
         vec![ResolvedSpecDecl {
             params: vec![outer_ty],
             result,
-            constraints: HashMap::from_iter([(outer, expanding), (inner, outer_ty)]),
+            constraints: BTreeMap::from_iter([(outer, expanding), (inner, outer_ty)]),
         }],
     );
 
@@ -742,7 +740,7 @@ fn dependent_contract_bounds_are_stable_across_fresh_type_worlds() {
         let a = types.atom_lit("a");
         let b = types.atom_lit("b");
         let domain = types.union(a, b);
-        let mut constraints = HashMap::default();
+        let mut constraints = BTreeMap::new();
         if reverse {
             constraints.insert(inner, domain);
             constraints.insert(outer, inner_ty);
@@ -784,7 +782,7 @@ fn function_contract_ignores_protocol_markers_inside_nested_complements() {
         .map(|param| ResolvedSpecDecl {
             params: vec![param],
             result: int,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         })
         .collect::<Vec<_>>();
 
@@ -866,12 +864,12 @@ fn ground_union_input_overlapping_each_clause_satisfies_the_contract() {
         ResolvedSpecDecl {
             params: vec![int, int],
             result: int,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         },
         ResolvedSpecDecl {
             params: vec![float, int],
             result: float,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         },
     ];
     let contract = FunctionContract::from_resolved(&mut types, arrows);
@@ -903,12 +901,12 @@ fn a_union_with_a_member_no_clause_accepts_is_answered_on_the_overlap() {
         ResolvedSpecDecl {
             params: vec![int, int],
             result: int,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         },
         ResolvedSpecDecl {
             params: vec![float, int],
             result: float,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         },
     ];
     let contract = FunctionContract::from_resolved(&mut types, arrows);
@@ -921,6 +919,11 @@ fn a_union_with_a_member_no_clause_accepts_is_answered_on_the_overlap() {
         "the int member overlaps the (int, int) clause, so the call is not proven to fail"
     );
     let result = applied.result.expect("the overlap answers the clause's result");
+    assert_eq!(
+        applied.overlap_result,
+        Some(result),
+        "every overlapping clause admitted the row"
+    );
     assert!(types.is_equivalent(&result, &int), "got {}", types.display(&result));
 }
 
@@ -939,7 +942,7 @@ fn clause(
     ResolvedSpecDecl {
         params,
         result,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     }
 }
 
@@ -1179,6 +1182,11 @@ fn an_extern_refusal_says_whether_the_row_overlaps_its_domain() {
         "int | float does not fit an integer parameter whole"
     );
     assert!(partly.overlapped, "its integers are values the extern takes");
+    assert_eq!(partly.result, None, "no clause admits the row");
+    assert_eq!(
+        partly.overlap_result, fits.result,
+        "the part that is taken returns what the declaration says"
+    );
 
     let never = contract.apply(types, &[float]);
     assert!(!never.enforceable_satisfied, "a float never fits");
@@ -1356,7 +1364,7 @@ fn integer_contract(types: &mut Types) -> FunctionContract {
     let resolved = ResolvedSpecDecl {
         params: vec![int],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     FunctionContract::from_resolved(types, vec![resolved])
 }
@@ -1370,6 +1378,7 @@ fn one_integer_wire() -> crate::compiler2::body::LoweredExtern {
         ret: crate::fz_ir::ExternReturn::scalar(crate::fz_ir::ExternTy::I64),
         raises: None,
         projects: None,
+        borrows: false,
     }
 }
 
@@ -1392,7 +1401,7 @@ fn a_union_overlapping_an_integer_function_domain_is_answered_on_the_overlap() {
 }
 
 #[test]
-fn an_extern_refuses_a_union_that_spills_outside_its_domain() {
+fn an_extern_refuses_a_union_that_spills_outside_its_domain_and_answers_for_the_part_it_takes() {
     let mut types = Types::new();
     let int = types.int();
     let contract = integer_contract(&mut types).with_extern_wire(one_integer_wire());
@@ -1405,7 +1414,10 @@ fn an_extern_refuses_a_union_that_spills_outside_its_domain() {
         !applied.satisfied,
         "an extern is a raw machine call with no clause tests, so a value outside its domain would reach the wire"
     );
-    assert!(applied.result.is_none());
+    let result = applied
+        .overlap_result
+        .expect("the integer part of the union is a call that returns");
+    assert!(types.is_equivalent(&result, &int), "got {}", types.display(&result));
 }
 
 fn make_resource_contract(types: &mut Types) -> FunctionContract {
@@ -1420,7 +1432,7 @@ fn make_resource_contract(types: &mut Types) -> FunctionContract {
     let resolved = ResolvedSpecDecl {
         params: vec![var, destructor],
         result,
-        constraints: HashMap::from_iter([(t, bound)]),
+        constraints: BTreeMap::from_iter([(t, bound)]),
     };
     let wire = crate::compiler2::body::LoweredExtern {
         abi: crate::fz_ir::ExternAbi::C,
@@ -1430,6 +1442,7 @@ fn make_resource_contract(types: &mut Types) -> FunctionContract {
         ret: crate::fz_ir::ExternReturn::scalar(crate::fz_ir::ExternTy::Any),
         raises: None,
         projects: None,
+        borrows: false,
     };
     FunctionContract::from_resolved(types, vec![resolved]).with_extern_wire(wire)
 }
@@ -1550,7 +1563,7 @@ fn an_any_column_narrows_and_a_disjoint_sibling_column_still_rejects() {
     let resolved = ResolvedSpecDecl {
         params: vec![int, int],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -1574,7 +1587,7 @@ fn a_bare_inner_is_refused_at_a_brand_domain_even_when_a_sibling_member_fits() {
     let resolved = ResolvedSpecDecl {
         params: vec![utf8],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -1597,7 +1610,7 @@ fn a_bare_inner_is_refused_at_a_brand_inside_a_tuple_domain() {
     let resolved = ResolvedSpecDecl {
         params: vec![branded_pair],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -1619,7 +1632,7 @@ fn a_brand_is_accepted_at_its_own_brand_domain() {
     let resolved = ResolvedSpecDecl {
         params: vec![utf8],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -1640,12 +1653,12 @@ fn a_union_spanning_two_clauses_is_answered_by_each_clause_on_its_overlap() {
         ResolvedSpecDecl {
             params: vec![int, int],
             result: int,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         },
         ResolvedSpecDecl {
             params: vec![float, int],
             result: float,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         },
     ];
     let contract = FunctionContract::from_resolved(&mut types, arrows);
@@ -1752,7 +1765,7 @@ fn a_protocol_domain_parameter_refines_an_untyped_argument_as_any_and_keeps_its_
     let resolved = ResolvedSpecDecl {
         params: vec![domain],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 
@@ -1803,7 +1816,7 @@ mod an_empty_list_meets_a_structured_element {
         let resolved = ResolvedSpecDecl {
             params,
             result,
-            constraints: HashMap::default(),
+            constraints: BTreeMap::new(),
         };
         FunctionContract::from_resolved(types, vec![resolved])
     }
@@ -1950,11 +1963,8 @@ mod an_empty_list_meets_a_structured_element {
     }
 }
 
-/// `:lists.reverse([], tail)` returns `tail` (fixture 01812), so the published
-/// contract of `:lists.reverse/2` must admit the tail as the result of an empty
-/// list, and must answer an improper list for a non-empty one.
 #[test]
-fn lists_reverse_publishes_the_tail_it_returns_for_an_empty_list() {
+fn lists_reverse_keeps_the_given_tail_in_its_result_contract() {
     let mut settled = Drive::fixture(1812).settle();
     let function = function_id_in_module(settled.functions(), settled.modules(), ":lists", "reverse", 2);
     let (contract, types) = settled
@@ -1965,23 +1975,78 @@ fn lists_reverse_publishes_the_tail_it_returns_for_an_empty_list() {
 
     let empty = types.empty_list();
     let tail = types.atom_lit("tail");
-    let applied = contract.apply(types, &[empty, tail]);
-    let result = applied.result.expect("reverse([], :tail) should publish a result");
-    assert!(
-        types.is_subtype(&tail, &result),
-        "reverse([], :tail) returns :tail, so the declared result must admit it: {}",
-        types.display(&result),
-    );
+    let result = contract
+        .apply(types, &[empty, tail])
+        .result
+        .expect("empty input returns its tail");
+    assert!(types.is_equivalent(&result, &tail));
 
     let int = types.int();
     let ints = types.non_empty_list(int);
-    let applied = contract.apply(types, &[ints, tail]);
-    let result = applied.result.expect("reverse([1], :tail) should publish a result");
+    let improper_result = contract
+        .apply(types, &[ints, tail])
+        .result
+        .expect("non-empty input returns a list");
+    let improper_cell = types.cons_cell(int, tail);
+    assert!(types.is_subtype(&improper_cell, &improper_result));
     assert!(
-        !types.is_subtype(&tail, &result),
-        "a non-empty list reverses to a list that ends in the tail, never the bare tail: {}",
-        types.display(&result),
+        types.is_disjoint(&improper_result, &tail),
+        "a non-empty input returns a list, never its bare ending",
     );
+    assert_eq!(
+        types.list_terminator_type(&improper_result),
+        tail,
+        "only the supplied scalar may end the result: {}",
+        types.display(&improper_result),
+    );
+
+    let list_tail = types.cons_cell(tail, empty);
+    let proper_result = contract
+        .apply(types, &[ints, list_tail])
+        .result
+        .expect("a list tail is accepted");
+    let proper_cell = types.cons_cell(int, list_tail);
+    assert!(types.is_subtype(&proper_cell, &proper_result));
+    assert_eq!(types.list_terminator_type(&proper_result), empty);
+}
+
+#[test]
+fn kernel_tail_contracts_keep_the_improper_remainder() {
+    let mut settled = Drive::fixture(2108).settle();
+
+    for name in ["tl", "tail_of"] {
+        let function = function_id_in_module(settled.functions(), settled.modules(), "Kernel", name, 1);
+        let (contract, types) = settled
+            .compiler_mut()
+            .world_mut()
+            .function_contract_and_types_mut(function)
+            .expect("the function should publish a contract");
+        let int = types.int();
+        let ending = types.atom_lit("tail");
+        let improper = types.cons(int, ending);
+        let remainder = types.union(improper, ending);
+        let result = contract
+            .apply(types, &[improper])
+            .result
+            .unwrap_or_else(|| panic!("{name} has a result contract"));
+        assert!(
+            types.is_equivalent(&result, &remainder),
+            "{name} may return the scalar ending or more cells over it: {}",
+            types.display(&result),
+        );
+
+        let proper = types.non_empty_list(int);
+        let proper_remainder = types.list(int);
+        let result = contract
+            .apply(types, &[proper])
+            .result
+            .unwrap_or_else(|| panic!("{name} accepts proper lists"));
+        assert!(
+            types.is_equivalent(&result, &proper_remainder),
+            "{name} of a proper list returns a proper list: {}",
+            types.display(&result),
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2155,7 +2220,7 @@ fn fold_contract(types: &mut Types) -> FunctionContract {
     let resolved = ResolvedSpecDecl {
         params: vec![types.list(bin), a, types.arrow(&[bin, a], a)],
         result: a,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     FunctionContract::from_resolved(types, vec![resolved])
 }
@@ -2238,7 +2303,7 @@ fn a_clause_whose_parameter_is_a_protocol_refuses_nothing_with_unknown_columns_o
     let resolved = ResolvedSpecDecl {
         params: vec![domain, int],
         result: int,
-        constraints: HashMap::default(),
+        constraints: BTreeMap::new(),
     };
     let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
 

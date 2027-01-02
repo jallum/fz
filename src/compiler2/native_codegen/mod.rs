@@ -44,6 +44,7 @@ mod place;
 mod prim;
 mod raises;
 pub(crate) mod recipe;
+mod region;
 pub(crate) mod repr;
 pub(crate) mod runtime_call;
 mod runtime_test;
@@ -54,7 +55,7 @@ mod support;
 pub(crate) mod surface;
 mod terminator;
 mod tuple_row;
-mod type_pred;
+pub(crate) mod type_pred;
 mod value;
 pub(crate) mod variadic;
 

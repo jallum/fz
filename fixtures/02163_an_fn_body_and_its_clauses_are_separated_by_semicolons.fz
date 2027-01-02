@@ -1,8 +1,7 @@
 #---
 # purpose: "an fn body holds several expressions separated by semicolons, and its clauses and a case's clauses may be separated by one, as in Elixir"
-# kind: run
 # oracle: self
-# oracle.stamp: a11ffbe17f4f6709
+# oracle.stamp: 0604d6b02a20e343
 #---
 f = fn x -> y = x + 1; y * 2 end
 IO.inspect(f.(1))

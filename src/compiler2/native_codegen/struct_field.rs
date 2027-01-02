@@ -21,7 +21,7 @@
 
 use super::clif::{access_pointer, word_at};
 use super::runtime_call::RuntimeCaller;
-use super::value::heap_ref_of_stored;
+use super::value::packed_ref_of_stored;
 use super::*;
 use crate::compiler2::Ty;
 use crate::fast_hash::HashMap;
@@ -55,9 +55,7 @@ pub(super) fn needs_kind(lane: ValueLane) -> bool {
 
 /// The lane of the field a variable of type `dest` is bound to.
 pub(super) fn lane_of<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, dest: Var) -> ValueLane {
-    let any = t.any();
-    let ty = value_types.get(&dest).copied().unwrap_or(any);
-    t.value_lane(&ty)
+    t.value_lane(&super::type_pred::born_ty(value_types, dest))
 }
 
 /// What a body must offer to read a struct or tuple field in place: the
@@ -158,7 +156,7 @@ pub(super) fn answer(b: &mut FunctionBuilder<'_>, lane: ValueLane, field: Loaded
             kind: kind.expect("a stored lane reads the kind"),
         }),
         ValueLane::Word => {
-            LowerOut::ValueRefWord(heap_ref_of_stored(b, word, kind.expect("a word lane reads the kind")))
+            LowerOut::ValueRefWord(packed_ref_of_stored(b, word, kind.expect("a word lane reads the kind")))
         }
         ValueLane::Destination => unreachable!("no struct holds a destination"),
     }

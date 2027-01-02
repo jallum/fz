@@ -214,7 +214,7 @@ fn exact_cell<'a>(cx: TyCtx<'a>, domain: &Descr) -> Option<(&'a Descr, &'a Descr
     if !clause.neg.is_empty() {
         return None;
     }
-    Some((cx.descr(&cell.head), cx.descr(&cell.tail?)))
+    Some((cx.descr(&cell.head()), cx.descr(&cell.tail()?)))
 }
 
 // Strict map term identity is determined by the key set and the value at each

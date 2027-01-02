@@ -207,7 +207,7 @@ fn backend_member_survives_reachable_sibling_insertion_and_withdrawal() {
             panic!("right has a function body");
         };
         entries
-            .iter()
+            .values()
             .find_map(|entry| match &entry.tail {
                 BackendTail::DirectCall {
                     target: CallEdge::Direct(edge),
@@ -525,7 +525,7 @@ end
 }
 
 #[test]
-fn a_guard_or_of_callable_tests_is_one_guard_that_reads_the_callable() {
+fn a_guard_or_of_callable_type_tests_is_one_type_question_that_does_not_read_the_callable() {
     let program = |guard: &str| {
         format!(
             "\
@@ -540,12 +540,15 @@ end
         )
     };
 
-    assert_eq!(construction_wrappers_of(&program("is_function(g)")), 0);
-    for guard in ["is_function(g) or is_atom(g)", "callable?(g) or is_atom(g)"] {
+    for guard in [
+        "is_function(g)",
+        "is_function(g) or is_atom(g)",
+        "callable?(g) or is_atom(g)",
+    ] {
         assert_eq!(
             construction_wrappers_of(&program(guard)),
-            1,
-            "`{guard}`: an or of two live sides is one guard, so it reads the callable whole"
+            0,
+            "`{guard}`: each side tests one type of g, so the or is one type question and no guard reads the callable"
         );
     }
 }
@@ -605,7 +608,7 @@ fn compiler2_root_drive_timeout_reports_the_configured_limit() {
         .run_root_interp(root)
         .expect_err("zero drive timeout should abort before compiler work runs");
     assert!(
-        error.to_string().contains("exceeded 0 ms drive limit after 0 jobs"),
+        error.to_string().contains("exceeded 0 ms CPU drive limit after 0 jobs"),
         "timeout should report the configured compiler drive limit, got: {error}"
     );
 }
@@ -1386,7 +1389,7 @@ fn def_and_defp_bounce_through_definition_macros_and_preserve_visibility() {
         "defp must stay callable inside its module without entering the public interface"
     );
     assert_eq!(
-        compiler.world().function_definition(public).1.attrs.len(),
+        compiler.world().function_definition(public).1.specs.len(),
         1,
         "function attributes must survive the def macro boundary"
     );
@@ -1464,12 +1467,8 @@ fn compiler_reports_mixed_def_visibility_at_the_conflicting_clause() {
         .iter()
         .find_map(|event| event.diagnostic.as_ref())
         .expect("mixed def visibility should emit a diagnostic");
-    assert_eq!(diagnostic.code.0, "parse/mixed-function-visibility");
-    assert!(
-        diagnostic.message.contains("mixes `def` and `defp`"),
-        "{}",
-        diagnostic.message
-    );
+    assert_eq!(diagnostic.code.0, "resolve/duplicate-function");
+    assert_eq!(diagnostic.message, "defp same/1 already defined as def");
     assert_eq!(
         diagnostic.primary.span.source_version,
         compiler.world().source_version(code).expect("submitted source version")
@@ -1836,5 +1835,85 @@ fn unreached_function_bodies_are_never_expanded() {
             expanded < scoped,
             "{name} should leave unreached function bodies unexpanded: expanded={expanded}, scoped={scoped}",
         );
+    }
+}
+
+/// A compiler kept across edits answers each edit as a compiler given only
+/// the edited program does. Here a callback's target is edited twice under
+/// one caller: first to a value that changes which branch the caller takes,
+/// then to a body that violates a @spec. The retained run must reach the same
+/// answer, the same outcome and the same diagnostics as a fresh one, and must
+/// not panic while relowering the callback's caller.
+#[test]
+fn a_retained_compiler_answers_each_edit_of_a_callbacks_target_as_a_fresh_one() {
+    let original =
+        "def value(x), do: x\ndef visit(f), do: f.(1)\ndef main(), do: if is_atom(visit(&value/1)), do: 11, else: 22\n";
+    let edits = ["def value(_x), do: :changed\n", "def value(_x), do: map_size(1)\n"];
+
+    let mut retained = DiagnosedCompiler::new(original);
+    assert_eq!(retained.run(), Ok(22));
+    for edit in edits {
+        retained.edit(edit);
+        let mut fresh = DiagnosedCompiler::new(&original.replacen("def value(x), do: x\n", edit, 1));
+        let (answer, fresh_answer) = (retained.run(), fresh.run());
+        assert_eq!(
+            answer.is_ok(),
+            fresh_answer.is_ok(),
+            "after `{edit}` the retained run is {answer:?} and the fresh one {fresh_answer:?}"
+        );
+        assert_eq!(answer.ok(), fresh_answer.ok(), "after `{edit}`");
+        assert_eq!(retained.codes(), fresh.codes(), "after `{edit}` the two report alike");
+    }
+}
+
+/// A compiler rooted at `main/0` of one source, with its diagnostics captured.
+struct DiagnosedCompiler {
+    compiler: Compiler2<ConfiguredTelemetry>,
+    diagnostics: Capture,
+    root: super::RootId,
+}
+
+impl DiagnosedCompiler {
+    fn new(source: &str) -> Self {
+        let telemetry = ConfiguredTelemetry::new();
+        let diagnostics = Capture::new();
+        diagnostics.install(&telemetry, &["fz", "diag"]);
+        let mut compiler = Compiler2::new(telemetry);
+        compiler.submit_code(CodeSubmission {
+            name: Some("callback.fz".into()),
+            text: source.into(),
+        });
+        let root = compiler.submit_root(super::RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: super::ExecutableNeed::Value,
+        });
+        Self {
+            compiler,
+            diagnostics,
+            root,
+        }
+    }
+
+    fn edit(&mut self, source: &str) {
+        self.compiler.submit_code(CodeSubmission {
+            name: Some("edit.fz".into()),
+            text: source.into(),
+        });
+    }
+
+    fn run(&mut self) -> Result<i64, super::RunFailure> {
+        self.diagnostics.clear();
+        self.compiler.run_root_interp(self.root)
+    }
+
+    /// The codes of the diagnostics the last run reported.
+    fn codes(&self) -> Vec<String> {
+        self.diagnostics
+            .events()
+            .iter()
+            .filter_map(|event| event.diagnostic.as_ref().map(|diagnostic| diagnostic.code.to_string()))
+            .collect()
     }
 }

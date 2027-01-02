@@ -1,0 +1,12 @@
+#---
+# purpose: "defstruct defines the module's __struct__/0, so the module's own __struct__/0 after it is a second clause, which nothing reaches: a warning says so and the program runs"
+# oracle: self
+# oracle.stamp: 523a698fdc287143
+#---
+defmodule Pt do
+  defstruct x: 0
+
+  def __struct__(), do: %{x: 1}
+end
+
+IO.inspect(Pt.__struct__())

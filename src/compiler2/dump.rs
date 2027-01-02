@@ -95,7 +95,7 @@ pub(crate) trait RequestedOutputSink {
     fn wants_clif(&self) -> bool {
         false
     }
-    fn semantic(&mut self, _world: &World, _root: RootId, _activations: &[ActivationKey]) {}
+    fn semantic(&mut self, _world: &mut World, _root: RootId, _activations: &[ActivationKey]) {}
     fn program(&mut self, _world: &World, _root: RootId, _backend: &BackendProgram, _native: Option<&NativeProgram>) {}
     fn clif(&mut self, _module: &crate::fz_ir::Module, _fn_id: crate::fz_ir::FnId, _text: &str) {}
 }
@@ -124,7 +124,7 @@ impl RequestedOutputSink for FileRequestedOutput {
         self.specs.iter().any(|spec| spec.kind == DumpKind::Clif)
     }
 
-    fn semantic(&mut self, world: &World, root: RootId, activations: &[ActivationKey]) {
+    fn semantic(&mut self, world: &mut World, root: RootId, activations: &[ActivationKey]) {
         if root != self.root {
             return;
         }
@@ -186,30 +186,24 @@ fn parse_dump_kind_name(name: &str) -> Result<DumpKind, String> {
     }
 }
 
-fn render_types_dump(world: &World, activations: &[ActivationKey]) -> String {
+fn render_types_dump(world: &mut World, activations: &[ActivationKey]) -> String {
     let mut activations = activations.to_vec();
     activations.sort_by(|left, right| activation_cmp(world, left, right));
     let mut out = String::new();
     for activation in activations {
-        let return_ty = world
-            .activation_return(&activation)
-            .map(|ty| world.types().display(&ty))
-            .unwrap_or_else(|| "none".to_string());
+        let return_ty = world.return_text(&activation);
         out.push_str(&format!("{} => {}\n", activation_label(world, &activation), return_ty));
     }
     out
 }
 
-fn render_activations_dump(world: &World, activations: &[ActivationKey]) -> String {
+fn render_activations_dump(world: &mut World, activations: &[ActivationKey]) -> String {
     let mut activations = activations.to_vec();
     activations.sort_by(|left, right| activation_cmp(world, left, right));
     let mut out = String::new();
     for activation in activations {
         out.push_str(&format!("{}\n", activation_label(world, &activation)));
-        let return_ty = world
-            .activation_return(&activation)
-            .map(|ty| world.types().display(&ty))
-            .unwrap_or_else(|| "none".to_string());
+        let return_ty = world.return_text(&activation);
         out.push_str(&format!("  return: {}\n", return_ty));
 
         if let Some(analysis) = world.activation_analysis(&activation) {
@@ -276,10 +270,7 @@ fn render_callsite_summary(world: &World, summary: &super::semantic::CallSiteSum
                 .map(|ty| world.types().display(ty))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let ret = target
-                .return_ty
-                .map(|ty| world.types().display(&ty))
-                .unwrap_or_else(|| "none".to_string());
+            let ret = world.answer_text(target.return_ty, [target]);
             format!("{target_name}({inputs}) => {ret}")
         })
         .collect::<Vec<_>>();

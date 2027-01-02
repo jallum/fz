@@ -1,6 +1,7 @@
 //! Cheney garbage collection: from-space, forwarding, tracing, marker I/O.
 
 use crate::any_value::ValueKind;
+use crate::region::FrameWalk;
 
 mod cells;
 pub(super) mod forward;
@@ -27,6 +28,8 @@ pub(super) struct CopiedCounts {
     /// Objects finished as they were copied: leaves, views, and structs and
     /// map nodes that hold only immediates.
     pub(super) leaves: u64,
+    /// The frames of continuation regions the roots walked.
+    pub(super) frames: FrameWalk,
 }
 
 impl CopiedCounts {

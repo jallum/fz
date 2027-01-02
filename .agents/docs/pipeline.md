@@ -49,7 +49,7 @@ keying    DeriveStaticCallees, DeriveStaticReach, DeriveRecursive, DeriveInputDe
             starts once StaticReach(f) exists and publishes Recursive(f): true
             exactly when f is in its own reach
 semantic  SeedRoot, SeedActivation, AnalyzeActivation
-            root entry facts, activation evidence, return types, callsite targets,
+            root entry facts, activation evidence, return types,
             callsite summaries, and executable demand
           DeriveExecutableFacts(E)
             one World-owned immutable projection of settled analysis, body,
@@ -71,18 +71,18 @@ product   RootBackendProduct(root)
           AbiExecutable(E)
             ABI lanes, return delivery, entry captures, resumes, and callable entries
             for one executable
-          MaterializedExecutable(E)
-            one pruned body, selected call edges, local return/value types, and local
-            transport positions
           ExecutableEffects(E)
             local materialized effects joined with exact callee effect products
           CallableConstruction(position)
             position-owned callable construction facts
 ```
 
-Transport layouts are facts, not products: `TransportInputs(E)` holds the
+Both ABI and effects read the settled World fact `MaterializedExecutable(E)`.
+It holds the pruned body, selected call edges, return and value types, and
+the local transport positions. Transport layouts are facts too: `TransportInputs(E)` holds the
 layout of each of `E`'s inputs, `TransportReturn(E)` the layout of its return,
 and `TransportBody(E)` the layout of every other position `E` owns.
+
 
 The product inventory is not a root projection stack. A demanded executable forms
 the product chain below, and each product can name only its exact product/fact
@@ -91,7 +91,7 @@ prerequisites:
 ```text
 BackendExecutable(E)
   <- AbiExecutable(E)
-     <- MaterializedExecutable(E)
+     <- Settled(MaterializedExecutable(E))
      <- ExecutableEffects(E)
      <- Settled(TransportInputs(E)) when E has inputs, Settled(TransportReturn(E)), Settled(TransportBody(E)), TransportInputs and TransportReturn of each callee named by E
      <- CallableConstruction positions named by E
@@ -102,8 +102,8 @@ BackendExecutable(E)
 The formula waits for executable facts once and then subscribes to their
 Current content, the Current exact caller contribution, and Current exact
 `RuntimeDemandInputs(target)` sub-facts. Direct edges name their executable;
-first-class surfaces name exact
-`CallableConstructionTarget(owner, value, surface)` facts. A loaded target can
+the first-class surfaces of a callable name one exact
+`CallableConstructionTargets(owner, value, surfaces)` fact. A loaded target can
 expose another captured local callable, so the formula follows only those keys
 until the local read set stops growing. A callee's answer is read only once it
 has concluded, unless the callee is already waiting on this formula, in which
@@ -281,9 +281,10 @@ submit_root(main/0)
     Recursive(main), InputDemand(main)
     pulls BackendExecutable(entry E)
       pulls AbiExecutable(E)
-        pulls MaterializedExecutable(E)
-          waits on settled ExecutableFacts(E) and ReturnType(E.activation)
-          waits on settled RuntimeDemand(E), TransportInputs(E) (when E has inputs), TransportReturn(E) and TransportBody(E)
+        reads settled MaterializedExecutable(E)
+          gates on settled ExecutableFacts(E) and RuntimeDemand(E)
+          gates on TransportInputs(E) (when E has inputs), TransportReturn(E), TransportBody(E), and the transport fact owning each selected call-edge position
+
         pulls ExecutableEffects(E)
         pulls EntryCapture (one per owned capture), resume, input, return, and callable-boundary transport products
       reads exact ABI prerequisites for return endpoints and construction members/captures
@@ -349,10 +350,11 @@ body-local macros and normalizes source-only sugar on the same quoted heap
 before `DefineFunction(function)` decodes the body. Function heads establish
 identity and are not expression positions. Local macros, imported macros, and
 required remote macros all converge on the same retained macro-root content
-product. Exact `import/require ... only:` forms do not wait during scoping: they
-reserve callable identity lazily by recording a module-interface expectation and
-binding a `Callable` placeholder into the namespace immediately. `require`
-also binds module-path visibility for the required name, but remote macro
+product. An `import` or `require` waits during scoping for the interface of the
+module it names, which defines that module and compiles none of its bodies. Only
+the prelude's `import Kernel, only: [...]` does not wait, because `Kernel` is
+defined on top of it: it records a module-interface expectation and binds a
+`Callable` placeholder for each name. `require` also binds module-path visibility for the required name, but remote macro
 permission is a separate namespace entry per selected macro `FunctionId` (or any
 import binding from the macro's module); an alias or other visible module
 binding does not authorize expansion by itself.
@@ -360,13 +362,11 @@ For dotted required paths, the spelled full path is visible through its leading
 segment, and the short final segment is not implicitly aliased. A later job
 waits only if it needs more than that placeholder. In practice that means
 `ExpandFunctionSource(function)` waits on `FactKey::ModuleInterface(module)`
-when a reserved exact callable must be classified as macro vs ordinary
-function; once the interface settles, expansion either invokes the macro path
-or leaves the call alone as runtime code. Exact `require ... only:` records the
-selected remote macro expectations for the scope immediately, and
-`define_module` / `define_module_interface` prove those expectations when the
-provider surface settles, emitting the unknown-import diagnostic there if the
-export never existed.
+when such a placeholder must be classified as macro vs ordinary function; once
+the interface settles, expansion either invokes the macro path or leaves the
+call alone as runtime code. `define_module` / `define_module_interface` prove
+the prelude's expectations when the interface settles. Any other import or
+require of a name its module does not export is refused where it is written.
 
 The recursive quoted-tree rewrite itself is single-sourced in
 `src/compiler2/quoted_expander.rs`. Scope publication and
@@ -405,13 +405,18 @@ Compiler2 lowers one function body as:
   arguments name (`SubjectOwner::Clause`)
 - `LoweredEntry`: one reusable local control node with `captures`, straight-line
   `steps`, and one `LoweredTail`
-- `CaptureOwner`: for each capture, the capture where its value first joined
-  the chain of entries that pass it along. An entry reached from exactly one
-  other entry (and not a clause's start) names that entry's owner for every
-  value both hold, and owns the values it holds first; an entry reached from
-  several entries owns every capture. `construct_entry_captures` records the
-  owners once, through `record_capture_owners`, right after it settles the
-  captures themselves
+- `EntryCapture` holds a value and its layout owner together. If A passes x
+  to B and B alone reaches C, C inherits the owner B already holds for x.
+  A clause start or an entry with several predecessors owns its captures.
+  Two edges from the same predecessor still count as one predecessor.
+  `capture_owners::install` computes reads and physical retentions together.
+  Children finish first so a parent can use their live values. After sharing
+  retentions across receive outcomes, installation consumes each plan in
+  reverse finish order. Parents now have final rows when children need them.
+  `backend_entry_captures` uses the owner's entry ID and slot to
+  look up transport layout and runtime demand. Each input capture produces
+  one backend row in the same order, so the backend reserves the full list
+  once. A missing layout fails the entry instead of skipping a row.
 - Ground constants: a constant has no effect, so lowering defines it where it
   is used: ahead of the first step that reads it, or, when a call splits the
   block and does not read it, in the entry that resumes after the call
@@ -420,8 +425,11 @@ Compiler2 lowers one function body as:
 - `LoweredTail`: the only place control can branch, call, or return
 - `ControlDestination`: either `Return` or `Deliver(next_entry)`
 - `BodyTables`: which step defines each value, which values each step and tail
-  name as operands, which list steps retain a source, and which entry makes
-  each call
+  name as operands, which list steps retain a source, which entry makes
+  each call, and how many ways lead into each entry (`WaysIn`: the tails that
+  deliver to it and the branch edges that enter it). Editing entries rebuilds
+  the tables; `adopt_trimmed_plans` narrows which edges a dispatch takes
+  without rebuilding, which leaves a count that is too high and never too low
 
 That makes local control explicit instead of positional.
 
@@ -440,7 +448,9 @@ A walk that answers an entry from the answers of the entries it enters runs on
 (`EntryWalk::enter`, which answers at once from the walk's memo or starts a
 visit) and how to go on once an entry it entered has answered
 (`EntryWalk::resume`), and `walk_entries` keeps the visits part-way through on
-a stack of its own. The semantic entry walk (`jobs/semantic_entry_walk.rs`),
+a stack of its own. It also counts, in `EntriesWalked`, every entry a visit
+answers, the clause's own entry among them: the one definition behind each
+walk's `entries_walked` telemetry. The semantic entry walk (`jobs/semantic_entry_walk.rs`),
 the callsite needs walk (`callsite_needs.rs`) and the runtime demand walk
 (`DemandWalk` in `jobs/runtime_demand.rs`) run on it; the last two visit a
 branching tail's entries in `LoweredTail::branch` order, and the semantic walk
@@ -448,13 +458,18 @@ visits only the arms a decision can reach. A body's
 chain of calls, and a chain of `if`s whose joins continue the body, cost that
 stack heap, never the compiler's own stack.
 
+In the runtime demand walk, a value or call has one destination.
+`DemandWalk::delivery` takes the successor's live map, removes the demand
+on its input, and joins that demand at the value handed to it. The same
+value can also be read independently below the delivery, so both reads
+matter. Only a branching tail combines entire maps.
+
 `LoweredBody::clauses` is the only way to build a clause body, and it records
 the tables from the steps it is handed, so no body exists whose tables disagree
 with its steps and no later pass rebuilds them. Ownership construction reads
 them instead of searching the body: deciding one tuple field or call argument
 costs a lookup and a position comparison rather than a walk over the clauses and
-entries. Artifact pruning rebuilds its smaller body through the same
-constructor. Later edits to a step change its ownership modes or its list
+entries. Later edits to a step change its ownership modes or its list
 rewrite permission, never the values it defines or names; a list retention is
 the one edit that adds a use, and `LoweredBody::retain_list_source` writes the
 step and the table together. The tables are a function of the steps, so body
@@ -464,7 +479,8 @@ A call site's arguments (`LoweredBody::call_args`), input mode
 (`call_input_mode`) and return origin (`callsite_return_origin`) are read from
 the entry the call table names, and `calls` lists every call. Building the table
 refuses a body in which two entries name one call site. The table is indexed by
-call-site number, so a call site that pruning dropped answers `None`.
+call-site number, so a call site whose call was proved unreachable answers
+`None`.
 
 Value origins (`collect_value_origins`) and delivered-value joins
 (`delivered_value_joins`) are read from the entries the analysis proved
@@ -473,6 +489,39 @@ value defined in an unreachable entry is not published by the pruned body, so
 no origin of a reachable value names it: a bracket read whose base cannot be a
 map joins only the `Access.get/3` call's return. Lowering-time readers have no
 analysis yet and read every entry.
+
+The entries control reaches are the walked entries plus the entry of each
+reached clause (`ActivationAnalysis::reached_entries`). Pruning
+(`pruned_body::prune_lowered_body`) keeps those and, as stubs, the unreached
+entries they name: the stub keeps its inputs, its steps are emptied, and its
+tail is `Unreachable`.
+
+An entry keeps the id lowering gave it. A tail, a capture's owner, a runtime
+demand, a transport position and a backend dump all name an entry by that one
+id, so nothing translates between two numberings. The kept entries are an
+`EntryMap` (`id_map.rs`), in the `PrunedBody` and in the `BackendBody` lowered
+from it. A dropped entry is absent from the map: a walk over the entries passes
+over it, `len` does not count it, and indexing by its id is a fault, so no later
+step can make a block or a continuation for it. A body whose lowering made
+entries 0, 1, 2 and 3 and whose analysis reached 1 and 3 has the entries `e1`
+and `e3`.
+
+Nothing arrives at an entry control
+never enters, so the analysis types each input of an unreached entry `none`
+(`pruned_body::type_unreached_inputs`) as it publishes `value_types`. An input it
+shares with a reached entry, such as a capture, keeps its type there. A value of
+a reached entry that the walk could not answer stays absent: it is unknown, not
+`none`. So readers of a pruned body's inputs index `value_types`, and a missing
+type is a fault, not a value to invent `any` for.
+
+The runtime demand walk reads the same set, which `ExecutableFacts::reached_entries`
+holds. It sees an unreached entry as the pruned body's stub: one function,
+`pruned_body::as_run`, says how an entry runs for both of them, so a
+value that only unreached code reads asks for nothing, and a callable that only
+unreached code calls is not called there. In
+`fixtures/00562_mailbox_closure_each.fz`, `Enum.each([], double)` hands its
+lambda to `:lists.foldl` over an empty list. The `[h | t]` entry that would call
+the lambda is unreached, so the lambda is never laid out as a value.
 
 - `ControlEntryOrigin::Clause` is a clause body entry.
 - `ControlEntryOrigin::Branch` is a compiler-made join/arm entry.
@@ -667,13 +716,16 @@ resumes cannot silently reclassify the join seam.
 
 ## The artifact boundary is product-keyed
 
-`MaterializedExecutable(E)` is the first backend-owned product. It waits on
-settled local semantic facts for `E.activation`, `RuntimeDemand(E)`, and
-the transport layouts required by that local body.
+`MaterializedExecutable(E)` is a World fact, the first one the backend reads.
+Its producer gates on settled `ExecutableFacts(E)`, `RuntimeDemand(E)`, and
+the transport layouts required by that local body. `DeriveExecutableFacts`
+obtains the settled return for the activation. Materialization reads that
+return from `ExecutableFacts(E)`, so it needs no separate gate on `ReturnType`.
+
 It clones and prunes one body, freezes that executable's live callsites to
 selected call edges, and records symbolic callee edges for later product pulls.
 It cannot ask a new type question or discover a callee except through the
-settled callsite facts for the activation it is materializing.
+settled callsite summaries for the activation it is materializing.
 
 Typed dispatch plans are immutable retained inputs, not per-product payload
 copies. A body, materialized call edge, backend executable, and callable
@@ -683,8 +735,7 @@ receive boundary is the one intentional conversion: it maps the typed plan once
 to runtime predicates and retains that runtime plan in the cross-thread receive
 term.
 
-- If a local prerequisite is missing, it returns a `PullWait` for that exact fact
-  or product.
+- A missing local prerequisite parks the producer on the exact fact.
 - If a settled callsite is genuinely unresolvable, it is a fatal
   `incomplete-semantic-plan` diagnostic.
 
@@ -738,6 +789,13 @@ alongside its position's layout fact, and consumes the fact's typed-sorted
 source allocation. Equal publication preserves allocation and revision;
 unrelated edges cannot invalidate the slot. There is no relation product or
 root-wide relation inventory.
+
+`ReturnReceivers(E)` is the same record for returns: who gets what `E` returns,
+as the result value of a call or through a callable that can enter `E`. The
+same run publishes both, and every executable claims its own empty entry.
+`UnseenCaller(owner, value)` follows both records to say who enters the callable
+`owner` builds at `value`: code outside the program, or only the calls in it (see
+[semantic fixpoint](semantic-fixpoint.md#who-enters-a-function-that-travels-as-a-value)).
 
 Each executable owns three transport facts, all scoped to its root. Its
 interface is the positions another executable reads, and it is two facts:
@@ -1113,15 +1171,18 @@ body of this compiler (not an extern or a provider boundary) and the field can
 be named by a destination (`FieldRecipe::fits`). `FieldRecipe` is `ListTail`,
 `TupleField { arity, index }` or `StructField { module, ordinal }`; a map value
 is never asked for, and a closure call is never asked. The walk is
-`callsite_needs.rs`; a resume entry that joins several deliveries is not the
-continuation of one call and is never an `Into` site.
+`callsite_needs.rs`; a resume entry with more than one delivery in its `WaysIn`
+is not the continuation of one call and is never an `Into` site.
 
 An executable that is asked to return `Into` takes the destination as one more
 input after its activation's inputs. `ExecutableKey::input_len` counts it
 (`extra_inputs`), and every place that sizes an executable's inputs asks it. The
 destination is a declared parameter of type `destination`, one word of kind
 `DESTINATION`; it is never a subject of the dispatch plan and is appended to the
-call's arguments after dispatch.
+call's arguments after dispatch. A call's surface inputs name what the call
+sends and stay the same whatever its need; the inputs it hands a target under
+its need are `CallTargetSummary::call_inputs`, the surface and then the need's
+destination. Runtime demand reads each argument's type from there.
 
 `into_body.rs` derives the body from the activation's own: each return of `v`
 becomes a `Fill` of the destination with `v`, a call returned under another need
@@ -1134,13 +1195,18 @@ continuation per outer call, however deep the recursion goes. An open
 constructor travels as one reference to itself (`TransportRecipe::WholeValue`),
 because its open field cannot be read out into lanes.
 
-A call that fills a constructor field uses the callee's `Into` body whenever
-the callee repeats into the field's recipe. Inside the call cycle the site is
-the evidence: the callsite asked for `Into`. Outside it, the callee's
-`ExecutableFacts` are the evidence, and the caller's `ExecutableFacts` job waits
-on them (`out_of_cycle_callee_facts`); that wait cannot cycle because the callee
-is not in the caller's cycle. A tail call inside an `Into` body passes the
-destination on.
+For a call such as `[h | Walk.walk(t)]`, the compiler checks each resolved
+target. A target can fill the open tail when it is the caller itself, when its
+static calls lead back to the caller, or when its own body repeats directly
+into the same field shape. A call that never returns fills no field.
+A tail call inside an `Into` body passes the destination on.
+
+A protocol callback is a leaf in the static graph. Its implementation can
+still call back through the protocol. So absence from `StaticReach` cannot
+prove that waiting on the target's executable is safe. The field decision
+uses the target's settled activation (including its callsite summaries) and
+lowered body to see whether it repeats. Neither executable needs the other's
+`ExecutableFacts` to make that decision.
 
 A destination travels in `ArgRepr::Destination` and is held in a body frame
 as `FrameLane::Destination`, so the collector rebases it wherever it is saved.
@@ -1297,11 +1363,12 @@ threading through the recursive `with_index_list/3`) is analyzed against the
 polymorphic template that slot is typed at *and* the concrete arrow a real call
 instantiates — the template is not a distinct dispatch, so publishing a boundary
 per surface would put several boundaries on one boxed value, which has exactly one
-entry. `semantic::ground_dispatch_surfaces` resolves each surface to the ground
-shapes the runtime invokes (templates replaced by their consistent-substitution
-instantiations via `Types::key_list_subsumes`; a genuinely polymorphic escape
-with no ground surface in the same carried demand or producer flow keeps its
-template). It is the authoritative surface-set
+entry. `semantic::ground_dispatch_surfaces` keeps the ground shapes the runtime
+invokes and drops the templates beside them; a genuinely polymorphic escape, with
+no ground surface in the same set, keeps its templates. It adds no surface: every
+call of a construction is already in the set, found by the walk in
+[semantic-fixpoint.md](semantic-fixpoint.md#who-enters-a-function-that-travels-as-a-value).
+It is the authoritative surface-set
 operation, applied at the demand→representation seam — `CallableFlowFact`
 first-class surfaces at construction and every callable axis at demand
 finalization (`ExecutableRuntimeDemand::ground_callable_surfaces`) — so transport
@@ -1355,7 +1422,7 @@ continuation arriving with zero lanes.
 
 ## Product inventory and fact taxonomy
 
-`MaterializedExecutable(E)` is the first backend-owned executable product. It is
+`MaterializedExecutable(E)` is a World-owned executable fact. It is
 allowed to carry only local facts already proven by semantics:
 
 - one pruned lowered body
@@ -1388,7 +1455,7 @@ The next products narrow the contract:
 
 - `ExecutableEffects(E)` joins the local effect already materialized for `E`
   with the exact `ExecutableEffects(callee)` products named by its symbolic
-  call edges, and carries the `BorrowedParams` mask of the parameters `E` only
+  call edges, and carries the `ParamSet` of the parameters `E` only
   reads (see [any value](any-value.md#a-call-argument-whose-callee-only-reads-it)).
 - `AbiExecutable(E)` reads `MaterializedExecutable(E)`,
   `ExecutableEffects(E)`, and the exact transport products for executable
@@ -1396,7 +1463,7 @@ The next products narrow the contract:
   boundaries. Only the entry that owns a capture has an `EntryCapture` product
   for it; every entry holding that value reads the owner's layout, so a body of
   N sequential calls whose results stay live requests 2N+6 entry captures,
-  not N^2/2. It retains the materialized product explicitly: local effects
+  not N^2/2. It retains the published materialized body: local effects
   and the pre-ABI transport view remain on that materialized input, while the
   ABI product owns settled/transitive effects, completed ABI transport,
   layouts, and edges. It does not derive movement from root-wide demand state.
@@ -1432,8 +1499,7 @@ including hidden macro roots. Active sessions remain addressable through short
 checked borrows that end before scheduler jobs run. Every failure restores the
 same session, and failed native lowering installs no cached native answer.
 
-`ProductMemo` is the only settled inventory for materialized, ABI, and
-backend executables. Typed iterators project those entries without collecting
+`ProductMemo` owns the settled ABI and backend executable products. Typed iterators project those entries without collecting
 or cloning them; `PullSession` has no artifact mirrors or mirror invalidation.
 `BackendProgram` owns a private entry key and persistent ordered inventories of
 shared members. Semantic key comparison supplies lookup and order; subtree
@@ -1519,7 +1585,7 @@ Backend-facing product work has one hard rule after
 requested product.
 
 - `MaterializedExecutable(E)` may consume only settled local semantic facts for
-  `E`, `RuntimeDemand(E)`, and the transport facts of `E`.
+  `E`, `RuntimeDemand(E)`, and the transport facts owning each selected position.
 - `ExecutableEffects(E)` may consume only `MaterializedExecutable(E)` and the
   exact `ExecutableEffects(callee)` products its local symbolic call edges name.
 - `AbiExecutable(E)` may consume only `MaterializedExecutable(E)`,
@@ -1561,7 +1627,7 @@ The compiler bakes `fz_runtime::layout_fingerprint::RUNTIME_LAYOUT_FINGERPRINT`
 into every AOT program, and the program's C `main` calls `fz_aot_check_layout`
 with it before any other runtime call. The fingerprint is a hash over every size
 and offset of the runtime that compiled code depends on: the `process_abi.rs`
-offsets, `heap::INLINE_ALLOC_LAYOUT` and `AGE_GRANULE_SHIFT`, the sizes of
+offsets, `heap::INLINE_ALLOC_LAYOUT` and `AGE_GRANULE_SHIFT`, `region::REGION_CHUNK_SHIFT`, the sizes of
 `Process` and `Heap`, and the sizes and field offsets of `ListCons`, `Stored`,
 `FzBsField`, `ReceiveSite` and `ReceiveClause`, and then the bit layout of a
 struct's header word (`STRUCT_HEADER_LAYOUT`: the schema id and field count

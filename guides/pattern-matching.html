@@ -160,9 +160,19 @@ runs <em>after</em> the structural tests for that clause have passed:</p>
 <span class="kw">def</span> <span class="fn">classify</span>(<span class="num">0</span>),      <span class="kw">do</span>: <span class="atm">:zero</span>
 <span class="kw">def</span> <span class="fn">classify</span>(n) <span class="kw">when</span> n &gt; <span class="num">0</span>, <span class="kw">do</span>: <span class="atm">:positive</span></pre>
 
+<p>A <code>with</code> clause takes a guard too, after its pattern. A value
+the guard refuses goes to <code>else</code> like one the pattern refuses:</p>
+
+<pre><span class="kw">with</span> {<span class="atm">:ok</span>, v} <span class="kw">when</span> <span class="fn">is_integer</span>(v) &lt;- x <span class="kw">do</span>
+  v
+<span class="kw">else</span>
+  {<span class="atm">:ok</span>, other} -&gt; {<span class="atm">:not_an_integer</span>, other}
+  <span class="atm">:none</span>        -&gt; <span class="atm">:nothing</span>
+<span class="kw">end</span></pre>
+
 <p>Guards are restricted to things the matcher can safely evaluate
 itself: arithmetic, comparisons, boolean
-connectives, simple field access, calls to user-defined guard
+connectives, tuple, list and map literals, calls to user-defined guard
 helpers (<code>defguard</code> and <code>defguardp</code> define one), and the Kernel guard functions (<code>is_integer</code>,
 <code>is_binary</code>, <code>is_bitstring</code>, <code>is_list</code>, <code>is_map</code>,
 <code>is_atom</code>, <code>is_float</code>, <code>is_number</code>, <code>is_boolean</code>,
@@ -170,7 +180,9 @@ helpers (<code>defguard</code> and <code>defguardp</code> define one), and the K
 (with or without an arity), <code>map_size</code>,
 <code>tuple_size</code>, <code>bit_size</code>, <code>byte_size</code>, <code>length</code>,
 <code>elem</code>, <code>hd</code>, <code>tl</code>, <code>abs</code>,
-<code>round</code>, <code>trunc</code>, <code>floor</code>, <code>ceil</code>). No allocations, and no other function calls. A guard
+<code>round</code>, <code>trunc</code>, <code>floor</code>, <code>ceil</code>). No other function calls. So
+<code>when {x, y} == {0, 0}</code> is a guard: the matcher builds the pair and
+compares it. A guard
 function that is given a value outside its domain makes the guard false,
 where the same call in a body raises. The same holds for arithmetic:
 <code>n + 1 &gt; 0</code> at the largest integer, <code>rem(n, 0) == 1</code>
@@ -232,6 +244,21 @@ and names bound before the pattern, as in Elixir:
 A size that cannot be computed, is negative, or runs past the end of the
 binary is a miss, so the next clause is tried.</p>
 
+<p>A size may also pin a variable bound before the pattern, alone or inside
+the expression: <code>&lt;&lt;h :: binary-size(^n), rest :: binary&gt;&gt;</code>
+or <code>binary-size(^m * 2)</code>. A pin always reads the binding from
+before the pattern, even when an earlier segment binds the same name, where a
+bare name reads the earlier segment's:</p>
+
+<pre>n = 1
+<span class="kw">case</span> &lt;&lt;2, <span class="str">"abcd"</span>&gt;&gt; <span class="kw">do</span>
+  &lt;&lt;n :: 8, h :: binary-size(^n), t :: binary-size(n), _ :: binary&gt;&gt; -&gt;
+    {h, t}  <span class="com"># {"a", "bc"}: ^n is the outer n, 1; n is the segment's, 2</span>
+<span class="kw">end</span></pre>
+
+<p>One size may read both: in the same pattern,
+<code>binary-size(^n + n)</code> is 1 + 2, so it takes three bytes.</p>
+
 <p>A <code>fn</code> head <em>does</em> have bindings before it &mdash;
 everything it closes over &mdash; so a lambda can pin a capture:</p>
 
@@ -259,6 +286,11 @@ two({<span class="num">1</span>, <span class="num">1.0</span>})    <span class="
 compares, and warns <code>lower/repeated-underscored-variable</code> in
 Elixir's words: remove the underscore if the comparison is meant, otherwise
 give the variables different names.</p>
+
+<p>A leading underscore says the value is to be ignored, so reading such a
+name, as in <code>def same(_x), do: _x</code>, warns
+<code>lower/underscored-variable-read</code> at each place it is read. Rename
+the variable without the underscore if its value is meant to be used.</p>
 
 <h3>A name nothing reads</h3>
 
@@ -317,6 +349,19 @@ takes whatever remains and binds a bitstring. <code>byte_size</code> counts the
 bytes that hold a bitstring, so <code>byte_size(&lt;&lt;1::3&gt;&gt;)</code>
 is <code>1</code>, and <code>bit_size</code> counts its bits, so
 <code>bit_size(&lt;&lt;1::3&gt;&gt;)</code> is <code>3</code>.</p>
+
+<p>In construction, a field wider than 64 bits extends the existing
+integer with zero bits for a non-negative value or one bits for a negative
+value. Big-endian fields place those bits first, and little-endian fields
+place them after the low word.</p>
+
+<p>An integer field matches when its decoded value fits Fz's signed
+64-bit range, including fields wider than 64 bits. For example,
+<code>&lt;&lt;x::unsigned-64&gt;&gt;</code> does not match a word with its
+highest bit set. A <code>case</code> or function head tries the next
+clause, and a direct match raises <code>MatchError</code>. Use a
+<code>bits</code> field to match the raw bits independent of their
+interpretation as an integer.</p>
 
 <p>A <code>float</code> field of 16, 32 or 64 bits binds the float its bytes
 hold, in the byte order the field names (<code>big</code> by default). Bytes that
@@ -449,8 +494,10 @@ flagged (Elixir stays silent there); a guard that is more than a type test
 (<code>f(x) when x &gt; 0</code>) covers nothing, and a type-test guard that
 actually partitions the input (<code>f(x) when is_integer(x)</code> beside
 <code>f(x) when is_atom(x)</code>) is never mistaken for overlap. The warning is <code>type/redundant-clause</code>,
-worded the way Elixir words the same warning: "this clause cannot match
-because a previous clause at line N always matches".</p>
+in Elixir's words: "this clause for g/1 cannot match because a previous clause
+at line N always matches" after a clause that takes anything, and "this clause
+cannot match because a previous clause at line N matches the same pattern as
+this clause" after one that does not.</p>
 
 <p>Receive is the odd-looking one only because the scheduler has to run
 the dispatch plan against mailbox messages over time. The decision language
@@ -531,11 +578,12 @@ matcher reads. Everything else about the receive &mdash; the matcher and
 each clause's code &mdash; is a constant the compiler emits once.</p>
 
 <p>When the matcher hits, the runtime builds the winning clause's
-closure from the frame, with the plucked bindings in the middle:</p>
+frame from the receive's frame, in the receive frame's place in the process's
+continuation region, with the plucked bindings in the middle:</p>
 
 <pre>outcome  env: [outer_cont, arg0, arg1, ..., cap0, cap1, ...]</pre>
 
-<p>That outcome closure is what the receiver actually resumes through.
+<p>That outcome frame is what the receiver actually resumes through.
 If the pattern bound <code>n</code>, the outcome closure captures
 <code>n</code>. If a wildcard clause matched, there may be no
 message parts to carry at all.</p>

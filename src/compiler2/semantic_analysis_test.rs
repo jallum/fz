@@ -1,7 +1,9 @@
 use crate::fast_hash::HashSet;
 
-use super::drive_harness::{CallsiteCapture, FunctionCapture, assert_resolved, function_id, module_name};
-use super::{CallSiteSummary, ExecutableNeed, FactKey, FunctionId, Job, RootId, SelectedCallee, World};
+use super::drive_harness::{
+    CallsiteCapture, FunctionCapture, assert_resolved, concluded_value, function_id, module_name,
+};
+use super::{CallSiteSummary, ExecutableNeed, FactKey, FunctionId, Job, PathResult, RootId, SelectedCallee, World};
 use crate::telemetry::ConfiguredTelemetry;
 
 /// fz-hwn.19.2.4.12: a `defimpl` nested in a module the program never reaches by
@@ -178,9 +180,7 @@ def main(), do: Peek.first(Shadow.List.new(1, 2))
 
     let main_function = world.root_function(root);
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &[], world.types_mut());
-    let main_return = world
-        .activation_return(&main_activation)
-        .expect("main/0 should have a settled return type before backend packaging");
+    let main_return = concluded_value(&mut world, &main_activation);
     assert!(
         world.types().is_integer(&main_return),
         "Peek.first(l) should resolve through Shadow.List's declared struct field types and \
@@ -261,9 +261,7 @@ def main(x), do: Peek.first(x)
 
     let main_function = world.root_function(root);
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &[any], world.types_mut());
-    let drive1_return = world
-        .activation_return(&main_activation)
-        .expect("drive 1: main resolves — the any receiver matches the nominal impl target");
+    let drive1_return = concluded_value(&mut world, &main_activation);
     let drive1_map_overlap = world.types_mut().intersect(drive1_return, map_probe);
     assert!(
         world.types().is_empty(&drive1_map_overlap),
@@ -296,9 +294,7 @@ def probe(), do: Boxy.ident(1)
         "drive 2: defining Boxy publishes StructDefined(Boxy), which must re-wake main's classifier",
     );
 
-    let drive2_return = world
-        .activation_return(&main_activation)
-        .expect("drive 2: main still resolves after Boxy is defined");
+    let drive2_return = concluded_value(&mut world, &main_activation);
     let drive2_map_overlap = world.types_mut().intersect(drive2_return, map_probe);
     assert!(
         world.types().is_empty(&drive2_map_overlap),
@@ -354,7 +350,7 @@ fn main_return_display(source: String, arity: usize) -> Option<String> {
     let main_function = world.root_function(root);
     let args = vec![any; arity];
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &args, world.types_mut());
-    let returned = world.activation_return(&main_activation)?;
+    let returned = world.conclude_return(&tel, &main_activation).ok()?.value()?;
     Some(world.types().display(&returned))
 }
 
@@ -479,9 +475,7 @@ def main(), do: apply(wrap(fn (x, y) -> x + y end), 1, 2)
 
     let main_function = world.root_function(root);
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &[], world.types_mut());
-    let main_return = world
-        .activation_return(&main_activation)
-        .expect("main/0 should have a settled return type before backend packaging");
+    let main_return = concluded_value(&mut world, &main_activation);
     assert!(
         world.types().is_integer(&main_return),
         "a captured callable resolved to an int-returning lambda must keep its int \
@@ -615,7 +609,9 @@ def main(), do: Seat.drive(:entry, {:box})
         "the two calls must share an activation"
     );
     for (call, (input, expected)) in [nil_call, list_call].into_iter().zip(expected) {
-        let actual = call.return_ty.expect("the call should have an answer");
+        let PathResult::Value(actual) = call.return_ty else {
+            panic!("args/2 returns all it can: {:?}", call.return_ty);
+        };
         assert!(
             types.is_equivalent(&actual, &expected),
             "args/2 called with {} should answer {}, got {}",
@@ -729,9 +725,7 @@ end
 
     let main_function = world.root_function(root);
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &[], world.types_mut());
-    let main_return = world
-        .activation_return(&main_activation)
-        .expect("main/0 should have a settled return type before backend packaging");
+    let main_return = concluded_value(&mut world, &main_activation);
     let displayed = world.types().display(&main_return);
     assert!(
         displayed.contains("int") && displayed.contains("binary"),
@@ -942,15 +936,17 @@ fn a_published_call_edge_names_every_activation_the_walk_took_evidence_from() {
         let mut first = None;
         for activation in &analyzed {
             let job = Job::AnalyzeActivation(activation.clone());
-            let (claims, reads) = world.standing_claims_and_reads(&job);
-            let named = claims
+            let (_, reads) = world.standing_claims_and_reads(&job);
+            let analysis = world.activation_analysis(activation).expect("analyzed activation");
+            let named = analysis
+                .callsites
                 .iter()
-                .filter_map(|claim| match claim {
-                    FactKey::CallSiteTargets(callsite) => Some(callsite),
-                    _ => None,
+                .flat_map(|&callsite| {
+                    world.callsite_activations(&super::CallSiteKey {
+                        activation: activation.clone(),
+                        callsite,
+                    })
                 })
-                .filter_map(|callsite| world.callsite_targets(callsite))
-                .flat_map(|targets| targets.targets.iter().filter_map(|edge| edge.activation.clone()))
                 .collect::<HashSet<_>>();
             for read in &reads {
                 let FactKey::ReturnType(callee) = read.fact() else {

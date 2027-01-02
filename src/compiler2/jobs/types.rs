@@ -6,10 +6,7 @@
 //! reference walk recorded — then resolves the body to a hard compiler2 type
 //! and publishes it under the type's identity for consumers to read.
 
-use crate::diag::Diagnostic;
-use crate::diag::codes;
-
-use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
+use super::super::drive::{FactKey, JobEffects, current_uses, refuse_when_settled};
 use super::super::identity::{NotedTypeDecl, TypeName};
 use super::super::type_expr::TypeExprError;
 use super::super::typedef::TypeDef;
@@ -73,9 +70,16 @@ pub(super) fn derive_type_def(
         });
     }
 
-    let def = resolve_member(world, name, decl, &cycle).map_err(|error| {
-        emit_job_diagnostic(tel, Diagnostic::error(codes::RESOLVE_TYPE_ALIAS, error.msg, error.span))
-    })?;
+    let def = match resolve_member(world, name, decl, &cycle) {
+        Ok(def) => def,
+        Err(error) => {
+            // The declaration is written in the module, whose definition notes
+            // it, so an edit that has yet to reach it is waited for too.
+            let module = (!name.module.is_global()).then_some(FactKey::ModuleDefined(name.module));
+            let reads = facts.into_iter().chain(module).collect();
+            return refuse_when_settled(world, tel, reads, error.diagnostic());
+        }
+    };
     let changed = super::super::drive::ExecutionContext::new(world, tel).define_type_def(name, def);
     Ok(JobEffects {
         reads: current_uses(facts),

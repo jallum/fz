@@ -13,9 +13,11 @@ use crate::fast_hash::HashMap;
 use crate::function_surface::CallableSurface;
 use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
 use crate::source::Span;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::Hash;
 use std::rc::Rc;
 
+pub(crate) mod guard_fact;
 pub(crate) mod last_resort;
 mod literal_cuts;
 pub(crate) mod roots;
@@ -23,7 +25,7 @@ pub(crate) mod source;
 pub(crate) mod unfold;
 pub(crate) use last_resort::{FieldTerm, LastResort, RaisedField, ReasonTerm, atom_name};
 pub(crate) use roots::OutcomeRoots;
-pub(crate) use source::{PatternBodyId, PatternRow, SourcePatternError, SourcePatternRows};
+pub(crate) use source::{PatternBodyId, PatternRow, RowTarget, SourcePatternError, SourcePatternRows};
 use unfold::{Alternatives, ClauseFacts, Conjunction, GuardFacts};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,10 +77,11 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
         }
     }
 
-    /// The outcome that selects source body `body`: a row has one outcome.
-    /// Outcomes are made in row order and rows carry strictly increasing body
-    /// ids, so the outcomes are sorted by body id even when the plan was made
-    /// from a subset of a function's rows.
+    /// The outcome that selects source body `body`: a body row has one
+    /// outcome, and a row that leads to the miss has none. Outcomes are made in
+    /// row order and body rows carry strictly increasing body ids, so the
+    /// outcomes are sorted by body id even when the plan was made from a
+    /// subset of a function's rows.
     pub(crate) fn outcome_of_body(&self, body: PatternBodyId) -> Option<&PatternDispatchOutcome> {
         self.outcomes
             .binary_search_by_key(&body, |outcome| outcome.body_id)
@@ -135,9 +138,47 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
         extraction
     }
 
+    /// The bits a bitstring spans past a whole byte, when the question `shape`
+    /// ends the pattern (its last field, or an unsized `binary` rest, which
+    /// takes whatever remains) and every field up to it says how many it spans.
+    pub(crate) fn bits_past_whole_bytes(&self, shape: &super::BitstringShape) -> Option<u64> {
+        let Some(last) = shape.fields.last() else {
+            return shape.require_done.then_some(0);
+        };
+        let rest = &self.bitstring_extraction(*last).spec;
+        let takes_the_rest = rest.kind == crate::ast::BitType::Binary && rest.size.is_none();
+        if !(shape.require_done || takes_the_rest) {
+            return None;
+        }
+        self.bits_through(*last)
+    }
+
+    /// The bits the fields from the start of the bitstring up to and including
+    /// `field` span past a whole byte, when every one of them says. The fields
+    /// before a field were asked by earlier questions, so they are found by
+    /// following where each one started.
+    pub(crate) fn bits_through(&self, field: SubjectId) -> Option<u64> {
+        let chain = std::iter::successors(Some(field), |id| self.bitstring_extraction(*id).previous);
+        crate::ast::bits_past_whole_bytes(chain.map(|id| self.bitstring_extraction(id).spec.remainder()))
+    }
+
+    /// The bits the fields before `field` span past a whole byte, when every one
+    /// of them says.
+    pub(crate) fn bits_before(&self, field: SubjectId) -> Option<u64> {
+        match self.bitstring_extraction(field).previous {
+            Some(previous) => self.bits_through(previous),
+            None => Some(0),
+        }
+    }
+
     /// Whether some decision of this plan ends with no outcome.
     pub(crate) fn can_fail(&self) -> bool {
         self.graph.can_fail()
+    }
+
+    /// Whether some decision of this plan ends with `outcome`.
+    pub(crate) fn can_win(&self, outcome: OutcomeId) -> bool {
+        self.graph.can_win(outcome)
     }
 
     /// Whether this plan wins its one outcome without asking anything.
@@ -307,11 +348,45 @@ pub(crate) enum PatternSubjectRef {
     Subject(SubjectId),
 }
 
+/// What a bitstring pattern that is one unsized field of unit 8 or 1 holds of.
+/// Such a field reads every bit of its subject, so the pattern matches exactly
+/// the binaries (unit 8) or every bitstring (unit 1), and its field is the
+/// subject itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WholeRest {
+    Binary,
+    Bitstring,
+}
+
+impl WholeRest {
+    /// The one field of `fields` and what it holds of, when it is a whole rest.
+    fn of(fields: &[crate::ast::PatternField]) -> Option<(Self, &crate::ast::PatternField)> {
+        let [field] = fields else {
+            return None;
+        };
+        let spec = &field.spec;
+        if spec.size.is_some() || !matches!(spec.ty, crate::ast::BitType::Binary | crate::ast::BitType::Bits) {
+            return None;
+        }
+        match spec.unit.unwrap_or(spec.ty.default_unit()) {
+            8 => Some((Self::Binary, field)),
+            1 => Some((Self::Bitstring, field)),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) trait PatternResolver<TypeHandle> {
-    fn struct_type(&mut self, module: &crate::ast::ModuleTarget, span: Span) -> Result<TypeHandle, SourcePatternError>;
+    /// The type a struct pattern tests before its fields: the maps whose
+    /// `__struct__` is the module.
+    fn struct_type(&mut self, module: &crate::ast::ModuleTarget) -> Result<TypeHandle, SourcePatternError>;
 
     /// The type of every atom, which `Pattern::AnyAtom` tests for.
     fn atom_type(&mut self) -> Result<TypeHandle, SourcePatternError>;
+
+    /// The type a bitstring pattern that is one whole rest tests for: every
+    /// binary, or every bitstring.
+    fn whole_rest_type(&mut self, rest: WholeRest) -> Result<TypeHandle, SourcePatternError>;
 
     /// The atom a module alias written in a guard stands for.
     fn module_alias_atom(&mut self, alias: &crate::modules::identity::ModuleName)
@@ -327,13 +402,19 @@ pub(crate) trait PatternResolver<TypeHandle> {
     /// It cannot when the type names no specific atom anywhere inside it.
     fn is_literal_blind(&self, ty: &TypeHandle) -> bool;
 
-    /// Whether a literal has the type, or `None` when the literal's type is
-    /// not one the resolver can name.
-    fn ground_has_type(&mut self, value: &GroundValue, ty: &TypeHandle) -> Option<bool>;
+    /// Whether `region` holds of a literal by the literal's type alone, or
+    /// `None` when its type does not decide it.
+    fn holds_at_literal(&mut self, region: &Region<TypeHandle>, literal: &GroundValue) -> Option<bool>;
 
-    /// The region that holds exactly where `region` does not, when one can be
-    /// written: a type test over everything the tested type leaves out.
-    fn complement(&mut self, region: &Region<TypeHandle>) -> Option<Region<TypeHandle>>;
+    /// The region that holds exactly where `regions`, asked of one subject, do
+    /// not all hold, when one can be written: a type test over everything the
+    /// types they pass leave out.
+    fn complement(&mut self, regions: &[Region<TypeHandle>]) -> Option<Region<TypeHandle>>;
+
+    /// The region that holds exactly where any one of `ways` holds, each the
+    /// regions one side of an `or` asks of one subject, when one can be
+    /// written: a type test over the union of the types the sides pass.
+    fn union(&mut self, ways: &[Vec<Region<TypeHandle>>]) -> Option<Region<TypeHandle>>;
 
     /// The body ids some value of any type can reach in `plan`.
     fn reachable_bodies(&mut self, plan: &PatternDispatchPlan<TypeHandle>) -> BTreeSet<PatternBodyId>;
@@ -378,6 +459,11 @@ impl<TypeHandle> GuardCallee<TypeHandle> {
 /// checked return declares: either way the clause does not match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GuardExtern {
+    /// The function the guard calls. Its declared contract, which `World`
+    /// holds, answers what the call returns for its argument types. This is
+    /// the one name from `compiler2` this module's own code takes: a handle,
+    /// so the contract keeps its one owner and its one implementation.
+    pub(crate) function: crate::compiler2::FunctionId,
     pub(crate) abi: ExternAbi,
     pub(crate) symbol: String,
     pub(crate) params: Vec<ExternTy>,
@@ -392,6 +478,7 @@ impl GuardExtern {
     /// here, where the node is made, so no evaluator is handed a call it
     /// cannot carry.
     pub(crate) fn new(
+        function: crate::compiler2::FunctionId,
         abi: ExternAbi,
         symbol: &str,
         params: &[ExternTy],
@@ -445,6 +532,7 @@ impl GuardExtern {
             )));
         }
         Ok(Self {
+            function,
             abi,
             symbol: symbol.to_string(),
             params: params.to_vec(),
@@ -470,16 +558,16 @@ impl<TypeHandle, F> PatternResolver<TypeHandle> for F
 where
     F: FnMut(&crate::ast::CallableName, usize) -> Result<Option<GuardCallee<TypeHandle>>, SourcePatternError>,
 {
-    fn struct_type(
-        &mut self,
-        module: &crate::ast::ModuleTarget,
-        _span: Span,
-    ) -> Result<TypeHandle, SourcePatternError> {
+    fn struct_type(&mut self, module: &crate::ast::ModuleTarget) -> Result<TypeHandle, SourcePatternError> {
         Err(SourcePatternError::UnresolvedStruct(module.clone()))
     }
 
     fn atom_type(&mut self) -> Result<TypeHandle, SourcePatternError> {
-        Err(SourcePatternError::UnresolvedAtomType)
+        Err(SourcePatternError::UnresolvedType)
+    }
+
+    fn whole_rest_type(&mut self, _rest: WholeRest) -> Result<TypeHandle, SourcePatternError> {
+        Err(SourcePatternError::UnresolvedType)
     }
 
     fn module_alias_atom(
@@ -505,11 +593,18 @@ where
 
     /// A bare closure resolver has no types to subtract, so no region has a
     /// complement.
-    fn complement(&mut self, _region: &Region<TypeHandle>) -> Option<Region<TypeHandle>> {
+    fn complement(&mut self, _regions: &[Region<TypeHandle>]) -> Option<Region<TypeHandle>> {
         None
     }
 
-    fn ground_has_type(&mut self, _value: &GroundValue, _ty: &TypeHandle) -> Option<bool> {
+    /// A bare closure resolver has no types to join, so no `or` is one region.
+    fn union(&mut self, _ways: &[Vec<Region<TypeHandle>>]) -> Option<Region<TypeHandle>> {
+        None
+    }
+
+    /// A bare closure resolver has no types to read a literal by, so no
+    /// literal decides a question.
+    fn holds_at_literal(&mut self, _region: &Region<TypeHandle>, _literal: &GroundValue) -> Option<bool> {
         None
     }
 
@@ -523,10 +618,15 @@ where
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PatternGuardExpr<TypeHandle> {
     Const(GroundValue),
-    /// The empty list, `[]`: a value no `GroundValue` names, because a ground
-    /// value is a scalar or a binary and the empty list is a list. Every
-    /// evaluator builds it the way a body's `[]` is built.
-    EmptyList,
+    /// A tuple, list or map literal, built the way a body builds one, from
+    /// parts that are evaluated as any operand is.
+    Tuple(Vec<PatternGuardExpr<TypeHandle>>),
+    List {
+        items: Vec<PatternGuardExpr<TypeHandle>>,
+        /// What follows the last item, `[]` when it is not written.
+        tail: Option<Box<PatternGuardExpr<TypeHandle>>>,
+    },
+    Map(Vec<(PatternGuardExpr<TypeHandle>, PatternGuardExpr<TypeHandle>)>),
     Subject(SubjectId),
     Pinned(PinnedValueId),
     Unary {
@@ -562,6 +662,24 @@ pub(crate) enum PatternGuardExpr<TypeHandle> {
 }
 
 impl<TypeHandle> PatternGuardExpr<TypeHandle> {
+    /// The expressions whose values this one takes, in the order they are
+    /// evaluated. A helper's own bodies are not among them.
+    pub(crate) fn operands(&self) -> Vec<&Self> {
+        match self {
+            PatternGuardExpr::Const(_)
+            | PatternGuardExpr::Subject(_)
+            | PatternGuardExpr::Pinned(_)
+            | PatternGuardExpr::Fails => Vec::new(),
+            PatternGuardExpr::Unary { expr, .. } => vec![expr],
+            PatternGuardExpr::Binary { lhs, rhs, .. } => vec![lhs, rhs],
+            PatternGuardExpr::Tuple(items)
+            | PatternGuardExpr::Dispatch { inputs: items, .. }
+            | PatternGuardExpr::Extern { args: items, .. } => items.iter().collect(),
+            PatternGuardExpr::List { items, tail } => items.iter().chain(tail.as_deref()).collect(),
+            PatternGuardExpr::Map(entries) => entries.iter().flat_map(|(key, value)| [key, value]).collect(),
+        }
+    }
+
     /// Every value this expression reads: the subjects and pins that reach it.
     /// A nested helper call contributes only what its argument expressions
     /// read, because the helper's own plan is closed over its own input space.
@@ -573,24 +691,12 @@ impl<TypeHandle> PatternGuardExpr<TypeHandle> {
 
     fn collect_leaves(&self, leaves: &mut Vec<GuardLeaf>) {
         match self {
-            PatternGuardExpr::Const(_) | PatternGuardExpr::EmptyList | PatternGuardExpr::Fails => {}
             PatternGuardExpr::Subject(subject) => leaves.push(GuardLeaf::Subject(*subject)),
             PatternGuardExpr::Pinned(pinned) => leaves.push(GuardLeaf::Pinned(*pinned)),
-            PatternGuardExpr::Unary { expr, .. } => expr.collect_leaves(leaves),
-            PatternGuardExpr::Binary { lhs, rhs, .. } => {
-                lhs.collect_leaves(leaves);
-                rhs.collect_leaves(leaves);
-            }
-            PatternGuardExpr::Dispatch { inputs, .. } => {
-                for input in inputs {
-                    input.collect_leaves(leaves);
-                }
-            }
-            PatternGuardExpr::Extern { args, .. } => {
-                for arg in args {
-                    arg.collect_leaves(leaves);
-                }
-            }
+            _ => self
+                .operands()
+                .into_iter()
+                .for_each(|operand| operand.collect_leaves(leaves)),
         }
     }
 }
@@ -619,12 +725,12 @@ pub(crate) fn guard_body_subjects<TypeHandle>(bodies: &[PatternGuardExpr<TypeHan
 
 impl<TypeHandle> PatternGuardDispatch<TypeHandle> {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PatternGuardUnaryOp {
     Not,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PatternGuardBinOp {
     Eq,
     Neq,
@@ -653,7 +759,7 @@ pub(crate) fn guard_dispatch_from_rows<F, TypeHandle>(
 ) -> Result<PatternGuardDispatch<TypeHandle>, SourcePatternError>
 where
     F: PatternResolver<TypeHandle>,
-    TypeHandle: Clone + PartialEq + Eq,
+    TypeHandle: Clone + Eq + Hash,
 {
     let arity = surface.arity();
     if surface.clauses().is_empty() || surface.clauses().iter().any(|clause| clause.params.len() != arity) {
@@ -721,7 +827,34 @@ where
         Expr::Atom(name) => PatternGuardExpr::Const(GroundValue::Atom(name.clone())),
         Expr::Bool(value) => PatternGuardExpr::Const(GroundValue::Bool(*value)),
         Expr::Nil => PatternGuardExpr::Const(GroundValue::Nil),
-        Expr::List(items, None) if items.is_empty() => PatternGuardExpr::EmptyList,
+        Expr::Tuple(items) => PatternGuardExpr::Tuple(
+            items
+                .iter()
+                .map(|item| guard_expr_from_ast(&item.node, bindings, pinned_by_name, prepared_keys, resolver))
+                .collect::<Result<_, _>>()?,
+        ),
+        Expr::List(items, tail) => PatternGuardExpr::List {
+            items: items
+                .iter()
+                .map(|item| guard_expr_from_ast(&item.node, bindings, pinned_by_name, prepared_keys, resolver))
+                .collect::<Result<_, _>>()?,
+            tail: tail
+                .as_ref()
+                .map(|tail| guard_expr_from_ast(&tail.node, bindings, pinned_by_name, prepared_keys, resolver))
+                .transpose()?
+                .map(Box::new),
+        },
+        Expr::Map(entries) => PatternGuardExpr::Map(
+            entries
+                .iter()
+                .map(|(key, value)| {
+                    Ok((
+                        guard_expr_from_ast(&key.node, bindings, pinned_by_name, prepared_keys, resolver)?,
+                        guard_expr_from_ast(&value.node, bindings, pinned_by_name, prepared_keys, resolver)?,
+                    ))
+                })
+                .collect::<Result<_, _>>()?,
+        ),
         Expr::Alias(alias) => PatternGuardExpr::Const(GroundValue::Atom(resolver.module_alias_atom(alias)?)),
         Expr::Var(name) => {
             if let Some(subject) = bindings.get(name) {
@@ -883,7 +1016,7 @@ where
     })
 }
 
-pub(crate) fn pattern_dispatch_from_source<TypeHandle: Clone + PartialEq + Eq>(
+pub(crate) fn pattern_dispatch_from_source<TypeHandle: Clone + Eq + Hash>(
     patterns: SourcePatternRows<TypeHandle>,
 ) -> Result<PatternDispatchPlan<TypeHandle>, PatternDispatchError> {
     let mut resolver = |_callee: &crate::ast::CallableName,
@@ -898,7 +1031,7 @@ pub(crate) fn pattern_dispatch_from_source_with_resolver<F, TypeHandle>(
 ) -> Result<PatternDispatchPlan<TypeHandle>, PatternDispatchError>
 where
     F: PatternResolver<TypeHandle>,
-    TypeHandle: Clone + PartialEq + Eq,
+    TypeHandle: Clone + Eq + Hash,
 {
     pattern_dispatch_from_rows(
         patterns.input_count,
@@ -920,7 +1053,7 @@ pub(crate) fn pattern_dispatch_from_rows<'a, F, TypeHandle>(
 ) -> Result<PatternDispatchPlan<TypeHandle>, PatternDispatchError>
 where
     F: PatternResolver<TypeHandle>,
-    TypeHandle: Clone + PartialEq + Eq + 'a,
+    TypeHandle: Clone + Eq + Hash + 'a,
 {
     let mut producer = PatternDispatchProducer::new(input_count, prematch, last_resort, rows.clone(), false)
         .map_err(PatternDispatchError::SourcePattern)?;
@@ -941,7 +1074,7 @@ fn pattern_dispatch_with_facts<F, TypeHandle>(
 ) -> Result<(PatternDispatchPlan<TypeHandle>, Option<GuardFacts<TypeHandle>>), PatternDispatchError>
 where
     F: PatternResolver<TypeHandle>,
-    TypeHandle: Clone + PartialEq + Eq,
+    TypeHandle: Clone + Eq + Hash,
 {
     let rows = patterns.rows.iter();
     let mut producer = PatternDispatchProducer::new(
@@ -979,7 +1112,7 @@ struct PatternDispatchProducer<TypeHandle> {
     clause_facts: Option<Vec<ClauseFacts<TypeHandle>>>,
 }
 
-impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
+impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
     fn new<'a>(
         input_count: usize,
         prematch: &source::Prematch,
@@ -1072,9 +1205,12 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                 });
             }
         }
+        let RowTarget::Body(body_id) = row.target else {
+            return self.add_miss_arms(ways);
+        };
         self.add_arms(ways)?;
         self.outcomes.push(PatternDispatchOutcome {
-            body_id: row.body_id,
+            body_id,
             bindings,
             span: row
                 .patterns
@@ -1095,17 +1231,36 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         };
         let outcome = self.builder.add_outcome(multiplicity);
         for way in ways.ways().iter().cloned() {
-            let mut questions = way.questions.clone();
-            if let Some(guard_expr) = way.guard_expr() {
-                let guard_id = GuardId(self.guards.len() as u32);
-                self.guards.push(guard_expr);
-                questions.push(RegionQuestion::new(RegionPredicate::new(
-                    self.guard_subject,
-                    Region::Guard(guard_id),
-                )));
-            }
+            let questions = self.way_questions(way);
             self.builder
                 .add_arm_questions(questions, EdgeEvidence::empty(), outcome)
+                .map_err(|err| SourcePatternError::DispatchMatrix(format!("{err:?}")))?;
+        }
+        Ok(())
+    }
+
+    /// What an arm asks to match one way: the way's questions, then its
+    /// guard when it has one.
+    fn way_questions(&mut self, way: Conjunction<TypeHandle>) -> Vec<RegionQuestion<TypeHandle>> {
+        let mut questions = way.questions.clone();
+        if let Some(guard_expr) = way.guard_expr() {
+            let guard_id = GuardId(self.guards.len() as u32);
+            self.guards.push(guard_expr);
+            questions.push(RegionQuestion::new(RegionPredicate::new(
+                self.guard_subject,
+                Region::Guard(guard_id),
+            )));
+        }
+        questions
+    }
+
+    /// One arm for each way a row that leads to the miss can match, in the
+    /// order the ways are tried.
+    fn add_miss_arms(&mut self, ways: Alternatives<TypeHandle>) -> Result<(), SourcePatternError> {
+        for way in ways.ways().iter().cloned() {
+            let questions = self.way_questions(way);
+            self.builder
+                .add_miss_arm_questions(questions)
                 .map_err(|err| SourcePatternError::DispatchMatrix(format!("{err:?}")))?;
         }
         Ok(())
@@ -1277,22 +1432,20 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                     )?;
                 }
             }
+            // `%S{f: p}` is `%{__struct__: S, f: p}`: the struct's module, then
+            // each written field's presence, a map-key question like any other.
             Pattern::Struct { module, fields } => {
-                let ty = resolver.struct_type(module, span)?;
+                let ty = resolver.struct_type(module)?;
                 let source = self.subject_id(subject)?;
-                let mut question = RegionQuestion::type_region(source, ty);
-                let mut projected_fields = Vec::with_capacity(fields.len());
+                questions.push(RegionQuestion::type_region(source, ty));
                 for (field, value) in fields {
                     let projected = PatternSubjectRef::StructField {
                         record: Box::new(subject.clone()),
                         field: field.clone(),
                     };
                     let result = self.subject_id(&projected)?;
-                    question.match_evidence.projections.push(result);
-                    projected_fields.push((projected, value));
-                }
-                questions.push(question);
-                for (projected, value) in projected_fields {
+                    let key = ComparisonValue::Const(GroundValue::Atom(field.clone()));
+                    questions.push(RegionQuestion::map_key_present(source, key, result));
                     self.append_pattern(&value.node, value.span, &projected, questions, bindings, resolver)?;
                 }
             }
@@ -1306,7 +1459,8 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
     /// A bitstring pattern is one question per field, each starting where the
     /// one before it ended, so that two clauses whose leading fields are the
     /// same subjects ask the same leading questions and share them. Only the
-    /// last asks that no bits remain.
+    /// last asks that no bits remain. A pattern that is one whole rest reads no
+    /// bits: it asks the subject's type, and its field is the subject.
     fn append_bitstring_pattern(
         &mut self,
         fields: &[crate::ast::PatternField],
@@ -1317,6 +1471,17 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
     ) -> Result<(), SourcePatternError> {
         let fields = &self.literal_cuts.cut(subject, fields);
         let subject_id = self.subject_id(subject)?;
+        if let Some((rest, field)) = WholeRest::of(fields) {
+            questions.push(RegionQuestion::type_region(subject_id, resolver.whole_rest_type(rest)?));
+            return self.append_pattern(
+                &field.value.node,
+                field.value.span,
+                subject,
+                questions,
+                bindings,
+                resolver,
+            );
+        }
         if fields.is_empty() {
             questions.push(bitstring_question(subject_id, None, None, true));
             return Ok(());
@@ -1411,17 +1576,22 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         let size = match &field.spec.size {
             None => None,
             Some(PatternBitSize::Literal(value)) => Some(BitstringFieldSize::Literal(*value)),
-            Some(PatternBitSize::Var(name)) => Some(match binding_subjects.get(name).copied() {
+            Some(PatternBitSize::Var(name)) => Some(match binding_subjects.get(&name.node).copied() {
                 Some(subject) => BitstringFieldSize::Binding(subject),
                 // A size name no earlier field of this bitstring binds is a
                 // pin: it names a binding that existed before the pattern
                 // began.
-                None => BitstringFieldSize::Pinned(self.pin_for_name(name, field.value.span)),
+                None => BitstringFieldSize::Pinned(self.pin_for_name(&name.node, field.value.span)),
             }),
+            Some(PatternBitSize::Pinned(name)) => Some(BitstringFieldSize::Pinned(
+                self.pin_for_name(&name.node, field.value.span),
+            )),
             Some(PatternBitSize::ByteSizeOf(name)) => Some(BitstringFieldSize::PinnedByteSize(
                 self.pin_for_name(name, field.value.span),
             )),
-            Some(PatternBitSize::Expr(expr)) => Some(self.size_guard(expr, binding_subjects, resolver)?),
+            Some(PatternBitSize::Expr { expr, pins }) => {
+                Some(self.size_guard(expr, pins, binding_subjects, resolver)?)
+            }
         };
         let extraction = super::BitstringExtraction {
             previous,
@@ -1471,23 +1641,30 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
     }
 
     /// A size written as an expression is a guard expression whose value is the
-    /// size: its names are earlier fields of the bitstring, or pins.
+    /// size. A name an earlier field of the bitstring binds is that field; every
+    /// other name reads a binding from before the pattern began, which for a
+    /// variable in `pins` is the binding of the name it pins.
     fn size_guard(
         &mut self,
         expr: &Spanned<Expr>,
+        pins: &BTreeMap<Var, Var>,
         earlier_fields: &HashMap<Var, SubjectId>,
         resolver: &mut impl PatternResolver<TypeHandle>,
     ) -> Result<BitstringFieldSize, SourcePatternError> {
         let earlier_names = earlier_fields.keys().cloned().collect();
         let mut captured = Vec::new();
         source::collect_guard_capture_names(expr, &earlier_names, &mut captured);
-        for pin in captured {
-            self.pin_for_name(&pin.name, pin.span);
-        }
+        let pinned_by_name = captured
+            .into_iter()
+            .map(|read| {
+                let pin = self.pin_for_name(pins.get(&read.name).unwrap_or(&read.name), read.span);
+                (read.name, pin)
+            })
+            .collect();
         let guard = guard_expr_from_ast(
             &expr.node,
             earlier_fields,
-            &self.pinned_by_name,
+            &pinned_by_name,
             &mut self.prepared_keys,
             resolver,
         )?;
@@ -1635,11 +1812,12 @@ fn validate_source_rows<'a, TypeHandle: 'a>(
             return Err(SourcePatternError::RowPatternArity {
                 expected: input_count,
                 actual,
-                body_id: row.body_id,
+                target: row.target,
             });
         }
     }
-    for (previous, current) in rows.clone().zip(rows.skip(1)).map(|(a, b)| (a.body_id, b.body_id)) {
+    let bodies = rows.filter_map(PatternRow::body);
+    for (previous, current) in bodies.clone().zip(bodies.skip(1)) {
         if previous >= current {
             return Err(SourcePatternError::NonMonotonicBodyId { previous, current });
         }

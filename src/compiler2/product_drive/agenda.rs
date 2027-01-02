@@ -4,7 +4,7 @@ use super::super::drive::DependencyKey;
 use super::*;
 use crate::telemetry::{RawSpanStop1, RawSpanTelemetry, TelemetryExt};
 use fz_engine::UnresolvedWait;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) type Outcome = DriveOutcome<Job, DependencyKey>;
 
@@ -386,13 +386,13 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
     let mut value = None;
     let mut requests = 0;
     let mut jobs_ran = 0;
-    let deadline = policy.timeout.map(|duration| Instant::now() + duration);
+    let spend = super::cpu_spend::DriveSpend::begin();
     let scope = target.as_ref().map(|(task, _)| task.scope);
     let standalone = target.is_none();
     let span = tel.raw_span0_1::<Outcome>(&["fz", "compiler2", "drive"]);
     context.world.clear_reported_warnings();
     let result = (|| loop {
-        if deadline.is_some_and(|d| Instant::now() >= d) && context.world.work_graph.pending_jobs() > 0 {
+        if policy.timeout.is_some_and(|limit| spend.reached(limit)) && context.world.work_graph.pending_jobs() > 0 {
             tel.raw_event1(&["fz", "compiler2", "drive", "timed_out"], &policy.timeout);
             return Err(Stop::TimedOut {
                 jobs_ran,
@@ -460,11 +460,15 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
         if pending.next(context, tel, target.as_mut().map(|(_, driver)| &mut **driver)) {
             continue;
         }
-        let task = if primary {
-            target.as_ref().map(|(task, _)| task)
-        } else {
-            None
-        };
+        // A demand can park its producer on a gate without starting a job.
+        // Let the drain see that gate before it declares the work stuck.
+        if primary
+            && let Some((task, driver)) = target.as_mut()
+            && task.demand(context.world, driver) > 0
+        {
+            continue;
+        }
+        let task = target.as_ref().filter(|_| primary).map(|(task, _)| task);
         if standalone || task.is_some() || !pending.suspended.is_empty() {
             let questions = pending
                 .suspended
@@ -477,13 +481,6 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
                 continue;
             }
         }
-        if primary
-            && let Some((task, driver)) = target.as_mut()
-            && task.demand(context.world, driver) > 0
-        {
-            continue;
-        }
-        let task = target.as_ref().filter(|_| primary).map(|(task, _)| task);
         let settled = Settled::at_quiescence(exit.reconciling_before_request);
         leave::<_, E>(context, tel, scope, settled, None)?;
         if let Some(stuck) = pending.suspended.first().or(task) {
@@ -558,6 +555,10 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
     if !matches!(outcome, Outcome::Unresolved { .. }) {
         context.world.clear_unresolved_diagnostics();
     }
+    tel.raw_event1(
+        &["fz", "compiler2", "drive", "cpu"],
+        &super::cpu_spend::DriveCpu(spend.cpu()),
+    );
     span.stop1(&outcome);
     result.map(|()| value)
 }

@@ -546,10 +546,14 @@ Stored   -> ValueRef : `stored_ref_of`: a kind that `packs_into_ref` is its word
                        an int, float or reference has no ref, so a known one stops the compile and a kind
                        known only at run time is one mask test, the call in a cold block going to
                        `fz_refuse_number_ref`, which aborts the process naming the kind and word
-Stored   -> ValueRef, the value proven a heap object : `proven_object_ref`: its kind over its word, no test
-                       and no call. A reader that needs the ref itself takes this route: a tuple field
-                       read that asks the header for the arity,
-                       and a map's named-schema test
+Stored   -> ValueRef, the value proven no number : `proven_object_ref`: its kind over its word
+                       (`packed_ref_of_stored`), no test and no call. A `ValueRef` representation is that
+                       proof: `AbiValueRepr::for_ty` gives it only to a type disjoint from int, float and
+                       reference, so every argument, return, frame slot and goto edge whose target is
+                       `ValueRef` takes this route (`push_binding_as_abi_arg`). A reader that needs the ref
+                       of a proven heap object takes it too: a tuple field read that asks the header for
+                       the arity, and a map's named-schema test. A number that arrives anyway (a type
+                       narrowing that is wrong) is not caught here
 Stored   -> address, the value proven a heap object : `proven_object_word`: the stored word as it stands,
                        which holds the address and the literal bit. No ref is built. A tuple field read
                        at a known arity and the header reads a type test makes under its kind guard
@@ -701,15 +705,47 @@ exact ends; an extension that lands elsewhere panics. No block's end is another
 block's start: `span_len` gives every span 16 to 32 bytes of slack past its
 block's capacity, which holds no object, and the next span begins after it.
 A block's capacity, `block_end` and its in-use bytes do not count the slack.
-Frame release
-relies on it: "the frame ends at `bump_top`" cannot hold across a block
-boundary. Debug builds also record old blocks and
-cross-check (`FromSpace::assert_classified`, `HeapView::assert_classified`): an
-untagged pointer must lie in a young or old block (`HeapView` also asks that it
-lie in the source heap's blocks), a tagged one in none, and none may lie in
-to-space. Compiled code reads the same table through the heap's biased table
-address after its own literal check, because a frame can be a literal outside the
-range; `fz_frame_for_write` only copies.
+The table byte has a second mark: `REGION` (bit 1) lies under every granule of a
+continuation region's chunk, so a chunk never reads young. A one-window chunk is
+a block of the pool's region class, in a batch marked once for good (free or in
+use); an oversize chunk is an aligned exact span marked when it is made and
+cleared when it is released. Chunks have no slack: a chunk's end may be a heap
+block's first byte, which is why a frame edge names only a frame's first word.
+An untagged pointer is a heap pointer or a pointer to a frame of a process's
+continuation region (`runtime/src/region.rs`). A region frame never moves: a
+chunk lies in the heap range and reads as a region chunk
+(`Reservation::region_at`), except a process's first chunk, which lies in its
+shell's allocation outside the range. The roots and the slots of a frame ask the
+heap range (`FromSpace::in_heap`) and, in a major collection, the region mark
+(`FromSpace::keeps_frame`) before the age table; a minor collection asks nothing
+more, because a chunk is not young. The trace of data asks the age table alone
+because no data object holds a frame, and the collection forwards the slots
+of the region's live frames as roots (`Process::collect`). It is a third class beside the heap pointer and the
+literal, and the literal bit is not reused for it.
+
+A collection that has forwarded a frame's slots leaves them naming old objects
+only, since a collection copies every young object it reaches into old blocks
+(there is no aging), and the only writer of a pushed frame is the push itself
+(compiled code and `materialize_outcome_frame` write a frame whole, and a body
+frame, which is written in place, lives on the heap). So the walk marks the frame
+(`WALKED`, bit 1 of its header word, in the nibble a heap object keeps for the
+forwarding marker: no frame is ever forwarded, and every reader of a frame's
+layout shifts the nibble away or reads the header's high half), and a minor
+collection skips it. The walked frames are the region's oldest, because a pop
+removes the newest frames and a push writes a whole new header; a minor walk
+therefore goes from the newest chunk and stops after the first chunk that held a
+walked frame (`Region::walk_frames`), and a major collection walks every frame.
+`GcStats::root_frames` and `root_frames_passed_over` count them. Debug builds also record old
+blocks and cross-check (`FromSpace::assert_classified`,
+`HeapView::assert_classified`): an untagged pointer must lie in a young or old
+block (`HeapView` also asks that it lie in the source heap's blocks) or in a
+chunk of some region (the table's region mark, or a debug-only table of the spans
+of the slabs' first chunks), a tagged one in neither,
+and none may lie in to-space; and while a data object's edges are forwarded
+(`Tracer::data_scan`) none may point at a region chunk, since no data object
+holds a frame. Compiled code reads the same table through the heap's biased table
+address after its own literal check, because a body frame can be a literal outside the
+range (a body frame is always on the heap or a literal; a region frame is never written in place); `fz_frame_for_write` only copies.
 
 One `Tracer` (from-space, heap, the heap's worklist of copied objects) is
 the collection's context, and `Tracer::forward(word, kind)` is its one
@@ -786,8 +822,9 @@ link, so a rewrite drops the flag. `length` of an improper list raises
 as terms after equal elements, as Erlang does, and the hash folds the
 terminator in.
 
-Every header word keeps its low nibble clear, because the low nibble belongs to
-the Cheney forwarding marker (see "GC: Roots, Edges, And Lifetime" below). Little-endian:
+Every heap object's header word keeps its low nibble clear, because the low nibble belongs to
+the Cheney forwarding marker (see "GC: Roots, Edges, And Lifetime" below); a
+region frame, which is never forwarded, uses bit 1 of it as the `WALKED` mark. Little-endian:
 
 ```text
 Struct:    (schema_id << 40) | fields << 6 | named bit (bit 5) | shared mark (bit 4)
@@ -858,6 +895,15 @@ A `RuntimeTypePredicate` carries two answers about maps. `maps` admits the
 maps that name no module. `named_structs` is the set of modules a map may
 name. The test for every map (`RuntimeTypePredicate::map_kind`) sets `maps`
 and admits every module.
+
+`Types::runtime_type_predicate` derives both from what the type says the map
+holds under `__struct__` (`MapSig::field_at`): the field that names the key, or
+else what the type gives every atom key. A key that may be absent, or that may
+hold a value that is not an atom, admits the maps that name no module; the
+atoms it may hold are the modules. So `%{}`, `%{binary => integer}` and
+`%{atom => integer}` admit no struct, `%{optional(:__struct__) => Range}`
+admits a `Range` and a map that names none, and an open map admits both
+(fixtures `02410` and `02411`).
 
 A struct's header word also holds its field count, written once at birth from
 its `StructShape` (`StructShape::header_word`) and copied verbatim. Bits 6 to
@@ -931,9 +977,11 @@ struct's declared field (`slot` is the field's position in its `defstruct`),
 `KeyRead::Module` for `__struct__`, `KeyRead::Scan` for an atom key of a base
 whose type is a plain map (`Types::plain_map`: no `__struct__` atom key), and
 `KeyRead::Runtime` for every other base (a map that may be a struct, a
-resource, a union of two structs, `any`) and for a key the schema lacks: struct
-types are open, so a value of the type may have grown the key, and a `%Pt{}`
-pattern admits a map that lost a field. `Scan` does not say the key is held:
+resource, a union of two structs, `any`) and for a key the schema lacks:
+`sole_struct` knows a struct by the module it names, and a map naming the
+module may have grown the key (only a struct the program builds is closed,
+`set-theoretic-types.md`), and a `%Pt{}` pattern admits a map that lost a
+field. `Scan` does not say the key is held:
 a read that finds `b` absent answers nil, and the field read `m.b` is a `%{b: v}`
 key match whose miss raises `KeyError`. Every single-literal-key read
 site asks it:
@@ -1163,9 +1211,9 @@ stored into by `Prim::StructWith`, is in its own layout and answers
 `struct_map_key_count` of its fields (one more than the field count: the
 `__struct__` key counts, as `map_size(%Pt{})` does in Elixir). The map or
 struct is then read by nothing and is not built. A struct that arrives as a
-parameter is not folded, though its type names one module: a type that names
-a struct is open, and a struct grown by a put of a new key is in the entries
-layout, still of that type, with more keys than its schema has; it reads the
+parameter is not folded, though its type names one module: a `%Pt{}` pattern
+or written type is open, and a struct grown by a put of a new key is in the
+entries layout, still of that type, with more keys than its schema has; it reads the
 count from its header, whichever layout it is in. A `Map.put` of
 a key known only at run time, or of a map of another origin, is counted at run
 time.
@@ -1601,7 +1649,8 @@ The process counts each binary it marks in `binaries_shared`, reported on
 A mark protects a value from the in-place update or cell reuse another holder
 would otherwise suffer; a callee that only reads a parameter never keeps it, so
 the mark on its argument protects nothing. `ExecutableEffects(E)` carries a
-`BorrowedParams` mask beside its effects (`jobs/borrows.rs`): parameter `i` is
+`ParamSet` of borrowed parameters beside its effects (`jobs/borrows.rs`;
+the set has a place for every parameter a function can take): parameter `i` is
 borrowed when every use in `E`'s specialized body is a dispatch or guard input,
 an extern argument, or an argument to a callee position that is itself
 borrowed. Returned, delivered, stored, captured, an update base or retention

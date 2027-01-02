@@ -126,7 +126,7 @@ is by kind, whatever it holds).
   continuation frame is (`[outer_cont, captures...]`: ref words, then stored
   pairs, then raw words, with no kind bytes; `native_codegen/frame_shape.rs`),
   followed by the trailer. Its header and code address are copied from the same
-  read-only head image a heap frame copies (`native_codegen/closure_head.rs`).
+  read-only head image a continuation frame copies (`native_codegen/closure_head.rs`).
   `emit_try` (`native_codegen/terminator.rs`) writes it in
   place on the stack through `push_handler_record` (`native_codegen/closure.rs`):
   it reads the stack's `top` and `end` through `PROCESS_HANDLER_TOP_OFFSET` and
@@ -135,9 +135,14 @@ is by kind, whatever it holds).
   stack only when it is full. `Prim::PopHandler`, where the body's continuation
   begins, pops inline with `pop_handler_record`: `top` falls by the trailer's
   size. Delivery materializes the image with the three values, each a `Stored`
-  pair, as its bound values (`materialize_outcome_closure`, the receive-outcome
-  machinery), pops
-  the record, and stores the result in `Process::delivered`. That slot is not
+  pair, as its bound values (`materialize_outcome_frame`, the receive-outcome
+  machinery) in the process's continuation region, pops the record, and stores
+  the result in `Process::delivered`. When the record's outer continuation (its
+  slot 0) is a frame of the region, delivery first releases every frame above
+  it, which the raise abandons, and the handler's frame is pushed there; a
+  handler whose outer continuation is not a region frame (a shared body frame,
+  the halt continuation, the fallback handler's cleared continuation) is built at
+  the region's current top. That slot is not
   `runnable`: `runnable` means queued for the scheduler, `delivered` means a
   handler the current quantum is about to run.
 - An interpreter record is the trailer slot alone. The interpreter keeps a
@@ -265,15 +270,26 @@ adds, since only the runtime reaches it (see the pipeline doc's entry homes).
 A handler's three params cross the raise route, so their types are not read
 off the `try` body. The compiler keeps one fact about each program instead:
 `FactKey::Raisable(root)`, held as a `Raisable` (`src/compiler2/identity.rs`)
-per root, which records for each `RaiseKind` the exception modules a raise of
-that kind can hand over and whether it can also hand over any other value. A
+per root, which records for each `RaiseKind` the exception shapes a raise of
+that kind can hand over, the exception modules whose declared exception it can
+hand over, and whether it can also hand over any other value. A
 program is a root: the one the CLI runs, or a macro's compiled program, which
 runs while other modules are being defined. A raise reaches only the handlers
 of the program that makes it, so a macro's handlers never wait on the program
 that expands the macro. The fact only grows. `World::raisable_ty(root, kind)`
-reads it as a type: `None` while the program raises nothing of that kind, the union of one struct per exception module with
-only `__exception__: true` known, or `any` once some raise of that kind hands
-over a value that is not surely an exception.
+reads it as a type: `None` while the program raises nothing of that kind, the union of the shapes
+noted and of each declared exception, or `any` once some raise of that kind hands over a value that is not
+surely an exception. A shape is a struct of one exception module holding
+`__exception__: true` and each key the raise proves present, every other key's
+value as `any`. A raise is noted only when what a handler is already handed
+does not cover it, because only then does it change what a handler reads, and
+only then is it news that re-runs the handlers' analyses. A declared
+exception compares as its declaration's shape once that has published; until
+then it covers nothing, and only a shape that covers every exception of its
+module covers it. The type's union
+absorbs a shape that another of the same module contains, so two raises of one
+module that prove different keys give the shape with the keys both prove (a
+key is known only where every raise proves it).
 
 Each activation's analysis publishes what it can raise (`raises_of`,
 `src/compiler2/jobs/semantic.rs`) into its own root's fact, through
@@ -281,15 +297,50 @@ Each activation's analysis publishes what it can raise (`raises_of`,
 
 | the activation | raises |
 |---|---|
-| has a decision the types leave able to fail, or a protocol call that can miss | `error`, the plan's `LastResort` exception |
-| has a call on a module value that can reach no function | `error`, `UndefinedFunctionError` and `ArgumentError` |
-| is an extern declared `raises: Mod` | `error`, `Mod` |
+| has a decision the types leave able to fail, or a protocol call that can miss | `error`, the plan's `LastResort` exception as its module declares it |
+| has a call on a module value that can reach no function | `error`, `UndefinedFunctionError` and `ArgumentError`, each as declared |
+| is an extern declared `raises: Mod` | `error`, `Mod` as declared |
 | is an extern declared `delivers: kind` (`fz_panic`, `fz_throw`, `fz_exit`) | `kind`, what the type of its first argument says (`World::raised_by`) |
+
+A raise of the first three rows hands over the exception its module's
+`defexception` declares, so it is recorded as the module alone
+(`Raised::Declared`), and its shape is read off the published definition only
+where a handler's clause binds it (`World::declared_exception`: the declared
+fields and `__exception__`, closed). Lowering records on the `try` tail which
+exceptions some clause binds (`LoweredTail::Try::binds`, a `HandlerBinds`,
+`jobs/body.rs::handler_binds`): a bare `rescue e` binds every exception,
+`rescue e in [A, B]` binds `A` and `B`, `rescue A` binds none (it tests the
+name and binds nothing), and a `catch kind, reason` clause binds none either: its
+row matches the reason subject, which an error hands over as `any` (`catch
+:error, r` after a no-clause call gets `:function_clause`, as in Elixir), never
+the exception. The handler's analysis asks
+`World::raisable_declarations(root, kind, binds)` and waits on
+`FactKey::StructDefined(module)` for each of those whose definition has not
+published, the same read-or-wait a `%Mod{..}` literal's lowering makes
+(`record_struct_reference`); a kind still waiting is answered as awaited, so
+the `try` publishes no return until the shape is known.
+`World::raisable_ty(root, kind, binds)` then types a declared exception a
+clause binds by its declaration, and one no clause binds by its module's
+identity alone (`__exception__: true`, open): it passes the handler unread, on
+to the next handler out, which reads the program's fact for itself. The shape a
+clause binds is the same whichever order the module and the raise were reached
+in, and a program defines a runtime-raised exception's module only where a
+clause binds it. An exception module that never publishes a `defexception`
+leaves the wait at the terminal frontier, where it is reported as for a literal
+(`World::unresolved_struct_issue`).
+`a_rescued_function_clause_error_holds_its_declared_fields_whatever_the_order`,
+its `MatchError` and `UndefinedFunctionError` siblings,
+`only_a_clause_that_binds_a_runtime_exception_defines_its_module` and
+`a_rescued_runtime_exception_whose_module_declares_none_is_refused`
+(`src/compiler2/drive_test.rs`) pin it.
 
 `World::raised_by` reads an argument type through `Types::listed_structs`: a
 type that is surely one of some structs, each flagged `__exception__: true`,
-raises those exceptions; any other type raises anything. The fields are not
-kept, because a field can hold another exception. `fz_reraise` adds nothing: it
+raises those exceptions, each with the keys the type proves present; any other
+type raises anything. A key's value is not kept, because a field can hold
+another exception; the key is, so `e.message` after `raise(ArgumentError, "x")`
+reads a key that is there, and after a raise of an `ArgumentError` that lost
+`:message` through `Map.delete` it finds the key missing (fixture 02485). `fz_reraise` adds nothing: it
 continues a raise that an entry above already recorded.
 
 `World::note_raisable` also makes an exception's module one a value can name
@@ -601,10 +652,11 @@ the name (fixtures `01315`, `01316`). Elixir warns for both; fz compiles the
 whole program at once, so such a clause can never match and is refused. A
 struct that is not an exception is accepted, as in Elixir. Matching itself is
 on the name's atom (`rescue_arms`). A clause that binds `e in Mod` matches the bound
-value against the pattern `%Mod{}` as well, so `e` has the type of `Mod` with every
-field it declares, not the union of every exception the program can raise. The struct
-pattern's type is `World::struct_record_ty`, so any `%Mod{}` pattern carries the
-struct's declared fields.
+value against the pattern `%Mod{}` as well, so `e` has the type of `Mod`, not the
+union of every exception the program can raise. A struct pattern's type is
+`World::struct_pattern_ty`: `__struct__` is the module, which is all `%Mod{}`
+tests at run time, so it proves no declared field; each field a pattern writes
+is a map-key question of its own (`pattern-matching.md`).
 
 A `try` with only a `do` block is `missing :catch/:rescue/:after option in
 "try"`; a repeated section is `duplicate "rescue" clauses given for "try"`; a
@@ -714,12 +766,17 @@ compiled only when the replacement calls it as `super`. `raise Mod, "text"` with
 raises a map of that struct's module, so `rescue e in Mod` takes it and
 `e.message` reads it.
 
-`Exception.message/1` (`lib/exception.fz`) is `e.__struct__.message(e)`, a
-call on a module value. The modules it can reach are the ones `e`'s type
-names, so on an `e` bound by `rescue e in Mod` it is `Mod.message(e)`. A
+`Exception.message/1` (`lib/exception.fz`) binds
+`%module{__exception__: _} = exception` and calls `module.message(exception)`,
+a call on a module value. The modules it can reach are the ones `exception`'s
+type names, so on an `e` bound by `rescue e in Mod` it is `Mod.message(e)`. A
 bare `rescue e` gives `e` what the program can raise as an error (above): the
 call reaches those exceptions' modules, or every module a value can name when
-some raise hands over a value that is not surely an exception.
+some raise hands over a value that is not surely an exception. `module` is
+`exception`'s own `__struct__`, so each `X.message/1` is analysed on the `%X{}`
+of that union alone ([modules](modules.md#a-call-on-a-module-value)), and a
+failure one module's `message/1` could have on another's struct is never
+caught and fed back into the union.
 
 `is_exception/1` (`Kernel`) is true for a map whose `__struct__` is an atom
 and whose `__exception__` is `true`. Its clauses are a map pattern and a
@@ -1055,17 +1112,13 @@ analysed once, not again for each type. The per-job breakdown is the
 `exception_types(1)` in `tests/exception_cost_test.rs` builds, matched to their
 functions through `compiler2.canon.function`.
 
-Past eight types there is a bounded extra of one to five jobs that does not
-grow with the number of types. `Kernel.panic/1` is keyed `(map)` and keeps one
-input row per exception type raised into it. Each row is a struct whose
+However many types follow, a further type costs no job beyond its own.
+`Kernel.panic/1` is keyed `(map)` and keeps one input row per exception type
+raised into it, each analysed on its own. Each row is a struct whose
 `__exception__` field is the literal `true`, so it is not ground and keys the
-extern `fz_panic/1` as `map` too. Past `ACTIVATION_INPUT_ROW_BUDGET`
-(`src/compiler2/semantic.rs`) rows the rows widen to one joined row: the union
-of the structs with `__exception__` widened to `atom`. That union is ground,
-so it keys `fz_panic/1` as itself (`Types::probe_keys_as_itself`): `panic/1` is
-analysed once more and `fz_panic/1` gets a second activation. The joined row
-counts as one row, so the next widening comes eight types later, with a larger
-union replacing the last.
+extern `fz_panic/1` as `map`: every type shares that one activation
+(`many_exception_types_cost_no_job_more_for_the_union_raised`, at 16 and 26
+types).
 
 ## Where it lives
 

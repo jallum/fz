@@ -1,8 +1,7 @@
 #---
 # purpose: "A raise five calls deep, through functions that cannot suspend, unwinds to the try in the outer caller, which rescues it and goes on to call again"
-# kind: run
 # oracle: self
-# oracle.stamp: 6befd8e019d6086b
+# oracle.stamp: 5a66776b39fd1e15
 #---
 defmodule Main do
   def d0(x) when x < 0, do: raise(ArgumentError, "negative")

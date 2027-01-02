@@ -1,6 +1,5 @@
 #---
 # purpose: a value that is an integer or an atom is returned, joined at an `if`, captured by a closure and held across a call, and the answers are Elixir's
-# kind: run
 # oracle: 01748_a_value_that_is_an_integer_or_an_atom_is_returned_joined_captured_and_resumed_without_a_box.oracle.exs
 # oracle.stamp: 28a1e0cee0046f0b
 #---

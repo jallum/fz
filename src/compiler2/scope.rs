@@ -12,9 +12,11 @@ pub struct ScopeSnapshot {
     module: ModuleId,
     namespace: Namespace,
     function: Option<FunctionId>,
-    /// Set inside a function body: the namespace the definition captured,
-    /// which the body's own `alias`, `import` and `require` move forward from.
-    body_origin: Option<Namespace>,
+    /// The namespace the definition captured, the only one lowering reads. A
+    /// later clause's scope and a body's own `alias`, `import` and `require`
+    /// move forward from it.
+    captured: Namespace,
+    in_body: bool,
 }
 
 impl ScopeSnapshot {
@@ -23,7 +25,8 @@ impl ScopeSnapshot {
             module,
             namespace,
             function: None,
-            body_origin: None,
+            captured: namespace,
+            in_body: false,
         }
     }
 
@@ -32,7 +35,8 @@ impl ScopeSnapshot {
             module,
             namespace,
             function: Some(function),
-            body_origin: None,
+            captured: namespace,
+            in_body: false,
         }
     }
 
@@ -52,27 +56,18 @@ impl ScopeSnapshot {
         Self { namespace, ..self }
     }
 
-    /// This scope as the start of a function body: what the body binds stands
-    /// apart from what the definition captured.
+    /// This scope inside a function body, where `alias`, `import` and
+    /// `require` are statements.
     pub fn in_body(self) -> Self {
-        Self {
-            body_origin: self.body_origin.or(Some(self.namespace)),
-            ..self
-        }
+        Self { in_body: true, ..self }
     }
 
     pub fn is_body(self) -> bool {
-        self.body_origin.is_some()
+        self.in_body
     }
 
-    /// The namespace the definition captured, when this scope is a body's.
-    pub fn body_origin(self) -> Option<Namespace> {
-        self.body_origin
-    }
-
-    /// Whether the body's own `alias`, `import` or `require` has moved this
-    /// scope past the definition's.
-    pub fn is_rebound(self) -> bool {
-        self.body_origin.is_some_and(|origin| origin != self.namespace)
+    /// The namespace the definition captured.
+    pub fn captured(self) -> Namespace {
+        self.captured
     }
 }

@@ -8,22 +8,26 @@
 use crate::fast_hash::{HashMap, HashSet};
 use std::rc::Rc;
 
+use super::super::dispatch_reachability::{pinned_ty, project_subject};
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
-use super::super::identity::{FunctionId, FunctionSource};
+use super::super::identity::{FunctionId, FunctionOrigin, FunctionSource};
 use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::types::Ty;
 use super::super::world::{BareUser, World};
+use super::semantic::{ExternRow, WrittenEntry, cells_ty, extern_row, written_map_ty};
 use super::type_predicate::{is_type_predicate, require_guard_callee};
 use crate::ast::{CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
 use crate::diag::Diagnostic;
 use crate::diag::codes;
+use crate::dispatch_matrix::PinnedValueId;
 use crate::dispatch_matrix::pattern::{
-    GuardCallee, GuardExtern, LastResort, PatternDispatchError, PatternPinnedInput, PatternRow, PatternSubjectRef,
-    SourcePatternError, SourcePatternRows, guard_dispatch_from_rows, pattern_dispatch_from_source_with_resolver,
+    GuardCallee, GuardExtern, LastResort, PatternDispatchError, PatternDispatchPlan, PatternGuardExpr,
+    PatternPinnedInput, PatternRow, PatternSubjectRef, RowTarget, SourcePatternError, SourcePatternRows,
+    guard_dispatch_from_rows, pattern_dispatch_from_source_with_resolver,
 };
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
-use fz_engine::FatalError;
+use fz_engine::{FactUse, FatalError};
 
 #[derive(Debug, Clone)]
 pub(super) struct GuardCall {
@@ -70,7 +74,7 @@ pub(super) fn reify_guard_dispatch(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits: waits.into_iter().collect(),
             ..JobEffects::default()
         });
     }
@@ -123,7 +127,7 @@ pub(super) fn plan_entry_dispatch(
         if world.has_fact(&contract) {
             reads.push(contract);
         } else {
-            waits.insert(contract);
+            waits.insert(FactUse::current(contract));
         }
     }
     for clause in &surface.clauses {
@@ -131,7 +135,7 @@ pub(super) fn plan_entry_dispatch(
             super::body::collect_local_pattern_requirements(
                 world,
                 tel,
-                source.namespace,
+                source.namespace(),
                 user,
                 source.owner,
                 pattern,
@@ -143,7 +147,7 @@ pub(super) fn plan_entry_dispatch(
     for call in collect_guard_calls_in_guards(&surface)
         .map_err(|span| emit_entry_guard_error(tel, world, function, span, "are not dispatch-pure"))?
     {
-        let callee = resolve_guard_callee(world, tel, source.namespace, user, &call)?;
+        let callee = resolve_guard_callee(world, tel, source.namespace(), user, &call)?;
         require_guard_callee(world, tel, callee, &mut reads, &mut waits)?;
     }
     if is_type_predicate(world, function) {
@@ -152,16 +156,16 @@ pub(super) fn plan_entry_dispatch(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits: waits.into_iter().collect(),
             ..JobEffects::default()
         });
     }
 
-    let denotation = world.function_ref(function);
+    let denotation = world.function_ref(function).denotation.clone();
     let (module, name) = denotation.elixir_module_and_name();
     let no_clause = LastResort::function_clause(module, name, denotation.arity as u32);
     let source_patterns = entry_source_patterns(world, function, &source, &surface).raising(no_clause);
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let fn_span = surface.span;
     let mut resolver = super::super::dispatch::SourcePatternResolver {
         world,
@@ -181,12 +185,20 @@ pub(super) fn plan_entry_dispatch(
             &plan,
             &mut resolver,
         );
+        let written_name = match &denotation.origin {
+            FunctionOrigin::Named { name, .. } => Some(name.as_str()),
+            FunctionOrigin::Generated { .. } => None,
+        };
         for redundant in redundant_rows {
-            let always_matches_span = surface.clauses[redundant.always_matches as usize].span;
-            let always_matches_line = world.source_map().borrow().locate(always_matches_span).line;
+            let covering_span = surface.clauses[redundant.covered_by].span;
+            let covering = super::super::source_diagnostics::CoveringClause {
+                line: world.source_map().borrow().locate(covering_span).line,
+                always_matches: redundant.cover_always_matches,
+            };
             let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
-                surface.clauses[redundant.body_id as usize].span,
-                always_matches_line,
+                surface.clauses[redundant.row].span,
+                &covering,
+                written_name.map(|name| (name, surface.arity())),
             );
             super::super::drive::ExecutionContext::new(world, tel).emit_warning_once(diagnostic);
         }
@@ -211,7 +223,7 @@ fn collect_declared_type_requirements(
     world: &World,
     function: FunctionId,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) {
     let type_facts = world
         .function_type_refs(function)
@@ -227,7 +239,7 @@ fn collect_declared_type_requirements(
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
-            waits.insert(fact);
+            waits.insert(FactUse::current(fact));
         }
     }
 }
@@ -237,7 +249,7 @@ fn collect_requirements(
     tel: &impl crate::telemetry::Telemetry,
     function: FunctionId,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
     seen: &mut HashSet<FunctionId>,
     stack: &mut Vec<FunctionId>,
 ) -> Result<(), FatalError> {
@@ -251,7 +263,7 @@ fn collect_requirements(
         return require_guard_callee(world, tel, function, reads, waits);
     }
     let Some(_) = world.function_defined_revision(function) else {
-        waits.insert(FactKey::FunctionDefined(function));
+        waits.insert(FactUse::current(FactKey::FunctionDefined(function)));
         return Ok(());
     };
     reads.push(FactKey::FunctionDefined(function));
@@ -263,11 +275,11 @@ fn collect_requirements(
         if world.has_fact(&contract) {
             reads.push(contract);
         } else {
-            waits.insert(contract);
+            waits.insert(FactUse::current(contract));
         }
         return Ok(());
     }
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let user = BareUser {
         module: source.owner_module,
         function,
@@ -336,7 +348,7 @@ fn only_aborts(world: &mut World, function: FunctionId, visiting: &mut Vec<Funct
     if surface.clauses.is_empty() || visiting.contains(&function) {
         return Some(false);
     }
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let surface = Rc::clone(surface);
     visiting.push(function);
     let mut verdict = Some(true);
@@ -403,13 +415,13 @@ fn build_guard_dispatch(
             .extern_wire(function)
             .expect("an extern's wire is settled before its guard callee is built");
         let callee = GuardCallee::Extern(Rc::new(
-            GuardExtern::new(wire.abi, &wire.symbol, &wire.params, wire.ret, wire.variadic)?
+            GuardExtern::new(function, wire.abi, &wire.symbol, &wire.params, wire.ret, wire.variadic)?
                 .projecting(surface.extern_projects),
         ));
         cache.insert(function, callee.clone());
         return Ok(callee);
     }
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let surface = surface.clone();
     stack.push(function);
     let mut resolver = super::super::dispatch::SourcePatternResolver {
@@ -467,7 +479,7 @@ fn entry_source_patterns(
                     .collect(),
                 preconditions: extern_entry_preconditions(world, function),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             }],
             captures,
         );
@@ -612,7 +624,11 @@ fn walk_guard_calls<E>(
         | Expr::Bool(_)
         | Expr::Nil
         | Expr::Var(_) => Ok(()),
-        Expr::List(items, None) if items.is_empty() => Ok(()),
+        aggregate @ (Expr::Tuple(_) | Expr::List(..) | Expr::Map(_)) => aggregate
+            .aggregate_parts()
+            .expect("a tuple, list or map literal has parts")
+            .into_iter()
+            .try_for_each(|part| walk_guard_calls(part, visit)),
         Expr::Ascribe(inner, _) => walk_guard_calls(inner, visit),
         Expr::UnOp(op, inner) => {
             let callee = matches!(op, UnOp::Neg).then(CallableName::negation);
@@ -636,10 +652,7 @@ fn walk_guard_calls<E>(
         Expr::FnRef { .. }
         | Expr::Capture(_)
         | Expr::CaptureArg(_)
-        | Expr::List(_, _)
-        | Expr::Tuple(_)
         | Expr::Bitstring(_)
-        | Expr::Map(_)
         | Expr::MapUpdate(_, _)
         | Expr::Struct { .. }
         | Expr::Field(_, _)
@@ -654,7 +667,7 @@ fn walk_guard_calls<E>(
         | Expr::Match(_, _)
         | Expr::Block(_)
         | Expr::Lambda { .. }
-        | Expr::Quote(_, _)
+        | Expr::Quote(..)
         | Expr::Unquote(_) => Err(GuardWalkError::NotAGuardExpr(expr.span)),
     }
 }
@@ -816,7 +829,7 @@ fn emit_guard_dispatch_error(
         ),
         SourcePatternError::UnknownSubject(_)
         | SourcePatternError::UnresolvedStruct(_)
-        | SourcePatternError::UnresolvedAtomType
+        | SourcePatternError::UnresolvedType
         | SourcePatternError::RowPatternArity { .. }
         | SourcePatternError::NonMonotonicBodyId { .. } => {
             panic!("compiler2 built an invalid guard dispatch row set: {error:?}")
@@ -887,7 +900,7 @@ fn emit_entry_dispatch_error(
         PatternDispatchError::SourcePattern(
             SourcePatternError::UnknownSubject(_)
             | SourcePatternError::UnresolvedStruct(_)
-            | SourcePatternError::UnresolvedAtomType
+            | SourcePatternError::UnresolvedType
             | SourcePatternError::RowPatternArity { .. }
             | SourcePatternError::NonMonotonicBodyId { .. }
             | SourcePatternError::GuardCallCycle(_, _)
@@ -928,4 +941,114 @@ fn emit_undefined_pins(tel: &impl crate::telemetry::Telemetry, pinned: &[Pattern
 
 fn function_label(def: &FunctionSurface) -> String {
     format!("{}/{}", def.name, def.arity())
+}
+
+/// What keeps a value a guard computes from having a type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum UntypedGuardValue {
+    /// A pinned value whose type no scope holds.
+    Pin(PinnedValueId),
+    /// An extern whose contract is not settled, or declares no result for the
+    /// row its arguments make.
+    Extern(String),
+}
+
+/// The type of the value `expr` computes, in a dispatch whose inputs have the
+/// types `roots` and whose enclosing scope holds its pins at `scope_pins`. A
+/// helper call answers what its bodies answer, each typed under the helper's
+/// own inputs: the types of the expressions handed to it. Helpers call one
+/// another without a cycle (`build_guard_dispatch` refuses one), so this
+/// recursion ends.
+pub(crate) fn guard_expr_ty(
+    world: &mut World,
+    plan: &PatternDispatchPlan<Ty>,
+    roots: &[Ty],
+    scope_pins: &[Option<Ty>],
+    expr: &PatternGuardExpr<Ty>,
+) -> Result<Ty, UntypedGuardValue> {
+    Ok(match expr {
+        PatternGuardExpr::Const(value) => value.ty(world.types_mut()),
+        PatternGuardExpr::Tuple(items) => {
+            let items = guard_exprs_tys(world, plan, roots, scope_pins, items)?;
+            world.types_mut().tuple(&items)
+        }
+        PatternGuardExpr::List { items, tail } => {
+            let items = guard_exprs_tys(world, plan, roots, scope_pins, items)?;
+            let tail = match tail {
+                Some(tail) => guard_expr_ty(world, plan, roots, scope_pins, tail)?,
+                None => world.types_mut().empty_list(),
+            };
+            cells_ty(world, &items, tail)
+        }
+        PatternGuardExpr::Map(entries) => {
+            let mut written = Vec::with_capacity(entries.len());
+            for (key, value) in entries {
+                let literal = match key {
+                    PatternGuardExpr::Const(key) => key.as_map_key(),
+                    _ => None,
+                };
+                written.push(WrittenEntry {
+                    literal,
+                    key: guard_expr_ty(world, plan, roots, scope_pins, key)?,
+                    value: guard_expr_ty(world, plan, roots, scope_pins, value)?,
+                });
+            }
+            written_map_ty(world, &written)
+        }
+        PatternGuardExpr::Subject(subject) => project_subject(world.types_mut(), plan, roots, scope_pins, *subject),
+        PatternGuardExpr::Pinned(pin) => {
+            pinned_ty(plan, roots, scope_pins, *pin).ok_or(UntypedGuardValue::Pin(*pin))?
+        }
+        PatternGuardExpr::Unary { .. } | PatternGuardExpr::Binary { .. } => world.types_mut().bool(),
+        PatternGuardExpr::Fails => world.types_mut().none(),
+        PatternGuardExpr::Extern { extern_fn, args } => {
+            guard_extern_ty(world, plan, roots, scope_pins, extern_fn, args)?
+        }
+        PatternGuardExpr::Dispatch { inputs, dispatch, .. } => {
+            let helper_roots = guard_exprs_tys(world, plan, roots, scope_pins, inputs)?;
+            let mut answered = world.types_mut().none();
+            for body in &dispatch.bodies {
+                let body = guard_expr_ty(world, &dispatch.plan, &helper_roots, &[], body)?;
+                answered = world.types_mut().union(answered, body);
+            }
+            answered
+        }
+    })
+}
+
+/// The types of `exprs`, in order.
+pub(crate) fn guard_exprs_tys(
+    world: &mut World,
+    plan: &PatternDispatchPlan<Ty>,
+    roots: &[Ty],
+    scope_pins: &[Option<Ty>],
+    exprs: &[PatternGuardExpr<Ty>],
+) -> Result<Vec<Ty>, UntypedGuardValue> {
+    exprs
+        .iter()
+        .map(|expr| guard_expr_ty(world, plan, roots, scope_pins, expr))
+        .collect()
+}
+
+/// What a guard's call to `extern_fn` on `args` returns: its contract's
+/// answer for the row of the arguments' types, as for any call to it. A call
+/// that raises answers nothing, and fails the guard.
+pub(crate) fn guard_extern_ty(
+    world: &mut World,
+    plan: &PatternDispatchPlan<Ty>,
+    roots: &[Ty],
+    scope_pins: &[Option<Ty>],
+    extern_fn: &GuardExtern,
+    args: &[PatternGuardExpr<Ty>],
+) -> Result<Ty, UntypedGuardValue> {
+    let arg_tys = guard_exprs_tys(world, plan, roots, scope_pins, args)?;
+    let undeclared = || UntypedGuardValue::Extern(extern_fn.symbol.clone());
+    if world.function_contract(extern_fn.function).is_none() {
+        return Err(undeclared());
+    }
+    match extern_row(world, extern_fn.function, &arg_tys) {
+        ExternRow::NoCall | ExternRow::Raises => Ok(world.types_mut().none()),
+        ExternRow::Returns(returned) => Ok(returned),
+        ExternRow::Undeclared => Err(undeclared()),
+    }
 }

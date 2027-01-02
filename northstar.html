@@ -219,7 +219,7 @@
       </p>
       <p class="rule">
         There is one fact engine and one retained product session per requested root. Activation
-        inputs, return types, callsite summaries, and keying facts settle as direct facts. Backend
+        inputs, analyses, return types, and keying facts settle as direct facts. Backend
         artifacts are root-local products that wait on exact facts or products; they never begin
         from a root-wide collection pass. Interpreter, native, and macro consumers project the
         retained answer through one boundary, so the backend value and the fact movement that
@@ -390,9 +390,12 @@ first user ScopeCode(source)
       </p>
       <p>
         Facts come in two shapes. A <em>replacing</em> fact has one answer that a fresh run
-        overwrites. A <em>cumulative</em> fact joins the contributions of every publisher, and
-        absence is bottom: a claim at bottom is a real claim with revision zero, so "nobody has
-        said anything yet" is readable and distinct from "the answer is empty". Activation inputs
+        overwrites. A <em>cumulative</em> fact joins the contributions of every publisher. A first
+        claim that carries no content is present at revision zero and wakes no reader
+        (<code>facts::appearance_revision</code>): it announces a publisher, and its content is the
+        join's bottom. For a return that bottom is a proof that nothing returns
+        (<code>PathResult::NO_PATH</code>, the join of no paths), never an unknown: a run that reaches
+        an unknown publishes nothing (<code>analyze_activation</code>). Activation inputs
         are the model case: each call contributes a whole input row, rows join as a set of
         alternatives, and a wider row covers the rows it dominates. Joining columns across rows
         would invent calls that never happened, so it never happens.
@@ -423,25 +426,25 @@ first user ScopeCode(source)
           </tr>
           <tr>
             <td>Semantic</td>
-            <td><code>ActivationAnalyzed</code>, <code>ReturnType</code>, <code>CallSiteSummary</code>, <code>CallSiteTargets</code></td>
-            <td>Type and plan facts are one family. A callsite publishes one whole summary; its targets fact is a membership projection of the same answer.</td>
+            <td><code>ActivationAnalyzed</code>, <code>ReturnType</code></td>
+            <td>An activation’s analysis records each call’s targets and their types together.</td>
           </tr>
           <tr>
             <td>Executable</td>
-            <td><code>ExecutableFacts</code>, <code>RuntimeDemand</code>, <code>TransportInterface</code>, <code>TransportBody</code>, <code>RuntimeDemandInput</code>, <code>RuntimeDemandInputs</code>, <code>IncomingInputSlot</code>, <code>CallableConstructionTarget</code></td>
+            <td><code>ExecutableFacts</code>, <code>MaterializedExecutable</code>, <code>RuntimeDemand</code>, <code>TransportInterface</code>, <code>TransportBody</code>, <code>RuntimeDemandInput</code>, <code>RuntimeDemandInputs</code>, <code>IncomingInputSlot</code>, <code>CallableConstructionTarget</code></td>
             <td>Per-executable facts derived from settled analysis. Runtime demand is one replacing fact per executable; its input vector and incoming slots are exact sub-facts that callers contribute to. Transport layouts are two facts per executable: the interface (inputs and return, which other executables read) and the body (every other position).</td>
           </tr>
           <tr>
             <td>Products</td>
-            <td><code>RootBackendProduct</code>, <code>NativeProgram</code>, <code>BackendExecutable</code>, <code>AbiExecutable</code>, <code>MaterializedExecutable</code>, <code>ExecutableEffects</code>, <code>CallableConstruction</code>, <code>StructSchema</code></td>
+            <td><code>RootBackendProduct</code>, <code>NativeProgram</code>, <code>BackendExecutable</code>, <code>AbiExecutable</code>, <code>ExecutableEffects</code>, <code>CallableConstruction</code>, <code>StructSchema</code></td>
             <td>Pulled by key, not scheduled. Each producer waits on exact local facts or product keys and never schedules unrelated work. Recursive products publish cyclic groups atomically, so no mid-ascent value is observable.</td>
           </tr>
         </tbody>
       </table>
       <p>
-        One logical fact gets one key. A callsite's callee, argument types, return need, and
-        return type are one summary that consumers read whole and react to when that one revision
-        changes.
+        One logical fact gets one key. A callsite’s summary owns the list of possible callees,
+        their argument types and return evidence. Executable facts read that list once the
+        caller’s analysis settles.
       </p>
       <p class="small">
         Detail: <code>fact-engine.md</code>, <code>semantic-fixpoint.md</code>, <code>pipeline.md</code>.
@@ -594,13 +597,14 @@ BackendExecutable(E)
   pulls AbiExecutable(E) and the AbiExecutables its call edges reach
 
 AbiExecutable(E)
-  pulls MaterializedExecutable(E)
+  reads settled MaterializedExecutable(E)
   pulls ExecutableEffects(E)
   reads TransportInterface(E) and TransportBody(E) for every position it lays out
   pulls CallableConstruction(callable positions)
 
 MaterializedExecutable(E)
-  waits on settled ExecutableFacts(E), ReturnType(E.activation), RuntimeDemand(E), TransportInterface(E)</code></pre>
+  waits on settled ExecutableFacts(E), RuntimeDemand(E)
+  waits on the settled transport fact owning each selected position</code></pre>
       <p>
         Materialization takes the shared lowered body, enters a sole reachable clause directly
         only when failure is unreachable, prunes unreachable clauses, rewrites semantically cold
@@ -933,9 +937,11 @@ ReturnType(root, main/0#lambda@0/2, [int, int]) = int</code></pre>
         observe those events instead of poking through world internals.
       </p>
       <p>
-        Every presentation keeps three answers apart. <em>Unknown</em> is a return not yet
-        published; it is bottom, the join identity, and it is rendered as unpublished.
-        <em>None</em> is a computed empty type. <em>Any</em> is a computed top. A dump or trace
+        Every presentation keeps three answers apart. <em>Unknown</em> is unknown: no evidence
+        yet, with the reason the answer is still open (<code>PathResult::Unknown</code>). It is
+        neither bottom nor top: joined with an answer it leaves that answer open rather than
+        disappearing into it (<code>join_path_results</code>), and it is rendered as
+        <code>unknown</code> with its reason. <em>None</em> is a computed empty type. <em>Any</em> is a computed top. A dump or trace
         that prints one of these with another's word has lost the distinction the fixpoint
         exists to make.
       </p>
@@ -991,10 +997,10 @@ ReturnType(root, main/0#lambda@0/2, [int, int]) = int</code></pre>
         <li><strong>Represent, don't name:</strong> <code>Types</code> carries no naming duty; a type name is an identity defined by <code>TypeDefined</code>, settled at the surface tier before any semantic question is asked.</li>
         <li><strong>One logical fact, one key:</strong> whole callsite summaries replace split partial facts.</li>
         <li><strong>No separate type loop:</strong> activation-input joins are ordinary cumulative facts.</li>
-        <li><strong>Unknown, none, and any stay apart:</strong> bottom is a readable claim, never the empty type, in every fact and every presentation.</li>
+        <li><strong>Unknown, none, and any stay apart:</strong> unknown is never bottom, never top, never the empty type and never any, in every fact and every presentation.</li>
         <li><strong>Lazy runtime bootstrap:</strong> the prelude and the runtime library warm only when demanded.</li>
         <li><strong>Product-keyed artifacts:</strong> artifact producers return exact fact and product waits; nothing self-schedules follow-up work.</li>
-        <li><strong>Artifact isolation:</strong> materialization consumes settled local facts and named products, then final root packaging follows and shares only exact reachable backend product values.</li>
+        <li><strong>Artifact isolation:</strong> materialization reads settled semantic facts and the transport facts owning its selected positions. Root packaging shares the reachable backend products.</li>
         <li><strong>Blast radius by revision:</strong> redefinition propagates only as far as fact revisions actually change.</li>
         <li><strong>Work proportional to input:</strong> the trace says why every job started; excess work is a defect, not a cost.</li>
       </ul>

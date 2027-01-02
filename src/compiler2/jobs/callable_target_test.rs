@@ -5,6 +5,7 @@ use std::rc::Rc;
 use super::super::super::ExecutableNeed;
 use super::super::super::JobCompletion;
 use super::super::super::drive::ExecutionContext;
+use crate::compiler2::types::MapKey;
 use crate::telemetry::ConfiguredTelemetry;
 use fz_engine::DriveOutcome;
 use fz_engine::FactUse;
@@ -17,6 +18,20 @@ use super::*;
 /// A lambda that returns its capture, so the capture is part of its key.
 const PAIR_SOURCE: &str = "def main() do\n  tag = [1]\n  pair = fn (x) -> {tag, x} end\n  {pair.(1), pair}\nend\n";
 
+fn sole_surface(key: &CallableConstructionTargetsKey) -> &CallableSurface {
+    let [surface] = &*key.surfaces else {
+        panic!("expected a callable entered at one surface: {key:?}");
+    };
+    surface
+}
+
+fn sole_target(world: &World, key: &CallableConstructionTargetsKey) -> ExecutableKey {
+    let Some([target]) = world.callable_construction_targets(key) else {
+        panic!("expected one published construction target: {key:?}");
+    };
+    target.resolution.clone()
+}
+
 #[test]
 fn construction_target_is_exact_memoized_and_read_without_formula_minting() {
     let tel = ConfiguredTelemetry::new();
@@ -25,7 +40,7 @@ fn construction_target_is_exact_memoized_and_read_without_formula_minting() {
     tel.attach_raw_event2::<World, JobCompletion, _>(
         &["fz", "compiler2", "work_graph", "applied"],
         move |_, _, _, _, completion| {
-            if let Job::DeriveCallableConstructionTarget(key) = &completion.job {
+            if let Job::DeriveCallableConstructionTargets(key) = &completion.job {
                 sink.borrow_mut().push(key.clone());
             }
         },
@@ -43,23 +58,20 @@ fn construction_target_is_exact_memoized_and_read_without_formula_minting() {
     let keys = observed.borrow().iter().cloned().collect::<HashSet<_>>();
     let key = keys
         .iter()
-        .find(|key| key.surface.inputs.len() == 1 && world.types().is_integer(&key.surface.inputs[0]))
+        .find(|key| sole_surface(key).inputs.len() == 1 && world.types().is_integer(&sole_surface(key).inputs[0]))
         .expect("the grounded integer surface should request one exact construction target")
         .clone();
-    let fact = FactKey::CallableConstructionTarget(key.clone());
-    let job = Job::DeriveCallableConstructionTarget(key.clone());
-    let target = world
-        .callable_construction_target(&key)
-        .expect("the exact construction target should be published")
-        .clone();
+    let fact = FactKey::CallableConstructionTargets(key.clone());
+    let job = Job::DeriveCallableConstructionTargets(key.clone());
+    let target = sole_target(&world, &key);
     let target_inputs = target
         .activation
         .type_inputs(world.types())
         .expect("a key no cycle seats states every type");
-    assert_eq!(target_inputs.len(), key.surface.inputs.len() + 1);
+    assert_eq!(target_inputs.len(), sole_surface(&key).inputs.len() + 1);
     assert_eq!(
         &target_inputs[1..],
-        key.surface.inputs.as_slice(),
+        sole_surface(&key).inputs.as_slice(),
         "the exact key surface must remain the target frame suffix after its complete capture vector",
     );
     assert_eq!(
@@ -98,11 +110,11 @@ fn construction_target_is_exact_memoized_and_read_without_formula_minting() {
     let mut sessions = crate::compiler2::pull::ProductSessions::default();
     crate::compiler2::product_drive::drive_retained_root_backend_product(&mut world, &tel, &mut sessions, root, None)
         .expect("construction target fixture should settle its backend product");
-    assert!(world.callable_construction_target(&key).is_none());
+    assert!(world.callable_construction_targets(&key).is_none());
     assert!(world.fact_revision(&fact).is_none());
     assert!(
         world
-            .job_outputs(&Job::DeriveCallableConstructionTarget(key.clone()))
+            .job_outputs(&Job::DeriveCallableConstructionTargets(key.clone()))
             .is_empty()
     );
 
@@ -128,11 +140,11 @@ fn construction_target_is_exact_memoized_and_read_without_formula_minting() {
         ExecutionContext::with_product_sessions(&mut world, &tel, &mut sessions).drive(),
         DriveOutcome::Resolved
     ));
-    assert_eq!(world.callable_construction_target(&key), Some(&target));
+    assert_eq!(sole_target(&world, &key), target);
     assert!(world.fact_revision(&fact).is_some());
     assert!(
         world
-            .job_outputs(&Job::DeriveCallableConstructionTarget(key.clone()))
+            .job_outputs(&Job::DeriveCallableConstructionTargets(key.clone()))
             .contains(&fact),
         "the reappeared owner demand must republish the exact construction target",
     );
@@ -154,26 +166,24 @@ fn owner_fact_redefinition_replaces_the_target_through_its_producer() {
     let keys = world
         .runtime_demand_facts()
         .flat_map(|(owner, demand)| {
-            demand.callable_flows.iter().flat_map(move |(value, flow)| {
-                flow.first_class_surfaces
-                    .iter()
-                    .map(move |surface| CallableConstructionTargetKey {
-                        owner: owner.clone(),
-                        value,
-                        surface: surface.clone(),
-                    })
+            let types = world.types();
+            demand.callable_flows.iter().map(move |(value, flow)| {
+                CallableConstructionTargetsKey::new(
+                    types,
+                    owner.clone(),
+                    value,
+                    flow.first_class_surfaces.iter().cloned(),
+                )
             })
         })
+        .filter(|key| key.surfaces.len() == 1)
         .collect::<Vec<_>>();
     let key = keys
         .into_iter()
-        .find(|key| key.surface.inputs.len() == 1 && world.types().is_integer(&key.surface.inputs[0]))
+        .find(|key| sole_surface(key).inputs.len() == 1 && world.types().is_integer(&sole_surface(key).inputs[0]))
         .expect("the grounded first-class surface should have an exact target");
-    let original = world
-        .callable_construction_target(&key)
-        .expect("the grounded first-class surface should have a published target")
-        .clone();
-    let target_fact = FactKey::CallableConstructionTarget(key.clone());
+    let original = sole_target(&world, &key);
+    let target_fact = FactKey::CallableConstructionTargets(key.clone());
     let revision = world.fact_revision(&target_fact);
     let owner_facts = world
         .executable_facts(&key.owner)
@@ -184,6 +194,8 @@ fn owner_fact_redefinition_replaces_the_target_through_its_producer() {
         .callable_origin(key.value)
         .expect("target owner callable producer")
         .clone();
+    let callsites = owner_facts.callsites().clone();
+    let concluded_return = owner_facts.concluded_return();
     let mut replacement_analysis = owner_facts.analysis;
     let atom = world.types_mut().atom();
     replacement_analysis.value_types.insert(producer.captures[0], atom);
@@ -192,6 +204,8 @@ fn owner_fact_redefinition_replaces_the_target_through_its_producer() {
         &tel,
         &key.owner,
         replacement_analysis,
+        concluded_return,
+        callsites,
     );
     assert!(world.define_executable_facts(key.owner.clone(), replacement_facts));
     let owner_fact = FactKey::ExecutableFacts(key.owner.clone());
@@ -208,17 +222,15 @@ fn owner_fact_redefinition_replaces_the_target_through_its_producer() {
         DriveOutcome::Resolved
     ));
 
-    let replacement = world
-        .callable_construction_target(&key)
-        .expect("the target producer should observe the replaced owner facts");
-    assert_ne!(replacement, &original);
+    let replacement = sole_target(&world, &key);
+    assert_ne!(replacement, original);
     assert!(world.fact_revision(&target_fact) > revision);
     assert_eq!(
         &replacement
             .activation
             .type_inputs(world.types())
             .expect("a key no cycle seats states every type")[1..],
-        key.surface.inputs.as_slice(),
+        sole_surface(&key).inputs.as_slice(),
     );
 }
 
@@ -237,10 +249,10 @@ fn late_independent_surface_waits_for_only_its_exact_construction_prerequisites(
         need: ExecutableNeed::Value,
     };
     let int = missing.types_mut().int();
-    let missing_key = CallableConstructionTargetKey {
+    let missing_key = CallableConstructionTargetsKey {
         owner: missing_owner.clone(),
         value: super::super::super::ValueId::from_u32(0),
-        surface: super::super::super::semantic::CallableSurface::new(vec![int], missing.types_mut()),
+        surfaces: Box::new([CallableSurface::new(vec![int], missing.types_mut())]),
     };
     let blocked = derive(&mut missing, &missing_key).expect("an absent owner should block the exact target");
     assert!(blocked.reads.is_empty());
@@ -256,7 +268,7 @@ fn late_independent_surface_waits_for_only_its_exact_construction_prerequisites(
     tel.attach_raw_event2::<World, JobCompletion, _>(
         &["fz", "compiler2", "work_graph", "applied"],
         move |_, _, _, _, completion| {
-            if let Job::DeriveCallableConstructionTarget(key) = &completion.job {
+            if let Job::DeriveCallableConstructionTargets(key) = &completion.job {
                 sink.borrow_mut().push(key.clone());
             }
         },
@@ -274,7 +286,7 @@ fn late_independent_surface_waits_for_only_its_exact_construction_prerequisites(
     let existing = observed
         .borrow()
         .iter()
-        .find(|key| key.surface.inputs.len() == 1)
+        .find(|key| sole_surface(key).inputs.len() == 1)
         .expect("the first-class pair should demand its grounded integer surface")
         .clone();
     let function = world
@@ -283,13 +295,13 @@ fn late_independent_surface_waits_for_only_its_exact_construction_prerequisites(
         .expect("the exact owner value should retain its callable producer")
         .function;
     let atom = world.types_mut().atom();
-    let late_surface = super::super::super::semantic::CallableSurface::new(vec![atom], world.types_mut());
-    let late = CallableConstructionTargetKey {
+    let late_surface = CallableSurface::new(vec![atom], world.types_mut());
+    let late = CallableConstructionTargetsKey {
         owner: existing.owner.clone(),
         value: existing.value,
-        surface: late_surface.clone(),
+        surfaces: Box::new([late_surface.clone()]),
     };
-    assert!(world.callable_construction_target(&late).is_none());
+    assert!(world.callable_construction_targets(&late).is_none());
 
     assert!(world.fact_is_settled(&FactKey::Recursive(function)));
     assert!(world.fact_is_settled(&FactKey::InputDemand(function)));
@@ -351,20 +363,21 @@ fn late_independent_surface_waits_for_only_its_exact_construction_prerequisites(
             ..JobEffects::default()
         },
     );
-    let job = Job::DeriveCallableConstructionTarget(late.clone());
+    let job = Job::DeriveCallableConstructionTargets(late.clone());
     let effects = derive(&mut world, &late).expect("restored prerequisites should publish the late target");
-    assert_eq!(effects.outputs, vec![FactKey::CallableConstructionTarget(late.clone())]);
+    assert_eq!(
+        effects.outputs,
+        vec![FactKey::CallableConstructionTargets(late.clone())]
+    );
     world.complete_job(job, effects);
-    let target = world
-        .callable_construction_target(&late)
-        .expect("the late surface should have its own exact target");
+    let target = sole_target(&world, &late);
     let inputs = target
         .activation
         .type_inputs(world.types())
         .expect("a key no cycle seats states every type");
     assert_eq!(&inputs[inputs.len() - late_surface.inputs.len()..], late_surface.inputs);
     assert!(
-        world.callable_construction_target(&existing).is_some(),
+        world.callable_construction_targets(&existing).is_some(),
         "adding an independent surface must not retract the existing target",
     );
 }
@@ -379,7 +392,7 @@ fn a_closure_call_with_an_uninhabited_argument_mints_no_activation() {
     drive.telemetry().attach_raw_event2::<World, JobCompletion, _>(
         &["fz", "compiler2", "work_graph", "applied"],
         move |_, _, _, _, completion| {
-            if let Job::DeriveCallableConstructionTarget(key) = &completion.job {
+            if let Job::DeriveCallableConstructionTargets(key) = &completion.job {
                 sink.borrow_mut().push(key.clone());
             }
         },
@@ -389,7 +402,12 @@ fn a_closure_call_with_an_uninhabited_argument_mints_no_activation() {
     let uninhabited = requested
         .borrow()
         .iter()
-        .filter(|key| key.surface.inputs.iter().any(|ty| types.is_empty(ty)))
+        .filter(|key| {
+            key.surfaces
+                .iter()
+                .flat_map(|surface| &surface.inputs)
+                .any(|ty| types.is_empty(ty))
+        })
         .count();
     assert_eq!(
         uninhabited, 0,
@@ -410,7 +428,7 @@ fn a_surface_of_another_arity_requests_no_construction_target() {
     drive.telemetry().attach_raw_event2::<World, JobCompletion, _>(
         &["fz", "compiler2", "work_graph", "applied"],
         move |_, _, _, _, completion| {
-            if let Job::DeriveCallableConstructionTarget(key) = &completion.job {
+            if let Job::DeriveCallableConstructionTargets(key) = &completion.job {
                 sink.borrow_mut().push(key.clone());
             }
         },
@@ -428,10 +446,65 @@ fn a_surface_of_another_arity_requests_no_construction_target() {
             .executable_facts(&key.owner)
             .and_then(|facts| facts.callable_origin(key.value))
             .expect("a requested target names a callable producer of its owner");
-        assert_eq!(
-            key.surface.inputs.len(),
-            settled.world().function_arity(producer.function),
+        let arity = settled.world().function_arity(producer.function);
+        assert!(
+            key.surfaces.iter().all(|surface| surface.inputs.len() == arity),
             "a requested construction target has the arity of the lambda it constructs"
         );
     }
+}
+
+/// A callable entered at surfaces no test keeps apart has one body, built for
+/// them all. Surfaces a test does keep apart each keep their own.
+#[test]
+fn surfaces_no_test_keeps_apart_enter_one_body() {
+    let tel = ConfiguredTelemetry::new();
+    let observed = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&observed);
+    tel.attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, completion| {
+            if let Job::DeriveCallableConstructionTargets(key) = &completion.job {
+                sink.borrow_mut().push(key.clone());
+            }
+        },
+    );
+    let mut world = World::new();
+    world.submit_code(Some("construction_surfaces.fz".to_string()), PAIR_SOURCE.to_string());
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let mut sessions = crate::compiler2::pull::ProductSessions::default();
+    crate::compiler2::product_drive::drive_retained_root_backend_product(&mut world, &tel, &mut sessions, root, None)
+        .expect("the fixture should settle its backend product");
+    let asked = observed.borrow().first().expect("the pair is handed over").clone();
+
+    let types = world.types_mut();
+    let (int, atom) = (types.int(), types.atom());
+    let [ints, atoms] = [int, atom].map(|value| types.map(&[(MapKey::Atom("a".into()), value)]));
+    let targets_at = |world: &mut World, inputs: [Ty; 2]| {
+        let surfaces = inputs.map(|input| CallableSurface::new(vec![input], world.types_mut()));
+        let key = CallableConstructionTargetsKey::new(world.types(), asked.owner.clone(), asked.value, surfaces);
+        let effects = derive(world, &key).expect("settled surfaces should have targets");
+        assert_eq!(effects.waits, [], "the drive settled what keys the lambda");
+        world.complete_job(Job::DeriveCallableConstructionTargets(key.clone()), effects);
+        world
+            .callable_construction_targets(&key)
+            .expect("the targets are published")
+            .iter()
+            .map(|target| target.surface.inputs[0])
+            .collect::<Vec<_>>()
+    };
+
+    let joined = targets_at(&mut world, [ints, atoms]);
+    let [joined] = joined[..] else {
+        panic!("a test sees a map and not its values, so the two maps are one body: {joined:?}");
+    };
+    assert!(
+        world.types().is_subtype(&ints, &joined) && world.types().is_subtype(&atoms, &joined),
+        "the one body is built for every value sent to it"
+    );
+    assert_eq!(
+        targets_at(&mut world, [int, atom]).len(),
+        2,
+        "a test tells an integer from an atom, so each keeps a body of its own"
+    );
 }

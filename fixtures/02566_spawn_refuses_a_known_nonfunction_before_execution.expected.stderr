@@ -1,0 +1,6 @@
+error[spec/violation]: call to `spawn/1` violates its @spec for arguments (int); the declared domain is ((-> any))
+  --> fixtures/02566_spawn_refuses_a_known_nonfunction_before_execution.fz:1:17
+   |
+1 | def main(), do: spawn(23)
+   |                 ^^^^^^^^^ no declared @spec accepts these arguments
+   |

@@ -1,0 +1,6 @@
+error[parse/expected-token]: expected type expression after `::`
+  --> fixtures/00554_spec_syntax_missing_return_type.fz:3:23
+   |
+3 |   @spec add1(integer) ::
+   |                       ^^
+   |

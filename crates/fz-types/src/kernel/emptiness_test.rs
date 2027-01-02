@@ -1,7 +1,8 @@
 use super::{list_clause_empty, list_denotation, phi_tuple};
+use crate::kernel::cell::ConsSig;
 use crate::kernel::conj::Conj;
 use crate::kernel::descr::Descr;
-use crate::kernel::sigs::{ConsSig, ListSig};
+use crate::kernel::sigs::ListSig;
 use crate::kernel::{Ty, Types};
 
 /// Deciding emptiness carries no path of descriptors under decision, which is
@@ -414,7 +415,7 @@ fn a_runtime_test_for_the_complement_of_a_kind_refuses_exactly_that_kind() {
     let not_int = t.runtime_complement(int).expect("an integer has an exact complement");
     let test = t.runtime_type_predicate(&not_int);
 
-    assert!(test.ints.is_none(), "no integer passes");
+    assert!(!test.ints, "no integer passes");
     let (float, atom, nil, bits) = (t.float(), t.atom(), t.nil(), t.bitstring());
     let (tuple, list, map, fun) = (t.tuple(&[int]), t.list(int), t.map_top(), t.fun_top());
     let (pid, reference) = (t.pid(), t.reference());
@@ -524,4 +525,91 @@ fn two_frames_are_judged_disjoint_pair_by_pair_without_building_their_meet() {
         reads <= 2 * pairs + 2 * (m + n) + 6,
         "two reads per pair of cells and one per cell, saw {reads} for {pairs} pairs"
     );
+}
+
+/// `X = [] | ([:c | Y] \ []) | ([:b | X] \ [:b])` and
+/// `Y = [] | [:c | Y] | [:a | :b | Y]`, each body written over the members.
+fn heads_narrower_than_elements(t: &mut Types, x: Ty, y: Ty) -> Vec<Ty> {
+    let (nil, a, b, c) = (t.empty_list(), t.atom_lit("a"), t.atom_lit("b"), t.atom_lit("c"));
+    let a_or_b = t.union(a, b);
+    let c_y = t.cons_cell(c, y);
+    let c_y_not_nil = t.difference(c_y, nil);
+    let b_x = t.cons_cell(b, x);
+    let b_nil = t.cons_cell(b, nil);
+    let b_x_not_b = t.difference(b_x, b_nil);
+    let ab_y = t.cons_cell(a_or_b, y);
+    let x_body = [nil, c_y_not_nil, b_x_not_b]
+        .into_iter()
+        .fold(t.none(), |u, alt| t.union(u, alt));
+    let y_body = [nil, c_y, ab_y].into_iter().fold(t.none(), |u, alt| t.union(u, alt));
+    vec![x_body, y_body]
+}
+
+/// Asking whether `X` written again over the solved members is the member
+/// meets cells whose first cell is narrower than the rest, so the walk meets
+/// the heads with the elements, once for each time it reaches that clause.
+#[test]
+fn the_meet_of_a_clauses_heads_with_its_elements_is_built_once() {
+    let mut t = Types::new();
+    let solved = t.recursive(2, |t, me| heads_narrower_than_elements(t, me[0], me[1]));
+    let again = heads_narrower_than_elements(&mut t, solved[0], solved[1]);
+    assert!(t.is_equivalent(&again[0], &solved[0]), "X written again is another set");
+    let meets = &t.interner.meets;
+    let sets = meets.sets_built.borrow().len();
+    assert!(sets > 0, "no set of types was met, so this case shows nothing");
+    assert_eq!(
+        meets.builds.get(),
+        sets,
+        "a meet was built again for a set of types already met"
+    );
+}
+
+/// Three cells with exact tails, as a value read three ways through one
+/// pattern gives them, met in one clause. A clause with an exact tail is
+/// decided by its pieces, whose first cells and tails are the meets of its
+/// positive cells' heads and tails. Each meet is a function of its set, so
+/// asking about the same cells again, in any order, builds nothing.
+#[test]
+fn the_meets_of_a_clauses_exact_cells_are_built_once() {
+    let mut t = Types::new();
+    let int = t.int();
+    let float = t.float();
+    let number = t.union(int, float);
+    let any = t.any();
+    let cells: Vec<ListSig> = [(int, int), (number, number), (any, any)]
+        .into_iter()
+        .map(|(head, elem)| {
+            let nil = t.empty_list();
+            let tail = t.cons_cell(elem, nil);
+            let cell = t.cons_cell(head, tail);
+            t.descr(&cell).lists[0].pos[0].clone()
+        })
+        .collect();
+    assert!(
+        cells
+            .iter()
+            .all(|sig| sig.cons.is_some_and(|cons| cons.tail().is_some())),
+        "every cell must have an exact tail, or the clause is not decided by its pieces"
+    );
+    let cx = t.ctx();
+    let in_order = Conj {
+        pos: cells.clone(),
+        neg: vec![],
+    };
+    let reversed = Conj {
+        pos: cells.iter().rev().cloned().collect(),
+        neg: vec![],
+    };
+
+    for clause in [&in_order, &in_order, &reversed] {
+        assert!(!list_clause_empty(cx, clause), "[1, 1] lies in every cell");
+    }
+
+    let meets = &t.interner.meets;
+    assert_eq!(
+        meets.sets_built.borrow().len(),
+        2,
+        "the clause meets one set of heads and one set of tails"
+    );
+    assert_eq!(meets.builds.get(), 2, "a meet was built again for a set already met");
 }

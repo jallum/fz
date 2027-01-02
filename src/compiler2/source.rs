@@ -778,6 +778,14 @@ impl QuotedSourceCursor {
         self.tuple_iter()?.collect()
     }
 
+    /// Whether this is a number or a string itself, and no code.
+    pub(crate) fn is_number_or_string(&self) -> bool {
+        matches!(
+            self.root.value_kind(),
+            ValueKind::INT | ValueKind::FLOAT | ValueKind::BITSTRING | ValueKind::BINVIEW | ValueKind::BINREF
+        )
+    }
+
     /// `inspect/1` of this value.
     pub(crate) fn inspect(&self) -> Result<String, QuotedSourceError> {
         let value = self.root.value("quoted source inspect");
@@ -917,16 +925,6 @@ impl QuotedSourceCursor {
         };
         let span = span_from_meta(&meta, sources)?;
         Ok(Some(QuotedAstNode { head, meta, tail, span }))
-    }
-
-    /// The front door has just built this value from typed lexer data, before
-    /// it crosses the quoted-source reader boundary. It needs only to confirm
-    /// that an item-position expression is call-shaped.
-    pub(super) fn trusted_builder_ast_call(&self) -> Result<bool, QuotedSourceError> {
-        let Some([_, _, tail]) = self.ast_node_parts()? else {
-            return Ok(false);
-        };
-        Ok(tail.list_len().is_ok())
     }
 
     /// Structural inspection for tests that own the builder input. Production

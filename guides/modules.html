@@ -77,12 +77,26 @@ qualified as <code>Math.double(21)</code>.</p>
 
 <p>The full name of that function is <code>App.Clock.tick/0</code>.</p>
 
-<p>A function is defined once in a module. Its clauses sit together; a
-second written definition further down the body is an error that points at
-both. A macro that expands to a clause of a function the module already
-defines adds that clause instead, and the clauses keep the order the module
-defines them in. A module can mark a function so that a later definition
-replaces it:</p>
+<p>The clauses of a function are tried in the order the module defines them,
+and they need not sit together. An attribute, an alias or an expression may
+stand between two clauses, and each clause reads the attributes, aliases and
+imports in force where it is written:</p>
+
+<pre><span class="kw">defmodule</span> <span class="ty">Price</span> <span class="kw">do</span>
+  @rate <span class="num">5</span>
+  <span class="kw">def</span> <span class="fn">tax</span>(<span class="str">:food</span>), <span class="kw">do:</span> @rate
+
+  @rate <span class="num">20</span>
+  <span class="kw">def</span> <span class="fn">tax</span>(_), <span class="kw">do:</span> @rate
+<span class="kw">end</span></pre>
+
+<p><code>Price.tax(:food)</code> is <code>5</code> and
+<code>Price.tax(:toys)</code> is <code>20</code>. Another function between two
+clauses gets a warning that the clauses should be grouped together. A later
+clause must be the same kind of definition: a <code>defp</code> after a
+<code>def</code> of one name and arity is an error that points at both. A macro
+can add a clause too. A module can also mark a function so that a later
+definition replaces it:</p>
 
 <pre><span class="kw">defmodule</span> <span class="ty">NotFound</span> <span class="kw">do</span>
   <span class="kw">def</span> <span class="fn">message</span>(_e), <span class="kw">do:</span> <span class="str">"not found"</span>
@@ -136,12 +150,21 @@ above it. Setting it again changes what the definitions after it read:</p>
 <span class="kw">end</span></pre>
 
 <p>Reading an attribute the module has not set gives <code>nil</code> and a
-warning. <code>@doc</code>, <code>@moduledoc</code> and <code>@typedoc</code> take
+warning. An attribute belongs to the module that sets it: a module written
+inside another does not see the outer one's. <code>@doc</code>, <code>@moduledoc</code> and <code>@typedoc</code> take
 any expression that is a binary at compile time (a heredoc, a <code>~S</code>
 sigil, a <code>&lt;&gt;</code> concatenation, another attribute), a keyword
 list, <code>nil</code> or <code>false</code>, which leaves a function, module
 or type undocumented, and <code>@compile</code> is an attribute
 like any other.</p>
+
+<p><code>@doc</code> is for the next definition, and is gone after it. Until
+then it reads like any attribute, so <code>@doc @doc &lt;&gt; " and more"</code>
+adds to it. <code>@typedoc</code> is for the next type in the same way. Either
+one is a warning when it documents nothing: one that a second replaces, one
+above a <code>defp</code> or a <code>@typep</code>, and one at the end of a
+module. A second <code>@moduledoc</code> that replaces one nothing read is a
+warning too.</p>
 
 <p>A file can also be a script. Expressions written at the top level run in
 order as the program's <code>main/0</code>, after every definition in the file
@@ -173,6 +196,14 @@ module export: module <code>Math</code>, function <code>add</code>, arity
 <p>Arity matters. <code>Math.add/1</code> and <code>Math.add/2</code> are
 different exports, just like <code>add(x)</code> and <code>add(x, y)</code>
 are different call shapes.</p>
+
+<p>A function takes at most 255 arguments, as on the BEAM. A <code>def</code>,
+an <code>fn</code> or a capture written with more is a compile error,
+<code>parse/too-many-arguments</code>.</p>
+
+<p>An anonymous function has one arity, so every clause of an <code>fn</code>
+takes the same number of arguments. <code>fn x -&gt; x; x, y -&gt; x + y end</code>
+is a compile error that points at the second clause.</p>
 
 <p>A module name is also a value: an atom. A variable that holds one can
 be called the same way, and the call reaches that module's function:</p>
@@ -334,7 +365,10 @@ defines <code>M</code> and then says <code>require M</code> or
 requires a module nested inside itself, is refused with
 <code>module M is not loaded but was defined</code>, as in Elixir. Calling
 <code>M.f()</code> or aliasing <code>M</code> needs neither, and a separate
-<code>defmodule</code> may require a module defined before it.</p>
+<code>defmodule</code> may require a module defined before it. So may a
+function: inside <code>def</code>, <code>defp</code> or <code>defmacro</code>,
+<code>import In</code> works for a module nested above the function. No module
+can import or require itself or a module around it.</p>
 
 <p>The directives also work inside a function body, where they cover the rest
 of the enclosing block and no further:</p>
@@ -439,15 +473,18 @@ one can continue on the next lines after <code>::</code>, before each
 <span class="kw">@spec</span> describe(scalar(), %{label: binary()}) ::
         {scalar(), binary()} | :none</pre>
 
-<p>A map type or a map literal that writes a kind of key (<code>binary()</code>,
+<p>A map type that writes a kind of key (<code>binary()</code>,
 <code>atom()</code>, <code>integer()</code>, ...) holds only keys of the kinds it
-writes. A map that writes only named keys, such as
+writes. A map type that writes only named keys, such as
 <code>%{label: binary()}</code>, writes no kind of key and stays open to any
 other key:</p>
 
 <pre><span class="kw">@spec</span> read(%{binary() =&gt; integer()}) :: integer | <span class="atm">nil</span>
 <span class="kw">def</span> <span class="fn">read</span>(m), <span class="kw">do:</span> m[<span class="atm">:zzz</span>]   <span class="com"># nil: an atom is not a kind this type writes</span>
 read(%{<span class="str">"a"</span> =&gt; <span class="num">1</span>, b: <span class="num">2</span>})        <span class="com"># rejected: :b is an atom key</span></pre>
+
+<p>A map literal is not open. The compiler knows that <code>%{label: "x"}</code>
+holds <code>:label</code> and nothing else.</p>
 
 <p>A type can carry a name for documentation, as Elixir allows:
 <code>@spec run(count :: integer) :: result :: integer</code>. The name means
@@ -642,7 +679,7 @@ its checked-in source when it becomes reachable.</p>
 
 <p>Execution prepends the core prelude: <code>runtime.fz</code> root type
 aliases and imports plus core prelude module sources. Runtime primitive types such as <code>pid</code>,
-<code>ref</code>, and <code>utf8</code> are compiler-known. Imported non-core runtime modules
+<code>reference()</code>, and <code>utf8</code> are compiler-known. Imported non-core runtime modules
 are compiled from reachable runtime source during graph loading.</p>
 
 <div class="aside">

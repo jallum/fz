@@ -153,7 +153,7 @@ fn singleton_structural_values_cannot_witness_a_disequality() {
     };
     let singleton_map = t.map_of_entries(&[no_unnamed_fields.clone(), known_field]);
     let optional_map = t.map_of_entries(&[no_unnamed_fields, optional_field]);
-    let open_map = t.map_literal(&[(key, a)]);
+    let open_map = t.map(&[(key, a)]);
     assert_eq!(count(&t, optional_map, 3), Some(2));
     assert_eq!(count(&t, open_map, 3), None);
     for value in [cons, empty_map, singleton_map] {

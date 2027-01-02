@@ -1,0 +1,28 @@
+#---
+# purpose: "a clause guarded by not is_function(f, 2) takes every value but a function of two arguments, whatever arity or kind the value is, and the next clause takes the functions of two arguments"
+# oracle: self
+# oracle.stamp: 26a4bdb0fa425093
+# root: main/0
+#---
+defmodule Main do
+  def kind(f) when not is_function(f, 2), do: :not_a_pair_function
+  def kind(f), do: {:pair_function, f.(20, 22)}
+
+  def main() do
+    values = [
+      fn -> 0 end,
+      fn a -> a end,
+      fn a, b -> a + b end,
+      fn a, b, c -> a + b + c end,
+      &Kernel.max/2,
+      1,
+      :fun,
+      {1, 2},
+      "two"
+    ]
+
+    Enum.each(values, fn value -> IO.inspect(kind(value)) end)
+  end
+end
+
+Main.main()

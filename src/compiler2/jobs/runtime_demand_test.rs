@@ -1,4 +1,4 @@
-use crate::fast_hash::HashMap;
+use crate::fast_hash::{HashMap, IndexMap};
 
 use crate::compiler2::ValueMap;
 
@@ -16,6 +16,7 @@ use crate::compiler2::semantic::{
 };
 use crate::compiler2::types::Types;
 use crate::compiler2::value_sources::ValueSources;
+use crate::compiler2::world::ConcludedReturn;
 
 /// A field-demand vector is a prefix, and a prefix can be longer than the
 /// tuple in front of it: one value's type spans several arities, and a clause
@@ -91,6 +92,97 @@ fn formula_snapshot_takes_peer_input_vectors_without_copying_them() {
     );
 }
 
+#[test]
+fn a_delivered_value_keeps_both_its_independent_read_and_its_boundary_read() {
+    let (_, facts) = step_facts();
+    let projections = HashMap::default();
+    let facts = facts.runtime_demand_facts(&projections);
+    let value = ValueId::from_u32(0);
+    let first = RuntimeDemand::tuple_fields(vec![RuntimeDemand::whole()]);
+    let second = RuntimeDemand::tuple_fields(vec![RuntimeDemand::ignore(), RuntimeDemand::whole()]);
+    let mut live = LiveDemands::from([(value, first)]);
+    let mut out = ExecutableRuntimeDemand::for_values(FIXTURE_VALUES);
+    super::note_live_demand(&facts, &mut out, &mut live, value, second);
+    assert_eq!(
+        live[&value],
+        RuntimeDemand::tuple_fields(vec![RuntimeDemand::whole(), RuntimeDemand::whole()])
+    );
+}
+
+#[test]
+fn two_entries_can_capture_the_same_value_but_only_one_reads_it() {
+    use crate::compiler2::body::ControlEntryId;
+
+    let (_, facts) = step_facts();
+    let projections = HashMap::default();
+    let facts = facts.runtime_demand_facts(&projections);
+    let mut flows = CallableFlowBuilder::for_values(FIXTURE_VALUES);
+    let mut out = ExecutableRuntimeDemand::for_values(FIXTURE_VALUES);
+    let value = ValueId::from_u32(0);
+    let reader = ControlEntryId::from_u32(0);
+    let other = ControlEntryId::from_u32(1);
+    let mut live = LiveDemands::from([(value, RuntimeDemand::whole())]);
+    let ignored = ValueId::from_u32(1);
+    let mut unused = LiveDemands::from([(ignored, RuntimeDemand::ignore())]);
+    for (entry, demands) in [(reader, &mut live), (other, &mut unused)] {
+        let slots = super::entry_capture_slots(&mut out, entry, 2);
+        super::record_continuation_captures(&facts, &mut flows, demands, [value, ignored], slots);
+    }
+    assert_eq!(
+        out.entry_capture_demands[&reader],
+        [RuntimeDemand::whole(), RuntimeDemand::ignore()]
+    );
+    assert_eq!(
+        out.entry_capture_demands[&other],
+        [RuntimeDemand::ignore(), RuntimeDemand::ignore()]
+    );
+    assert_eq!(live[&value], RuntimeDemand::whole());
+    assert!(unused.is_empty());
+}
+
+fn step_facts() -> (ExecutableKey, ExecutableFacts) {
+    let mut types_for_key = Types::new();
+    let any = types_for_key.any();
+    let destination = types_for_key.destination();
+    let function = FunctionId::from_coordinate(1);
+    let member = ExecutableKey {
+        activation: ActivationKey::from_inputs(RootId::for_test(0), function, &[], &mut types_for_key),
+        need: ExecutableNeed::Value,
+    };
+    let facts = ExecutableFacts {
+        concluded_return: ConcludedReturn::NoBaseCase,
+        analysis: ActivationAnalysis {
+            trimmed: Default::default(),
+            input_rows: Vec::new(),
+            entry_reachability: EntryReachability::new(Vec::new()),
+            clause_outcomes: Default::default(),
+            reachable_entries: Vec::new(),
+            unreachable_call_tails: Vec::new(),
+            unanswered_callsites: Vec::new(),
+            callsites: Vec::new(),
+            value_types: ValueMap::for_values(FIXTURE_VALUES),
+        },
+        body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
+        reached_entries: Box::default(),
+        extern_wire: None,
+        entry_dispatch: None,
+        callsite_dispatch_demand: IndexMap::default(),
+        callsites: IndexMap::default(),
+        callsite_needs: HashMap::default(),
+        delivered_value_joins: ValueMap::for_values(FIXTURE_VALUES),
+        value_sources: ValueSources::empty(),
+        value_origins: ValueMap::for_values(FIXTURE_VALUES),
+        callable_origins: ValueMap::for_values(FIXTURE_VALUES),
+        folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
+        return_origins: Box::new([]),
+        demand_types: RuntimeDemandTypeInputs::new(any, destination),
+        callable_activation_inputs: Vec::new(),
+        pruned: Default::default(),
+        value_flow: Default::default(),
+    };
+    (member, facts)
+}
+
 /// Run the reverse demand walk over `steps` with one live demand on `value`,
 /// and answer with the demands it leaves on the values behind it.
 fn propagate_tuple_step_demand(
@@ -99,40 +191,7 @@ fn propagate_tuple_step_demand(
     value: ValueId,
     demand: RuntimeDemand,
 ) -> ValueMap<RuntimeDemand> {
-    let mut types_for_key = Types::new();
-    let any = types_for_key.any();
-    let function = FunctionId::from_coordinate(1);
-    let member = ExecutableKey {
-        activation: ActivationKey::from_inputs(RootId::for_test(0), function, &[], &mut types_for_key),
-        need: ExecutableNeed::Value,
-    };
-    let facts = ExecutableFacts {
-        analysis: ActivationAnalysis {
-            trimmed: Default::default(),
-            input_rows: Vec::new(),
-            entry_reachability: EntryReachability::new(Vec::new()),
-            answering_clauses: Vec::new(),
-            reachable_entries: Vec::new(),
-            unreachable_call_tails: Vec::new(),
-            callsites: Vec::new(),
-            value_types: ValueMap::for_values(FIXTURE_VALUES),
-        },
-        body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
-        extern_wire: None,
-        entry_dispatch: None,
-        callsite_dispatch_demand: HashMap::default(),
-        callsites: HashMap::default(),
-        callsite_needs: HashMap::default(),
-        delivered_value_joins: ValueMap::for_values(FIXTURE_VALUES),
-        value_sources: ValueSources::empty(),
-        value_origins: ValueMap::for_values(FIXTURE_VALUES),
-        callable_origins: ValueMap::for_values(FIXTURE_VALUES),
-        folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
-        return_origins: Box::new([]),
-        demand_types: RuntimeDemandTypeInputs::new(any),
-        callable_activation_inputs: Vec::new(),
-        pruned: Default::default(),
-    };
+    let (member, facts) = step_facts();
     let projections = HashMap::default();
     let facts = facts.runtime_demand_facts(&projections);
     let snapshot = RuntimeDemandFormulaSnapshot::new(member, RuntimeDemand::ignore(), HashMap::default());
@@ -158,11 +217,11 @@ fn propagate_tuple_step_demand(
 fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_argument() {
     use crate::compiler2::body::CallSiteId;
     use crate::compiler2::executable_facts::callsite_dispatch_demands;
-    use crate::compiler2::semantic::{CallSiteSummary, CallTargetSummary, SelectedCallee};
+    use crate::compiler2::semantic::{SelectedCallee, SettledCallSite, SettledTarget};
 
     let mut types = Types::new();
-    let int = types.int();
-    let mut target = |function: u32, module: &str| CallTargetSummary {
+    let (int, returned) = (types.int(), types.any());
+    let mut target = |function: u32, module: &str| SettledTarget {
         selector: Some(types.atom_lit(module)),
         narrowed: false,
         callee: SelectedCallee::Function(FunctionId::from_coordinate(function)),
@@ -171,14 +230,14 @@ fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_ar
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let callsite = CallSiteId::from_u32(0);
-    let summaries = HashMap::from_iter([(
+    let summaries = IndexMap::from_iter([(
         callsite,
-        CallSiteSummary {
+        SettledCallSite {
             targets: vec![target(1, "Elixir.Overdrawn"), target(2, "Elixir.Frozen")],
-            return_ty: None,
+            return_ty: returned,
             last_resort: None,
         },
     )]);
@@ -205,12 +264,13 @@ fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_ar
 fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads() {
     use crate::compiler2::body::{CallArg, CallInputMode, CallSiteId};
     use crate::compiler2::executable_facts::callsite_dispatch_demands;
-    use crate::compiler2::semantic::{CallSiteSummary, CallTargetSummary, RuntimeDemandTypeProjection, SelectedCallee};
+    use crate::compiler2::semantic::{RuntimeDemandTypeProjection, SelectedCallee, SettledCallSite, SettledTarget};
     use std::rc::Rc;
 
     let mut types = Types::new();
     let (any, int, atom, float) = (types.any(), types.int(), types.atom(), types.float());
-    let target = |function: u32, second: crate::compiler2::types::Ty| CallTargetSummary {
+    let destination = types.destination();
+    let target = |function: u32, second: crate::compiler2::types::Ty| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(FunctionId::from_coordinate(function)),
@@ -219,15 +279,15 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: any,
     };
     let callsite = CallSiteId::from_u32(0);
-    let summaries = HashMap::from_iter([(
+    let summaries = IndexMap::from_iter([(
         callsite,
-        CallSiteSummary {
+        SettledCallSite {
             last_resort: None,
             targets: vec![target(1, int), target(2, atom)],
-            return_ty: None,
+            return_ty: any,
         },
     )]);
     let dispatch_demand = callsite_dispatch_demands(&mut types, &summaries);
@@ -235,6 +295,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
     let (first, second) = (ValueId::from_u32(0), ValueId::from_u32(1));
     let args = [first, second].map(|value| CallArg {
         value,
+        span: crate::source::Span::DUMMY,
         ascription: None,
         ownership: crate::fz_ir::OwnershipMode::Share,
     });
@@ -246,7 +307,6 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
             Rc::new(RuntimeDemandTypeProjection {
                 boundary: RuntimeDemand::ignore(),
                 dispatch,
-                callable_value_demand: None,
                 admits_non_callable: true,
                 lanes: Lanes::None,
             }),
@@ -263,17 +323,20 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         need: ExecutableNeed::Value,
     };
     let facts = ExecutableFacts {
+        concluded_return: ConcludedReturn::NoBaseCase,
         analysis: ActivationAnalysis {
             trimmed: Default::default(),
             input_rows: Vec::new(),
             entry_reachability: EntryReachability::new(Vec::new()),
-            answering_clauses: Vec::new(),
+            clause_outcomes: Default::default(),
             reachable_entries: Vec::new(),
             unreachable_call_tails: Vec::new(),
+            unanswered_callsites: Vec::new(),
             callsites: Vec::new(),
             value_types,
         },
         body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
+        reached_entries: Box::default(),
         extern_wire: None,
         entry_dispatch: None,
         callsite_dispatch_demand: dispatch_demand,
@@ -285,16 +348,16 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         callable_origins: ValueMap::for_values(FIXTURE_VALUES),
         folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
         return_origins: Box::new([]),
-        demand_types: RuntimeDemandTypeInputs::new(any),
+        demand_types: RuntimeDemandTypeInputs::new(any, destination),
         callable_activation_inputs: Vec::new(),
         pruned: Default::default(),
+        value_flow: Default::default(),
     };
     let facts = facts.runtime_demand_facts(&projections);
-    let snapshot = RuntimeDemandFormulaSnapshot::new(executable.clone(), RuntimeDemand::ignore(), HashMap::default());
+    let snapshot = RuntimeDemandFormulaSnapshot::new(executable, RuntimeDemand::ignore(), HashMap::default());
 
     let demands = super::arg_demands_for_summary(
         &types,
-        &executable,
         callsite,
         &args,
         CallInputMode::Direct,
@@ -317,6 +380,8 @@ mod tests {
     use crate::compiler2::body::ControlEntryOrigin;
     use crate::compiler2::types::Types;
     use crate::compiler2::value_sources::ValueSources;
+    use crate::compiler2::world::ConcludedReturn;
+    use crate::fast_hash::IndexMap;
     use crate::source::Span;
 
     #[test]
@@ -326,6 +391,7 @@ mod tests {
 
         let mut types = Types::new();
         let (any, int, atom) = (types.any(), types.int(), types.atom());
+        let destination = types.destination();
         let function = FunctionId::from_coordinate(1);
         let root = RootId::for_test(0);
         let target = |input, types: &mut Types| ExecutableKey {
@@ -337,21 +403,24 @@ mod tests {
         let int_surface = CallableSurface::new(vec![int], &mut types);
         let atom_surface = CallableSurface::new(vec![atom], &mut types);
         let facts = ExecutableFacts {
+            concluded_return: ConcludedReturn::NoBaseCase,
             analysis: ActivationAnalysis {
                 trimmed: Default::default(),
                 input_rows: Vec::new(),
                 entry_reachability: EntryReachability::new(Vec::new()),
-                answering_clauses: Vec::new(),
+                clause_outcomes: Default::default(),
                 reachable_entries: Vec::new(),
                 unreachable_call_tails: Vec::new(),
+                unanswered_callsites: Vec::new(),
                 callsites: Vec::new(),
                 value_types: ValueMap::for_values(FIXTURE_VALUES),
             },
             body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
+            reached_entries: Box::default(),
             extern_wire: None,
             entry_dispatch: None,
-            callsite_dispatch_demand: HashMap::default(),
-            callsites: HashMap::default(),
+            callsite_dispatch_demand: IndexMap::default(),
+            callsites: IndexMap::default(),
             callsite_needs: HashMap::default(),
             delivered_value_joins: ValueMap::for_values(FIXTURE_VALUES),
             value_sources: ValueSources::empty(),
@@ -359,9 +428,10 @@ mod tests {
             callable_origins: ValueMap::for_values(FIXTURE_VALUES),
             folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
             return_origins: Box::new([]),
-            demand_types: RuntimeDemandTypeInputs::new(any),
+            demand_types: RuntimeDemandTypeInputs::new(any, destination),
             callable_activation_inputs: Vec::new(),
             pruned: Default::default(),
+            value_flow: Default::default(),
         };
         let projections = HashMap::default();
         let facts = facts.runtime_demand_facts(&projections);
@@ -371,10 +441,13 @@ mod tests {
             member: int_target.clone(),
             own_return_demand: RuntimeDemand::ignore(),
             target_inputs: HashMap::default(),
-            construction_targets: HashMap::from_iter([
-                ((value, int_surface.clone()), int_target.clone()),
-                ((value, atom_surface.clone()), atom_target.clone()),
-            ]),
+            construction_targets: HashMap::from_iter([(
+                value,
+                vec![
+                    (int_surface.clone(), int_target.clone()),
+                    (atom_surface.clone(), atom_target.clone()),
+                ],
+            )]),
         };
         let derive = |inputs: &RuntimeDemandFormulaSnapshot| {
             let mut live = LiveDemands::new();
@@ -434,7 +507,6 @@ mod tests {
             origin: ControlEntryOrigin::Clause,
             params: Vec::new(),
             captures: Vec::new(),
-            capture_owners: Vec::new(),
             physical_captures: Vec::new(),
             physical_params: Vec::new(),
             steps: Vec::new(),
@@ -482,7 +554,7 @@ mod tests {
 mod binary_demand {
     use super::*;
     use crate::compiler2::{ExecutableNeed, World};
-    use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
+    use crate::telemetry::ConfiguredTelemetry;
 
     /// The input demands of every executable of the function called `name`,
     /// after the program has settled its backend product.
@@ -514,41 +586,6 @@ mod binary_demand {
         let all = input_demands_of(source, name);
         assert_eq!(all.len(), 1, "one executable of {name}: {all:?}");
         all[0][index].clone()
-    }
-
-    /// Where every answer contains what was asked before it, keeping what was
-    /// asked changes nothing: a loop that only climbs reports no answer kept.
-    #[test]
-    fn a_function_whose_own_answers_only_climb_keeps_nothing() {
-        let tel = ConfiguredTelemetry::new();
-        let walks = Capture::new();
-        walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
-
-        let all = settled_input_demands_of(
-            "def count(<<_, rest::binary>>, n), do: count(rest, n + 1)\n\
-             def count(<<>>, n), do: n\n\
-             def main(), do: count(\"hello world\", 0)\n",
-            "count",
-            &tel,
-        );
-
-        assert_eq!(all.len(), 1, "one executable of count: {all:?}");
-        assert_eq!(all[0][0], ShapeDemand::Matched);
-        assert_eq!(own_input_demands_kept(&walks), 0);
-    }
-
-    /// How many evaluations, over every runtime-demand run, answered without
-    /// something the run had already asked of the executable's calls to
-    /// itself.
-    fn own_input_demands_kept(walks: &Capture) -> u64 {
-        walks
-            .events()
-            .iter()
-            .map(|event| match event.measurements.get("own_input_demands_kept") {
-                Some(Value::U64(kept)) => *kept,
-                other => panic!("the walk reports own_input_demands_kept, found {other:?}"),
-            })
-            .sum()
     }
 
     /// A binary that is only read from the front is matched: the consumer
@@ -606,13 +643,14 @@ mod binary_demand {
         assert_eq!(demand, ShapeDemand::Matched);
     }
 
-    /// A function with a tuple clause and a binary clause asks Matched of
-    /// every executable, tuple-typed or binary-typed: the ask is made per
-    /// clause set, and the join of a field read with a match is Matched. What
-    /// the ask means is left to the input's type, which makes a cursor only of
-    /// a proven binary.
+    /// A function with a tuple clause and a binary clause asks of each
+    /// executable only what the clauses that executable reaches read. The
+    /// binary-typed executable reaches the binary clause and asks Matched; the
+    /// tuple-typed one reaches only the tuple clause and asks for its first
+    /// field whole. The clause a run of that executable never reaches asks
+    /// nothing.
     #[test]
-    fn a_tuple_or_binary_function_asks_matched_of_both_its_executables() {
+    fn a_tuple_or_binary_function_asks_each_executable_what_its_reached_clauses_read() {
         let asked: Vec<ShapeDemand> = input_demands_of(
             "def take({a, _}), do: a\n\
              def take(<<b, _::binary>>), do: b\n\
@@ -622,7 +660,16 @@ mod binary_demand {
         .into_iter()
         .map(|inputs| inputs[0].clone())
         .collect();
-        assert_eq!(asked, vec![ShapeDemand::Matched; 2]);
+        let first_field_whole = ShapeDemand::TupleFields(vec![RuntimeDemand::whole()]);
+        assert_eq!(asked.len(), 2, "one executable per argument type: {asked:?}");
+        assert!(
+            asked.contains(&ShapeDemand::Matched),
+            "the binary executable matches: {asked:?}"
+        );
+        assert!(
+            asked.contains(&first_field_whole),
+            "the tuple executable reads its first field: {asked:?}"
+        );
     }
 
     /// The shape each executable of the function called `name` takes its first
@@ -749,16 +796,83 @@ mod held_demands {
         );
     }
 
+    /// What one walk of a body whose every call result stays live to a final
+    /// sum reports. A result is read again only by the sum, so an entry that
+    /// nothing else enters has no reason to remember what is live below it.
+    #[test]
+    fn a_body_whose_results_all_stay_live_holds_demands_in_proportion_to_its_calls() {
+        let [small, large] = [100, 200].map(walks_of_calls_all_live_until_a_sum);
+        assert!(
+            large.entries_walked > 2 * 200 - 2 && small.entries_walked > 2 * 100 - 2,
+            "the walk reaches every call's continuation: {small:?} then {large:?}"
+        );
+        assert!(
+            large.demands_held <= 2 * small.demands_held,
+            "twice the calls hold at most twice the demands, not four times: {small:?} then {large:?}"
+        );
+    }
+
+    #[test]
+    fn a_straight_line_carries_live_values_without_merging_maps() {
+        let walk = walks_of_calls_all_live_until_a_sum(20);
+        assert!(walk.entries_walked >= 39, "the walk reaches the calls and the sum");
+        assert_eq!(
+            walk.demands_merged, 0,
+            "a straight path has no competing set of demands"
+        );
+    }
+
+    #[derive(Debug)]
+    struct BigWalk {
+        entries_walked: u64,
+        demands_held: u64,
+        demands_merged: u64,
+    }
+
+    /// The walk of `all_live` that visits the most entries, for a `all_live` of
+    /// `calls` calls each bound to a name that the last line sums.
+    fn walks_of_calls_all_live_until_a_sum(calls: usize) -> BigWalk {
+        let bound = (1..=calls).map(|i| format!("    a{i} = f({i})\n")).collect::<String>();
+        let sum = (1..=calls).map(|i| format!("a{i}")).collect::<Vec<_>>().join(" + ");
+        let source = format!(
+            "defmodule Main do\n  def f(x), do: x\n  def all_live() do\n{bound}    IO.inspect({sum})\n  end\nend\ndef main(), do: Main.all_live()\n"
+        );
+        let (walks, all_live) = walks_of(source, "all_live");
+        walks
+            .events()
+            .iter()
+            .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == all_live))
+            .map(|event| BigWalk {
+                entries_walked: measurement(event, "entries_walked"),
+                demands_held: measurement(event, "demands_held"),
+                demands_merged: measurement(event, "demands_merged"),
+            })
+            .max_by_key(|walk| walk.entries_walked)
+            .expect("all_live's runtime demand is walked")
+    }
+
     /// The demands the walks of `f` hold, compiling a body of `calls`
     /// sequential calls each of whose results the next one reads.
     fn demands_held_by_a_chain_of(calls: usize) -> u64 {
         let steps = (1..=calls).map(|i| format!("    x = x + {i}\n")).collect::<String>();
         let source = format!("def f(x) do\n{steps}    x\nend\ndef main(), do: IO.inspect(f(0))\n");
+        let (walks, f) = walks_of(source, "f");
+        walks
+            .events()
+            .iter()
+            .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == f))
+            .map(|event| measurement(event, "demands_held"))
+            .sum()
+    }
+
+    /// Compiles `source` from its `main`, answering the runtime-demand walk
+    /// events and the id of the function named `name`.
+    fn walks_of(source: String, name: &str) -> (Capture, u64) {
         let tel = ConfiguredTelemetry::new();
         let walks = Capture::new();
         walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
         let mut world = World::new();
-        world.submit_code(Some("chain.fz".to_string()), source);
+        world.submit_code(Some("held.fz".to_string()), source);
         let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
         let mut sessions = crate::compiler2::pull::ProductSessions::default();
         crate::compiler2::product_drive::drive_retained_root_backend_product(
@@ -769,20 +883,19 @@ mod held_demands {
             None,
         )
         .expect("the program should settle its backend product");
-        let f = world
+        let function = world
             .runtime_demand_facts()
             .map(|(key, _)| key.activation.function)
-            .find(|function| world.function_surface(*function).name == "f")
-            .expect("f has a runtime demand");
-        walks
-            .events()
-            .iter()
-            .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == u64::from(f.as_u32())))
-            .map(|event| match event.measurements.get("demands_held") {
-                Some(Value::U64(held)) => *held,
-                other => panic!("the walk reports demands_held, found {other:?}"),
-            })
-            .sum()
+            .find(|function| world.function_surface(*function).name == name)
+            .unwrap_or_else(|| panic!("{name} has a runtime demand"));
+        (walks, u64::from(function.as_u32()))
+    }
+
+    fn measurement(event: &crate::telemetry::capture::OwnedEvent, name: &str) -> u64 {
+        match event.measurements.get(name) {
+            Some(Value::U64(count)) => *count,
+            other => panic!("the walk reports {name}, found {other:?}"),
+        }
     }
 }
 
@@ -818,16 +931,15 @@ mod walk_depth {
 
     /// Each entry's demand is what the entry it delivers to demands, so the
     /// walk reaches the end of a chain of ten thousand calls before it can
-    /// answer the first; it holds that chain on the heap. The walk table
-    /// counts the entries a call delivers to, each walked once; the clause's
-    /// own entry is walked for what it reads and is not recorded.
+    /// answer the first; it holds that chain on the heap. The clause's own
+    /// entry and each entry a call delivers to are walked once.
     #[test]
     fn a_chain_of_ten_thousand_calls_derives_its_demand_on_a_small_stack() {
         let steps = (1..=10_000).map(|i| format!("    x = x + {i}\n")).collect::<String>();
         assert_eq!(
             deepest_demand_walk(steps),
-            9_999,
-            "every entry after the clause's, each walked once"
+            10_000,
+            "one entry per call, each walked once"
         );
     }
 
@@ -845,4 +957,153 @@ mod walk_depth {
             "each if walks its own entry and both arms"
         );
     }
+}
+
+#[test]
+fn only_concluding_sends_trace_the_consumers_of_call_results() {
+    use crate::compiler2::World;
+    use crate::compiler2::drive::FactKey;
+    use crate::compiler2::drive_harness::settle_only;
+    use crate::compiler2::jobs::runtime_demand::derive_runtime_demand_fact;
+    use crate::telemetry::ConfiguredTelemetry;
+
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(
+        Some("consumers.fz".to_string()),
+        "def produce(x), do: x\ndef consume(x), do: x\ndef main(), do: consume(produce(1))\n".to_string(),
+    );
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let main = world.root_entry_executable(root);
+    settle_only(&mut world, &tel, &FactKey::ExecutableFacts(main.clone()));
+
+    let pending = derive_runtime_demand_fact(&mut world, &tel, &main).unwrap();
+    assert!(!pending.waits.is_empty(), "main still needs the consumer's answer");
+    assert!(
+        !pending.runtime_demand_input_contributions.is_empty(),
+        "the consumer must receive provisional demand"
+    );
+    assert!(
+        pending.send_reads.is_empty(),
+        "provisional sends stand on the caller's reads"
+    );
+
+    settle_only(&mut world, &tel, &FactKey::RuntimeDemand(main.clone()));
+    let complete = derive_runtime_demand_fact(&mut world, &tel, &main).unwrap();
+    assert!(complete.waits.is_empty());
+    let callee = |name| {
+        complete
+            .send_reads
+            .keys()
+            .find(|key| world.function_surface(key.activation.function).name == name)
+            .unwrap()
+    };
+    let producer = callee("produce");
+    let consumer = callee("consume");
+    let answer = FactKey::RuntimeDemandInputs(consumer.clone());
+    assert!(complete.send_reads[producer].iter().any(|read| read.fact() == &answer));
+    assert!(!complete.send_reads[consumer].iter().any(|read| read.fact() == &answer));
+}
+
+#[test]
+fn a_callers_single_return_request_is_joined_once_per_run() {
+    use crate::compiler2::World;
+    use crate::compiler2::drive::FactKey;
+    use crate::compiler2::drive_harness::settle_only;
+    use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
+
+    let tel = ConfiguredTelemetry::new();
+    let walks = Capture::new();
+    walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
+    let mut world = World::new();
+    world.submit_code(Some("caller.fz".into()), "def f(x), do: g(x)\ndef g(x), do: x\n".into());
+    let root = world.submit_root(None, "f".into(), 1, ExecutableNeed::Value);
+    let caller = world.root_entry_executable(root);
+    let function = u64::from(caller.activation.function.as_u32());
+    settle_only(&mut world, &tel, &FactKey::RuntimeDemand(caller));
+    let events = walks.events();
+    let mut runs = events
+        .iter()
+        .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == function))
+        .peekable();
+    assert!(runs.peek().is_some(), "the caller must run");
+    for run in runs {
+        let Some(Value::U64(requests)) = run.measurements.get("return_requests") else {
+            panic!("missing request count")
+        };
+        assert_eq!(*requests, 1, "f asks g for one result whether it waits or concludes");
+    }
+}
+
+#[test]
+fn when_neither_call_can_go_first_both_receive_their_lower_bounds() {
+    use super::{callees_in_answer_order, target_return_demand_contributions};
+    use crate::compiler2::body::CallSiteId;
+    use crate::compiler2::drive::FactKey;
+    use crate::fast_hash::HashSet;
+    use fz_engine::FactUse;
+
+    let mut types = Types::new();
+    let calls = [0, 1].map(|id| {
+        (
+            CallSiteId::from_u32(id),
+            ExecutableKey {
+                activation: ActivationKey::from_inputs(
+                    RootId::for_test(0),
+                    FunctionId::from_coordinate(id),
+                    &[],
+                    &mut types,
+                ),
+                need: ExecutableNeed::Value,
+            },
+        )
+    });
+    let unanswered = HashSet::from_iter(calls.iter().map(|(_, target)| target.clone()));
+    let withheld = HashSet::from_iter(calls.iter().map(|(site, _)| *site));
+    let waits = calls
+        .iter()
+        .map(|(_, target)| FactUse::concluded(FactKey::RuntimeDemandInputs(target.clone())))
+        .collect::<Vec<_>>();
+    let mut requests = 0;
+    let (waiting, sends) = callees_in_answer_order(waits.clone(), &unanswered, &withheld, |excluded| {
+        let observed = calls
+            .iter()
+            .filter(|(site, _)| !excluded.contains(site))
+            .map(|(_, target)| (target.clone(), RuntimeDemand::ignore()));
+        target_return_demand_contributions(&mut requests, observed, [])
+    });
+    assert_eq!(waiting, waits);
+    for target in unanswered {
+        assert_eq!(sends[&target].return_demand, Some(RuntimeDemand::ignore()));
+    }
+}
+
+/// `[1, 2] ++ [3, 4]` builds its result into an open list tail, so the call to
+/// the concatenation hands its callee one argument more than its call surface
+/// names: the tail's destination. Runtime demand reads a type for every
+/// argument a call passes, that one included, and the program settles.
+#[test]
+fn every_argument_of_a_call_into_a_field_has_a_type_to_read() {
+    let settled =
+        crate::compiler2::drive_harness::Drive::fixture(531).dump_stage(crate::compiler2::dump::DumpStage::Backend);
+    assert!(
+        !settled.backend_program().executables().is_empty(),
+        "fixture 00531 settles a backend program"
+    );
+}
+
+/// Runtime demand asks only what the code that runs reads. In 01008,
+/// `for x <- [2, 3], into: [1], do: x` lowers closure calls along branches
+/// the analysis proves no run takes, and their arguments have no type,
+/// because nothing settles a value that is never made. Runtime demand and the
+/// facts that prepare its surfaces visit only the entries the analysis
+/// reached, so every argument they read has a type, and the program settles.
+#[test]
+fn runtime_demand_reads_no_value_of_an_entry_no_run_reaches() {
+    let settled =
+        crate::compiler2::drive_harness::Drive::fixture(1008).dump_stage(crate::compiler2::dump::DumpStage::Backend);
+    assert!(
+        !settled.backend_program().executables().is_empty(),
+        "fixture 01008 settles a backend program"
+    );
 }

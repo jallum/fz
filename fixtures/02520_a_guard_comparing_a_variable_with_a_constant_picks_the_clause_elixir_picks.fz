@@ -1,0 +1,45 @@
+#---
+# purpose: "a guard x === c, c == x with c no number, and not (x === c) each ask the equality question a pattern of c asks: every value reaches the clause Elixir picks, 1.0 fails x === 1 while it passes x == 1, and a helper after an atom's miss edge sees the subject without that atom"
+# oracle: self
+# oracle.stamp: 4afc7b83156aaab1
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def pick(0), do: :a
+  def pick(1), do: :b
+  def pick(2), do: 1
+  def pick(_), do: 1.0
+
+  def strict(x) when x === :a, do: {:strict_hit, x}
+  def strict(x), do: strict_miss(x)
+
+  def loose(x) when :a == x, do: {:loose_hit, x}
+  def loose(x), do: {:loose_miss, x}
+
+  def strict_one(x) when x === 1, do: {:strict_one_hit, x}
+  def strict_one(x), do: {:strict_one_miss, x}
+
+  def loose_one(x) when x == 1, do: {:loose_one_hit, x}
+  def loose_one(x), do: {:loose_one_miss, x}
+
+  def negated(x) when not (x === :a), do: {:negated_hit, x}
+  def negated(x), do: {:negated_miss, x}
+
+  def strict_miss(x), do: {:strict_miss, x}
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1, n + 2, n + 3] do
+      v = pick(k)
+      IO.inspect(strict(v))
+      IO.inspect(loose(v))
+      IO.inspect(strict_one(v))
+      IO.inspect(loose_one(v))
+      IO.inspect(negated(v))
+    end
+  end
+end
+
+Main.main()

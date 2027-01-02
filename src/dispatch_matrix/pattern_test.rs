@@ -2,6 +2,7 @@ use super::*;
 use crate::ast::{BinOp, CallableName, FnClause, Spanned, TypeExprBody, UnOp};
 use crate::compiler2::{Ty, Types};
 use crate::dispatch_matrix::demand::DispatchDemand;
+use crate::dispatch_matrix::pattern::RowTarget;
 use crate::dispatch_matrix::{DispatchNode, SubjectSource};
 
 fn sp<T>(node: T) -> Spanned<T> {
@@ -77,7 +78,7 @@ fn row(arity: usize, annotated: &[(u32, Ty)], body_id: PatternBodyId) -> Pattern
             .map(|(index, ty)| (PatternSubjectRef::Input(*index), *ty))
             .collect(),
         guard: None,
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -122,7 +123,7 @@ fn row_over_n(guard: Expr, body_id: PatternBodyId) -> PatternRow<Ty> {
         patterns: vec![sp(n())],
         preconditions: Vec::new(),
         guard: Some(sp(guard)),
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -153,7 +154,7 @@ fn number_helper(int: Ty, float: Ty) -> PatternGuardDispatch<Ty> {
         patterns: vec![sp(n())],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     };
     let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
         let name = callee;
@@ -250,7 +251,7 @@ impl Helpers {
             patterns: patterns.into_iter().map(sp).collect(),
             preconditions,
             guard: Some(sp(guard)),
-            body_id: 0,
+            target: RowTarget::Body(0),
         };
         self.plan_of_row(row)
     }
@@ -315,7 +316,7 @@ fn a_guard_that_is_a_type_predicate_builds_the_row_a_typed_parameter_builds() {
         patterns: vec![sp(x())],
         preconditions: vec![(PatternSubjectRef::Input(0), helpers.int)],
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     });
 
     assert_eq!(guarded.graph, typed.graph, "the call unfolds into the type question");
@@ -683,7 +684,7 @@ fn a_plan_carries_the_exception_its_rows_raise_through_every_rebuild() {
         patterns: vec![sp(Pattern::Int(1))],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     }];
     let plan = pattern_dispatch_from_source::<Ty>(
         SourcePatternRows::lexical(1, rows.clone()).raising(LastResort::case_clause()),
@@ -710,6 +711,7 @@ fn aborting_extern() -> Rc<GuardExtern> {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
     Rc::new(
         GuardExtern::new(
+            crate::compiler2::FunctionId::from_coordinate(0),
             ExternAbi::C,
             "abort",
             &[ExternTy::Any],
@@ -785,7 +787,7 @@ fn the_empty_list_is_a_guard_operand_on_either_side_of_a_comparison() {
         assert_eq!(*op, PatternGuardBinOp::Eq);
         let empty = [lhs, rhs]
             .into_iter()
-            .filter(|operand| matches!(***operand, PatternGuardExpr::EmptyList))
+            .filter(|operand| matches!(&***operand, PatternGuardExpr::List { items, tail: None } if items.is_empty()))
             .count();
         assert_eq!(empty, 1, "exactly one operand is `[]`: {:?}", plan.guards);
     }
@@ -825,14 +827,42 @@ fn a_comparison_with_the_empty_list_may_be_one_alternative_of_an_or() {
     );
 }
 
-/// Intent: only `[]` is an operand. A list with elements would have to be
-/// built by each evaluator, which a guard does not do, so it stays refused.
+/// Intent: a tuple, list or map literal is an operand built from operands, each
+/// of which is evaluated, in the order written.
 #[test]
-fn a_list_with_elements_is_not_a_guard_operand() {
+fn a_tuple_list_or_map_literal_is_built_from_its_parts() {
+    let one = || sp(Expr::Int(1));
+    let two = || sp(Expr::Int(2));
     for literal in [
-        list_literal(vec![Expr::Int(1)]),
-        Expr::List(vec![sp(Expr::Int(1))], Some(Box::new(sp(var("x"))))),
-        Expr::List(Vec::new(), Some(Box::new(sp(var("x"))))),
+        Expr::Tuple(vec![one(), two()]),
+        Expr::List(vec![one(), two()], None),
+        Expr::List(vec![one()], Some(Box::new(two()))),
+        Expr::Map(vec![(one(), two())]),
+    ] {
+        let built = guard_of(&literal, failing_helper()).expect("a literal of integers is an operand");
+        assert!(
+            matches!(
+                built.operands().as_slice(),
+                [
+                    PatternGuardExpr::Const(GroundValue::Int(1)),
+                    PatternGuardExpr::Const(GroundValue::Int(2)),
+                ]
+            ),
+            "{built:?}"
+        );
+    }
+}
+
+/// Intent: a literal is no way round what a guard may hold, so a part that no
+/// guard can evaluate refuses the whole guard.
+#[test]
+fn a_literal_holding_what_a_guard_cannot_evaluate_is_refused() {
+    let refused = || sp(Expr::Block(Vec::new()));
+    for literal in [
+        Expr::Tuple(vec![refused()]),
+        Expr::List(vec![refused()], None),
+        Expr::List(vec![sp(Expr::Int(1))], Some(Box::new(refused()))),
+        Expr::Map(vec![(sp(Expr::Int(1)), refused())]),
     ] {
         let built = guard_of(&literal, failing_helper());
         assert!(
@@ -870,7 +900,7 @@ fn a_plan_caches_the_deepest_list_prefix_and_shares_it_when_trimmed() {
             ))],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         },
         PatternRow {
             patterns: vec![sp(list_pattern(
@@ -879,7 +909,7 @@ fn a_plan_caches_the_deepest_list_prefix_and_shares_it_when_trimmed() {
             ))],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 1,
+            target: RowTarget::Body(1),
         },
     ]);
 
@@ -972,7 +1002,7 @@ fn plan_of_pattern(pattern: Pattern) -> Plan {
         patterns: vec![sp(pattern)],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     })
 }
 
@@ -1027,7 +1057,7 @@ fn a_variable_repeated_in_a_tuple_binds_once_and_asks_equality_with_its_first_oc
         patterns: vec![sp(Pattern::Tuple(vec![sp(x()), sp(x())]))],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     });
 
     let bindings = &plan.outcomes[0].bindings;
@@ -1048,7 +1078,7 @@ fn a_variable_repeated_across_parameters_asks_equality_with_the_earlier_paramete
         patterns: vec![sp(x()), sp(x())],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     });
 
     assert_eq!(plan.outcomes[0].bindings.len(), 1);
@@ -1059,6 +1089,7 @@ fn projecting_extern(property: ProjectedProperty) -> Rc<GuardExtern> {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
     Rc::new(
         GuardExtern::new(
+            crate::compiler2::FunctionId::from_coordinate(0),
             ExternAbi::Fz,
             "count",
             &[ExternTy::Any],
@@ -1078,7 +1109,7 @@ fn size_is_helper(property: ProjectedProperty) -> Rc<PatternGuardDispatch<Ty>> {
         patterns: vec![sp(x()), sp(n())],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     };
     let mut resolver = projection_resolver(property, None);
     Rc::new(guard_dispatch_from_rows(&surface, vec![two_names], &mut resolver).expect("size_is reifies"))
@@ -1120,7 +1151,7 @@ fn plan_with_projection(property: ProjectedProperty, guard: Expr) -> Plan {
         patterns: vec![sp(x())],
         preconditions: Vec::new(),
         guard: Some(sp(guard)),
-        body_id: 0,
+        target: RowTarget::Body(0),
     };
     let rows = SourcePatternRows::lexical(1, vec![row]);
     pattern_dispatch_from_source_with_resolver(&rows, &mut projection_resolver(property, Some(size_is)))
@@ -1208,7 +1239,7 @@ fn a_negated_helper_that_raises_where_it_does_not_answer_stays_the_guard_that_fa
         patterns: vec![sp(x())],
         preconditions: Vec::new(),
         guard: Some(sp(not(call("int?", vec![var("x")])))),
-        body_id: 0,
+        target: RowTarget::Body(0),
     };
     let rows = SourcePatternRows::lexical(1, vec![row]);
     let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
@@ -1248,7 +1279,7 @@ fn compiled_patterns(patterns: Vec<Pattern>) -> crate::dispatch_matrix::Compiled
             patterns: vec![sp(pattern)],
             preconditions: Vec::new(),
             guard: None,
-            body_id: body_id as u32,
+            target: RowTarget::Body(body_id as u32),
         })
         .collect();
     let plan = Helpers::new().plan_of_rows(rows);
@@ -1292,6 +1323,7 @@ fn a_guard_extern_may_return_a_binary_only_on_the_fz_abi() {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
     let part = |abi| {
         GuardExtern::new(
+            crate::compiler2::FunctionId::from_coordinate(0),
             abi,
             "part",
             &[ExternTy::I64],
@@ -1350,4 +1382,113 @@ fn repeated_trimming_keeps_the_guards_that_use_the_original_subject_ids() {
             .all(|trimmed| Rc::ptr_eq(&plan.guard_leaves, &trimmed.guard_leaves)),
         "guard demand uses the original leaves after each trim"
     );
+}
+
+/// The plan of `<<fields...>> -> 0`, built by the production resolver, whose
+/// types say what a pattern tests for.
+fn bitstring_plan(world: &mut crate::compiler2::World, fields: Vec<crate::ast::PatternField>) -> Plan {
+    use crate::compiler2::dispatch::SourcePatternResolver;
+    let mut resolver = SourcePatternResolver {
+        world,
+        namespace: crate::compiler2::Namespace::default(),
+        guard: |_world: &mut crate::compiler2::World, _callee: &CallableName, _arity: usize| Ok(None),
+    };
+    let row = PatternRow {
+        patterns: vec![sp(Pattern::Bitstring(fields))],
+        preconditions: Vec::new(),
+        guard: None,
+        target: RowTarget::Body(0),
+    };
+    pattern_dispatch_from_source_with_resolver(&SourcePatternRows::lexical(1, vec![row]), &mut resolver)
+        .expect("the row compiles")
+}
+
+fn bit_field(name: &str, ty: crate::ast::BitType, size: Option<u32>, unit: Option<u32>) -> crate::ast::PatternField {
+    let value = if name == "_" {
+        Pattern::Wildcard
+    } else {
+        Pattern::Var(Var::user(name))
+    };
+    crate::ast::BitField {
+        value: sp(value),
+        spec: crate::ast::BitFieldSpec {
+            ty,
+            size: size.map(PatternBitSize::Literal),
+            unit,
+            ..crate::ast::BitFieldSpec::default()
+        },
+    }
+}
+
+/// `<<rest::binary>>` reads every bit of its subject, so it is the question
+/// "is the subject a binary?" and `rest` is the subject itself; `<<rest::bits>>`
+/// asks the same of a bitstring. `"" <> rest` spells the same one field. A rest
+/// with a size, a field before it, or a unit that is not 1 or 8 still reads bits.
+#[test]
+fn a_pattern_that_is_one_whole_rest_binds_its_subject() {
+    use crate::ast::BitType;
+    let mut world = crate::compiler2::World::new();
+    let binary = world.types_mut().str_t();
+    let bitstring = world.types_mut().bitstring();
+    let rest = |ty, unit| bit_field("rest", ty, None, unit);
+    let empty_prefix = || {
+        let mut fields = crate::ast::binary_literal_fields(b"", Span::DUMMY);
+        fields.push(rest(BitType::Binary, None));
+        fields
+    };
+    for (fields, ty, written) in [
+        (vec![rest(BitType::Binary, None)], binary, "<<rest::binary>>"),
+        (vec![rest(BitType::Bits, None)], bitstring, "<<rest::bits>>"),
+        (empty_prefix(), binary, "\"\" <> rest"),
+        (vec![rest(BitType::Bits, Some(8))], binary, "<<rest::bits-unit(8)>>"),
+        (
+            vec![rest(BitType::Binary, Some(1))],
+            bitstring,
+            "<<rest::binary-unit(1)>>",
+        ),
+    ] {
+        let plan = bitstring_plan(&mut world, fields);
+        let input = SubjectSource::Input { ordinal: 0 };
+        assert_eq!(tests(&plan).len(), 1, "{written} asks one question of its subject");
+        assert_eq!(
+            type_questions(&plan),
+            [(&input, &ty)],
+            "{written} asks the subject its type"
+        );
+        let binding = &plan.outcomes[0].bindings[0];
+        assert_eq!(
+            plan.subject(binding.source),
+            &input,
+            "{written} binds rest to the subject itself"
+        );
+        assert!(
+            !plan.graph.subjects.iter().any(|subject| matches!(
+                &subject.source,
+                SubjectSource::Projection(projection) if matches!(projection.kind, ProjectionKind::BitstringField(_))
+            )),
+            "{written} reads no bitstring field"
+        );
+    }
+    for (fields, written) in [
+        (
+            vec![bit_field("rest", BitType::Binary, Some(2), None)],
+            "<<rest::binary-size(2)>>",
+        ),
+        (
+            vec![
+                bit_field("_", BitType::Integer, Some(0), None),
+                rest(BitType::Binary, None),
+            ],
+            "<<_::size(0), rest::binary>>",
+        ),
+        (vec![rest(BitType::Binary, Some(16))], "<<rest::binary-unit(16)>>"),
+    ] {
+        let plan = bitstring_plan(&mut world, fields);
+        assert!(
+            tests(&plan)
+                .iter()
+                .any(|predicate| matches!(predicate.region, Region::Bitstring(_))),
+            "{written} reads its subject's bits"
+        );
+    }
 }

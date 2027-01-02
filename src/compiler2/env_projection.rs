@@ -2,6 +2,7 @@
 //! `%Macro.Env{}`, projected from the scope it describes.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use fz_runtime::any_value::Stored;
@@ -52,6 +53,14 @@ pub(crate) struct CallSite {
 }
 
 impl CallSite {
+    /// What `__DIR__` is at this site: the directory of the file.
+    pub(crate) fn directory(&self) -> &str {
+        match Path::new(&*self.file).parent().and_then(Path::to_str) {
+            None | Some("") => ".",
+            Some(directory) => directory,
+        }
+    }
+
     /// The site `span` locates; a span-less site is the line 0 of `nofile`
     /// that `%Macro.Env{}` defaults to.
     pub(crate) fn locate(span: Option<Span>, source_map: &SourceMap) -> Self {

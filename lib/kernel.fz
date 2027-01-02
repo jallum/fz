@@ -59,7 +59,7 @@ defmodule Kernel do
   # dispatch-pure, which the option walk of `inspect/2` is not.
   def inspect(value), do: fz_inspect(value)
 
-  extern "fz" defp fz_inspect(stored_value) :: utf8
+  extern "fz" defp fz_inspect(stored_value) :: utf8, borrows: true
 
   @doc """
   Returns `value` as the text Elixir's `inspect/2` gives it.
@@ -771,6 +771,13 @@ defmodule Kernel do
   Starts a process that applies the zero-argument function `fun`, and
   returns its pid.
 
+  If the compiler can prove that the function takes arguments, it reports
+  an error at the argument to `spawn/1`. If the arity becomes known only at
+  runtime and the function takes arguments, the spawned process exits with
+  a `:badarity` exception. If an argument is provably a non-function, the
+  compiler rejects it. A non-function that reaches the call at runtime raises
+  `ArgumentError` in the caller.
+
   ## Examples
 
       me = Kernel.self()
@@ -782,14 +789,23 @@ defmodule Kernel do
 
   """
   @spec spawn((-> any)) :: pid
-  def spawn(fun), do: fz_spawn(fun)
+  def spawn(fun) when is_function(fun, 0), do: fz_spawn(fun)
+
+  def spawn(fun) when is_function(fun), do: fz_spawn(fn -> fun.() end)
+
+  def spawn(_), do: raise_spawn_argument_error()
+
+  @spec raise_spawn_argument_error() :: none
+  defp raise_spawn_argument_error(),
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a fun\n"}, :badarg)
 
   extern "fz" defp fz_spawn((-> any)) :: pid
 
   @doc """
   Starts a process that applies the zero-argument function `fun`, as
   `spawn/1` does, and monitors it from the start. Returns the pid and the
-  monitor's reference; see `Process.monitor/1`.
+  monitor's reference; see `Process.monitor/1`. A runtime argument that is
+  not a zero-argument function raises `ArgumentError` in the caller.
 
   ## Examples
 
@@ -800,17 +816,21 @@ defmodule Kernel do
       #=> :bye
 
   """
-  @spec spawn_monitor((-> any)) :: {pid, ref}
-  def spawn_monitor(fun) do
+  @spec spawn_monitor((-> any)) :: {pid, reference()}
+  def spawn_monitor(fun) when is_function(fun, 0) do
     pid = fz_spawn(fun)
     {pid, Process.monitor(pid)}
   end
+
+  def spawn_monitor(_), do: raise_spawn_argument_error()
 
   @doc """
   Starts a process that applies the zero-argument function `fun`, as
   `spawn/1` does, and links the caller to it from the start; see
   `Process.link/1`. When the process ends with a reason other than `:normal`,
-  the caller ends with it too, unless it traps exits.
+  the caller ends with it too, unless it traps exits. At runtime, a
+  non-function raises `ArgumentError` in the caller. A function of the
+  wrong arity fails with `:badarity` in the linked child.
 
   ## Examples
 
@@ -824,7 +844,7 @@ defmodule Kernel do
   """
   @spec spawn_link((-> any)) :: pid
   def spawn_link(fun) do
-    pid = fz_spawn(fun)
+    pid = spawn(fun)
     Process.link(pid)
     pid
   end
@@ -880,10 +900,10 @@ defmodule Kernel do
       #=> 1
 
   """
-  @spec make_ref() :: ref
+  @spec make_ref() :: reference()
   def make_ref(), do: fz_make_ref()
 
-  extern "C" defp fz_make_ref() :: ref
+  extern "C" defp fz_make_ref() :: reference()
 
   @doc """
   Wraps a host handle `value` and destructor `dtor` in a resource.
@@ -1253,8 +1273,11 @@ defmodule Kernel do
       Kernel.tl([1, 2])
       #=> [2]
 
+      Kernel.tl([1, 2 | :end])
+      #=> [2 | :end]
+
   """
-  @spec tl(nonempty_maybe_improper_list(a, b)) :: [a] | b when a: any, b: any
+  @spec tl(non_empty_list(a, b)) :: non_empty_list(a, b) | b when a: any, b: any
   def tl(list) when fz_list_is_cons(list), raises: ArgumentError, reason: :badarg, do: tail_of(list)
 
   @spec fz_list_is_cons(nonempty_maybe_improper_list) :: true
@@ -1265,7 +1288,7 @@ defmodule Kernel do
   @spec head_of(nonempty_maybe_improper_list(a, any)) :: a when a: any
   defp head_of([head | _]), do: head
 
-  @spec tail_of(nonempty_maybe_improper_list(a, b)) :: [a] | b when a: any, b: any
+  @spec tail_of(non_empty_list(a, b)) :: non_empty_list(a, b) | b when a: any, b: any
   defp tail_of([_ | tail]), do: tail
 
   @doc """
@@ -1887,7 +1910,7 @@ defmodule Kernel do
       )
 
   # An improper list is not a list to `length/1`: the count fails the call.
-  extern "C" defp fz_list_length(maybe_improper_list(any, any)) :: integer,
+  extern "C" defp fz_list_length(maybe_improper_list(any, any)) :: integer, borrows: true,
     raises: ArgumentError,
     reason: :badarg,
     message: "errors were found at the given arguments:\n\n  * 1st argument: not a list\n"
@@ -2092,7 +2115,7 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_reference(ref | resource) :: true
+  @spec is_reference(reference() | resource) :: true
   def is_reference(x) when is_reference(x), do: true
 
   @spec is_reference(any) :: false
@@ -2199,7 +2222,7 @@ defmodule Kernel do
 
   # The total term order over every value. Takes the process (the `fz` ABI)
   # because atoms order by name, not by the id they were interned with.
-  extern "fz" defp fz_value_cmp_ref(stored_value, stored_value) :: integer
+  extern "fz" defp fz_value_cmp_ref(stored_value, stored_value) :: integer, borrows: true
 
   @doc """
   Returns whether `left` and `right` are equal, comparing numbers by value.

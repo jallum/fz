@@ -655,7 +655,7 @@ fn emit_mid_flight_cont_bodies<M: cranelift_module::Module>(
                 let binding = cg.load_slot(&shape, address, i, repr);
                 arg_shape.replay_from_capture(&mut cg, binding, &mut args);
             }
-            release_resumed_frame(&mut cg, self_bits, &shape);
+            release_resumed_frame(&mut cg, self_bits);
             let mut callee_sig = Signature::new(CallConv::Tail);
             for arg_shape in arg_shapes {
                 arg_shape.push_param(&mut callee_sig);
@@ -727,8 +727,7 @@ pub(crate) fn compile_with_backend_native_program<
     compile_with_backend_surface(t, &surface, backend, tel, output)
 }
 
-fn build_codegen_callable_boundaries<T: Types<Ty = Ty> + ClosureTypes>(
-    _t: &mut T,
+fn build_codegen_callable_boundaries(
     program: &crate::compiler2::NativeProgram,
 ) -> BTreeMap<u32, NativeCallableBoundarySurface> {
     let mut boundaries = BTreeMap::new();
@@ -842,7 +841,7 @@ fn prepare_native_codegen_surface_from_native_program<'a>(
         return_diverges[codegen_id] = t.is_empty(&body.return_ty);
     }
 
-    let callable_boundaries = build_codegen_callable_boundaries(t, program);
+    let callable_boundaries = build_codegen_callable_boundaries(program);
     let cont_fns = program
         .bodies
         .iter()

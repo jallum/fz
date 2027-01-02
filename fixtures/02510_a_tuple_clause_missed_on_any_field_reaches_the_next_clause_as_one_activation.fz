@@ -1,0 +1,24 @@
+#---
+# purpose: "a tuple clause missed on its arity or on either field reaches the next clause as one row: f({:a, 1}, _), f({:b, :x}, _), then f(t, u) -> g(t, u) analyses g once, at every tuple the first two clauses can miss"
+# oracle: self
+# oracle.stamp: 80cecc43ceb62472
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def f({:a, 1}, _), do: :first
+  def f({:b, :x}, _), do: :second
+  def f(t, u), do: g(t, u)
+
+  def g(t, u), do: {t, u}
+
+  def main() do
+    i = length(System.argv())
+    xs = [{:a, :x}, {:b, 1}, {:a, 1}]
+    IO.inspect(f(Enum.at(xs, i), i))
+    IO.inspect(f(Enum.at(xs, i + 1), i))
+    IO.inspect(f(Enum.at(xs, i + 2), i))
+  end
+end
+
+Main.main()

@@ -47,6 +47,7 @@
 //! [`crate::runtime_type_predicate::RuntimeTypePredicate::tuple_positions`]
 //! depends on: a named struct never answers a tuple's position questions.
 
+use crate::dispatch_matrix::IntegerSet;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::ModuleAtoms;
 
@@ -102,7 +103,6 @@ pub(super) trait RuntimeTestEmitter<'f> {
     fn bitstring_bit_len(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
 
     fn raw_int(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
-    fn raw_float_bits(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
     fn raw_atom(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
 
     fn empty_list_flag(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
@@ -120,6 +120,8 @@ pub(super) trait RuntimeTestEmitter<'f> {
     /// The first element of a cons cell. Only asked under a guard that has
     /// established the value IS a cons cell, so the read is in bounds.
     fn list_head(&mut self, value: Self::Value) -> Result<Self::Value, CodegenError>;
+    /// What follows a cons cell. Only asked under a cons guard.
+    fn list_tail(&mut self, value: Self::Value) -> Result<Self::Value, CodegenError>;
 
     /// The code word a closure value carries. Only asked under a CLOSURE
     /// guard.
@@ -185,6 +187,34 @@ fn joined<'f, E: RuntimeTestEmitter<'f>>(
     Ok(b.block_params(join)[0])
 }
 
+/// Whether `value` is an integer and one of `values`, as an `I8` flag.
+pub(super) fn emit_integer_in_flag<'f, E: RuntimeTestEmitter<'f>>(
+    e: &mut E,
+    value: E::Value,
+    values: &IntegerSet,
+) -> Result<ir::Value, CodegenError> {
+    joined(e, |e, admit, reject| {
+        emit_integer_in_branch(e, value, values, admit, reject)
+    })
+}
+
+/// Whether `value` is an integer and one of `values`, ending the current
+/// block by branching to `admit` or `reject`. The kind is asked once; the
+/// membership is [`emit_window_membership`]'s windows, so the test's length
+/// follows the span of the set and not the number of its values.
+pub(super) fn emit_integer_in_branch<'f, E: RuntimeTestEmitter<'f>>(
+    e: &mut E,
+    value: E::Value,
+    values: &IntegerSet,
+    admit: ir::Block,
+    reject: ir::Block,
+) -> Result<(), CodegenError> {
+    kind_guarded(e, value, ValueKind::INT, admit, reject, |e, value| {
+        let raw = e.raw_int(value)?;
+        Ok(emit_window_membership(e.builder(), raw, values.values()))
+    })
+}
+
 /// Whether a value held unboxed in a scalar lane settles `predicate` without
 /// a test: such a value is of one kind, so a predicate that admits all of that
 /// kind or none of it has one answer. A caller that branches on the answer
@@ -238,12 +268,10 @@ pub(super) fn emit_runtime_type_branch<'f, E: RuntimeTestEmitter<'f>>(
 /// value further is asked only of a value they have not admitted.
 fn is_kind_only(axis: RuntimeTestAxis, predicate: &RuntimeTypePredicate) -> bool {
     match axis {
-        RuntimeTestAxis::Resources | RuntimeTestAxis::Opaques => true,
+        RuntimeTestAxis::Ints | RuntimeTestAxis::Floats | RuntimeTestAxis::Resources | RuntimeTestAxis::Opaques => true,
         RuntimeTestAxis::Binaries => !predicate.bitstrings.asks_length(),
         RuntimeTestAxis::Maps => predicate.maps && predicate.named_structs.is_any(),
-        RuntimeTestAxis::Ints
-        | RuntimeTestAxis::Floats
-        | RuntimeTestAxis::Atoms
+        RuntimeTestAxis::Atoms
         | RuntimeTestAxis::Lists
         | RuntimeTestAxis::Tuples
         | RuntimeTestAxis::NamedStructs
@@ -315,22 +343,8 @@ fn emit_axis<'f, E: RuntimeTestEmitter<'f>>(
     miss: ir::Block,
 ) -> Result<bool, CodegenError> {
     let flag = match axis {
-        RuntimeTestAxis::Ints => {
-            let ints = predicate.ints.clone();
-            kind_guarded(e, value, ValueKind::INT, admit, miss, move |e, value| {
-                let raw = e.raw_int(value)?;
-                Ok(emit_i64_membership(e.builder(), raw, &ints))
-            })?;
-            return Ok(true);
-        }
-        RuntimeTestAxis::Floats => {
-            let floats = predicate.floats.clone();
-            kind_guarded(e, value, ValueKind::FLOAT, admit, miss, move |e, value| {
-                let bits = e.raw_float_bits(value)?;
-                Ok(emit_u64_membership(e.builder(), bits, &floats))
-            })?;
-            return Ok(true);
-        }
+        RuntimeTestAxis::Ints => e.kind_flag(value, ValueKind::INT)?,
+        RuntimeTestAxis::Floats => e.kind_flag(value, ValueKind::FLOAT)?,
         RuntimeTestAxis::Atoms => {
             let atom_ids = atom_id_membership(e, &predicate.atoms);
             kind_guarded(e, value, ValueKind::ATOM, admit, miss, move |e, value| {
@@ -474,11 +488,12 @@ fn atom_id_membership<'f, E: RuntimeTestEmitter<'f>>(e: &E, atoms: &FiniteSet<St
 /// element type -- the first element's own question, asked INSIDE the cons
 /// branch and nowhere else.
 ///
-/// The head costs one load and one nested test, and a head-blind or `[]`-only
-/// axis emits exactly the code it emitted before fz-kdt.107 step 3. The
-/// disjunction over `heads` mirrors the interpreter's `matches_list_elements`
-/// under `PositionScope::Lowered`: one head question per cons-admitting clause,
-/// and a cons cell is admitted when any of them says so. The interpreter can
+/// The head costs one load and one nested test, and so does an exact tail; a
+/// head-blind or `[]`-only axis emits exactly the code it emitted before
+/// fz-kdt.107 step 3. The disjunction over `cells` mirrors the interpreter's
+/// `matches_list_elements` under `PositionScope::Lowered`: one cell question
+/// per cons-admitting clause, and a cons cell is admitted when any of them
+/// says so. The interpreter can
 /// also ask that axis under `PositionScope::Full`, which walks every element --
 /// what this emitter deliberately cannot afford, and what the
 /// surface-membership tripwire measures the difference of.
@@ -506,13 +521,21 @@ fn emit_list_axis<'f, E: RuntimeTestEmitter<'f>>(
             e.cons_flag(value)
         };
     }
-    let heads = lists.heads().to_vec();
+    let cells = lists.cells().to_vec();
     let is_cons = e.cons_flag(value)?;
     let admitted = guarded(e, is_cons, move |e| {
         let head = e.list_head(value)?;
+        let tail = match cells.iter().any(|cell| cell.tail.is_some()) {
+            true => Some(e.list_tail(value)?),
+            false => None,
+        };
         let mut flag = e.builder().ins().iconst(types::I8, 0);
-        for question in &heads {
-            let next = emit_runtime_type_flag(e, head, question)?;
+        for cell in &cells {
+            let mut next = emit_runtime_type_flag(e, head, &cell.head)?;
+            if let (Some(question), Some(tail)) = (&cell.tail, tail) {
+                let tail_flag = emit_runtime_type_flag(e, tail, question)?;
+                next = e.builder().ins().band(next, tail_flag);
+            }
             flag = e.builder().ins().bor(flag, next);
         }
         Ok(flag)
@@ -916,46 +939,54 @@ fn emit_named_struct_axis<'f, E: RuntimeTestEmitter<'f>>(
     Ok(b.ins().band(is_named, not_excluded))
 }
 
-/// Per-value membership check, shared by two callers: atom membership
-/// (live in production, `values` routinely non-empty — atom ids are i64
-/// here) and numeric (`ints`) membership, whose sole producer
-/// (`Types::runtime_type_predicate`) always leaves `values` empty today —
-/// numbers are a kind check, not a value-membership set, from that
-/// pipeline. The numeric call site is dormant, not dead: it is the wiring
-/// point for a deferred numeric-singleton-precision restoration to the
-/// type lattice, and is kept for that reuse rather than pruned.
+/// Whether `raw` is in `values`, as an `I8` flag.
 pub(super) fn emit_i64_membership(b: &mut FunctionBuilder<'_>, raw: ir::Value, values: &FiniteSet<i64>) -> ir::Value {
     if values.is_any() {
         return b.ins().iconst(types::I8, 1);
     }
-    let mut eq_any = b.ins().iconst(types::I8, 0);
-    for want in &values.values {
-        let next = b.ins().icmp_imm_s(IntCC::Equal, raw, *want);
-        eq_any = b.ins().bor(eq_any, next);
-    }
+    let listed: Vec<i64> = values.values.iter().copied().collect();
+    let found = emit_window_membership(b, raw, &listed);
     if values.cofinite {
-        b.ins().icmp_imm_s(IntCC::Equal, eq_any, 0)
+        b.ins().icmp_imm_s(IntCC::Equal, found, 0)
     } else {
-        eq_any
+        found
     }
 }
 
-/// See [`emit_i64_membership`]: the `floats` counterpart, same dormant-wiring
-/// status (`Types::runtime_type_predicate` always leaves `values` empty for
-/// floats in production; no other caller populates it).
-pub(super) fn emit_u64_membership(b: &mut FunctionBuilder<'_>, raw: ir::Value, values: &FiniteSet<u64>) -> ir::Value {
-    if values.is_any() {
-        return b.ins().iconst(types::I8, 1);
+/// Whether `raw` is one of `values` (ascending, distinct), as an `I8` flag.
+///
+/// The values are cut into windows of 64 consecutive integers, each starting
+/// at the least value no earlier window holds. A window is one unsigned
+/// comparison that `raw` falls in it and one test of `raw`'s bit in a 64-bit
+/// mask of the window's values, so the test grows with the span of the set
+/// and not with the number of its values: any set of bytes is at most four
+/// windows.
+pub(super) fn emit_window_membership(b: &mut FunctionBuilder<'_>, raw: ir::Value, values: &[i64]) -> ir::Value {
+    let mut found = b.ins().iconst(types::I8, 0);
+    for (base, mask) in windows(values) {
+        let offset = b.ins().iadd_imm_s(raw, base.wrapping_neg());
+        let in_window = b.ins().icmp_imm_u(IntCC::UnsignedLessThan, offset, 64);
+        let mask = b.ins().iconst(types::I64, mask as i64);
+        let shifted = b.ins().ushr(mask, offset);
+        let bit = b.ins().band_imm_u(shifted, 1);
+        let listed = b.ins().icmp_imm_u(IntCC::NotEqual, bit, 0);
+        let hit = b.ins().band(in_window, listed);
+        found = b.ins().bor(found, hit);
     }
-    let mut eq_any = b.ins().iconst(types::I8, 0);
-    for want in &values.values {
-        let want = b.ins().iconst(types::I64, *want as i64);
-        let next = b.ins().icmp(IntCC::Equal, raw, want);
-        eq_any = b.ins().bor(eq_any, next);
+    found
+}
+
+/// `values` (ascending, distinct) as windows of 64 consecutive integers: each
+/// window's least integer and the mask of which of its integers are listed.
+pub(super) fn windows(values: &[i64]) -> Vec<(i64, u64)> {
+    let mut windows: Vec<(i64, u64)> = Vec::new();
+    for &value in values {
+        match windows.last_mut() {
+            Some((base, mask)) if i128::from(value) - i128::from(*base) < 64 => {
+                *mask |= 1 << (value - *base);
+            }
+            _ => windows.push((value, 1)),
+        }
     }
-    if values.cofinite {
-        b.ins().icmp_imm_s(IntCC::Equal, eq_any, 0)
-    } else {
-        eq_any
-    }
+    windows
 }

@@ -383,6 +383,27 @@ impl JsonlBackend {
                 );
             },
         );
+        let routed_backend = Rc::clone(&backend);
+        telemetry.attach_raw_event3::<
+            crate::compiler2::World,
+            crate::compiler2::ExecutableKey,
+            crate::compiler2::callsite_dispatch::CallDestinations,
+            _,
+        >(
+            &["fz", "compiler2", "callsite", "routed"],
+            move |name, span_id, parent_span_id, world, executable, destinations| {
+                routed_backend.handle_raw_event(
+                    name,
+                    span_id,
+                    parent_span_id,
+                    crate::metadata! {
+                        world: crate::telemetry::opaque(world),
+                        executable: crate::telemetry::opaque(executable),
+                        destinations: crate::telemetry::opaque(destinations),
+                    },
+                );
+            },
+        );
         let refused_backend = Rc::clone(&backend);
         telemetry
             .attach_raw_event3::<crate::compiler2::World, crate::compiler2::Job, crate::compiler2::ActivationKey, _>(
@@ -805,6 +826,12 @@ impl JsonlBackend {
             backend,
             &["fz", "compiler2", "drive", "failed_unsettled"],
             "exit",
+        );
+        Self::install_raw_value::<crate::compiler2::DriveCpu>(
+            telemetry,
+            backend,
+            &["fz", "compiler2", "drive", "cpu"],
+            "cpu",
         );
         let timeout_backend = Rc::clone(backend);
         telemetry.attach_raw_event1::<Option<std::time::Duration>, _>(
@@ -1395,18 +1422,24 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "return_type", "defined"]
             | ["fz", "compiler2", "activation_analysis", "defined"]
             | ["fz", "compiler2", "callsite", "defined"]
+            // Lowering's routing decision: which executables a call can
+            // reach, in the order its plan tests them.
+            | ["fz", "compiler2", "callsite", "routed"]
             | ["fz", "compiler2", "drive"]
             | ["fz", "compiler2", "drive", "stalled"]
             | ["fz", "compiler2", "drive", "timed_out"]
+            | ["fz", "compiler2", "drive", "cpu"]
             | ["fz", "compiler2", "drive", "failed_unsettled"]
             | ["fz", "compiler2", "job"]
             | ["fz", "compiler2", "refusal", "held" | "withdrawn"]
             | ["fz", "compiler2", "job", "retired"]
             | ["fz", "compiler2", "job", "reparked"]
             | ["fz", "compiler2", "work_graph", "applied"]
-            | ["fz", "compiler2", "activation_inputs", "budget_collapsed"]
             | ["fz", "compiler2", "activation_inputs", "withdrawal_refused"]
             | ["fz", "compiler2", "type", "clash_folded"]
+            // What a body asks of its inputs: the reason two calls of one
+            // function are keyed as two activations, or as one.
+            | ["fz", "compiler2", "input_demand", "derived"]
             | ["fz", "compiler2", "work_graph", "quiesced"]
             | ["fz", "compiler2", "work_graph", "dependencies_moved"]
             | ["fz", "compiler2", "native_program", "list_retention"]
@@ -1466,6 +1499,19 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
     else {
         return;
     };
+    if ev.name == ["fz", "compiler2", "callsite", "routed"] {
+        if let (Some(executable), Some(destinations)) = (
+            ev.metadata
+                .get("executable")
+                .and_then(Value::downcast_ref::<crate::compiler2::ExecutableKey>),
+            ev.metadata
+                .get("destinations")
+                .and_then(Value::downcast_ref::<crate::compiler2::callsite_dispatch::CallDestinations>),
+        ) {
+            write_callsite_routed(out, world, executable, destinations);
+        }
+        return;
+    }
     if ev.name == ["fz", "compiler2", "callsite", "defined"] {
         if let Some(callsite) = ev
             .metadata
@@ -1544,9 +1590,11 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
     };
     match ev.name {
         ["fz", "compiler2", "return_type", "defined"] => {
-            out.push_str(",\"semantic\":{\"return\":");
-            write_optional_type(out, world, world.activation_return_evidence(activation));
-            out.push('}');
+            if let Some(answer) = world.activation_return_evidence(activation) {
+                out.push_str(",\"semantic\":{");
+                write_answer(out, world, answer);
+                out.push('}');
+            }
         }
         ["fz", "compiler2", "activation_analysis", "defined"] => {
             if let Some(analysis) = world.activation_analysis(activation) {
@@ -1598,23 +1646,44 @@ fn write_types(out: &mut String, world: &crate::compiler2::World, types: &[crate
     out.push(']');
 }
 
-fn write_optional_type(out: &mut String, world: &crate::compiler2::World, ty: Option<crate::compiler2::Ty>) {
-    match ty {
+/// What a return or a call answers: its type or `null`, and, unless that type
+/// is all it answers, why.
+fn write_answer(out: &mut String, world: &crate::compiler2::World, answer: crate::compiler2::PathResult) {
+    out.push_str("\"return\":");
+    match answer.value_so_far() {
         Some(ty) => write_str_lit(out, &world.types().display(&ty)),
         None => out.push_str("null"),
     }
+    if let crate::compiler2::PathResult::Value(_) = answer {
+        return;
+    }
+    let (kind, why) = answer.kind();
+    out.push_str(",\"return_kind\":");
+    write_str_lit(out, kind);
+    out.push_str(",\"return_why\":");
+    write_str_lit(out, why);
+}
+
+fn write_settled_return(out: &mut String, world: &crate::compiler2::World, returned: crate::compiler2::Ty) {
+    out.push_str("\"return\":");
+    write_str_lit(out, &world.types().display(&returned));
 }
 
 /// A reached callsite's published answer. The unresolved state renders as
-/// itself -- it is a value, not a gap in the stream (fz-kdt.69.2).
+/// itself -- it is a value, not a gap in the stream -- with what the call
+/// answers though no target is named.
 fn write_callsite_resolution(
     out: &mut String,
     world: &crate::compiler2::World,
-    resolution: &crate::compiler2::CallSiteResolution<crate::compiler2::CallSiteSummary>,
+    resolution: &crate::compiler2::CallSiteAnswer,
 ) {
-    match resolution.resolved() {
-        None => out.push_str("{\"unresolved\":true}"),
-        Some(summary) => write_callsite_summary(out, world, summary),
+    match resolution {
+        crate::compiler2::CallSiteAnswer::Unresolved(answer) => {
+            out.push_str("{\"unresolved\":true,");
+            write_answer(out, world, *answer);
+            out.push('}');
+        }
+        crate::compiler2::CallSiteAnswer::Resolved(summary) => write_callsite_summary(out, world, summary),
     }
 }
 
@@ -1623,10 +1692,23 @@ fn write_callsite_summary(
     world: &crate::compiler2::World,
     summary: &crate::compiler2::CallSiteSummary,
 ) {
-    out.push_str("{\"return\":");
-    write_optional_type(out, world, summary.return_ty);
-    out.push_str(",\"targets\":[");
-    for (index, target) in summary.targets.iter().enumerate() {
+    out.push('{');
+    write_answer(out, world, summary.return_ty);
+    out.push_str(",\"targets\":");
+    write_call_targets(out, world, &summary.targets, write_answer);
+    out.push('}');
+}
+
+/// `write_return` writes what these targets hold of their returns: what a walk
+/// was answered, or the type a settled target has.
+fn write_call_targets<R: Copy>(
+    out: &mut String,
+    world: &crate::compiler2::World,
+    targets: &[crate::compiler2::CallTargetSummary<R>],
+    write_return: fn(&mut String, &crate::compiler2::World, R),
+) {
+    out.push('[');
+    for (index, target) in targets.iter().enumerate() {
         if index > 0 {
             out.push(',');
         }
@@ -1661,11 +1743,40 @@ fn write_callsite_summary(
         out.push_str(if target.narrowed { "true" } else { "false" });
         out.push_str(",\"inputs\":");
         write_types(out, world, &target.surface_inputs);
-        out.push_str(",\"return\":");
-        write_optional_type(out, world, target.return_ty);
+        out.push(',');
+        write_return(out, world, target.return_ty);
         out.push('}');
     }
-    out.push_str("]}");
+    out.push(']');
+}
+
+/// Where lowering sends one callsite's calls: its destinations in the order
+/// the plan tests them, and how many questions the plan asks to choose.
+fn write_callsite_routed(
+    out: &mut String,
+    world: &crate::compiler2::World,
+    executable: &crate::compiler2::ExecutableKey,
+    destinations: &crate::compiler2::callsite_dispatch::CallDestinations,
+) {
+    use crate::compiler2::callsite_dispatch::CallRoute;
+    out.push_str(",\"semantic\":{\"callsite\":");
+    push_u64(out, u64::from(destinations.callsite.as_u32()));
+    write_executable_key(out, executable);
+    out.push_str(",\"route\":");
+    match &destinations.route {
+        CallRoute::None => out.push_str("\"none\",\"destinations\":[]"),
+        CallRoute::Direct(target) => {
+            out.push_str("\"direct\",\"destinations\":");
+            write_call_targets(out, world, std::slice::from_ref(target), write_settled_return);
+        }
+        CallRoute::Dispatch(dispatch) => {
+            out.push_str("\"dispatch\",\"tests\":");
+            push_u64(out, dispatch.plan.graph.test_count() as u64);
+            out.push_str(",\"destinations\":");
+            write_call_targets(out, world, &dispatch.targets, write_settled_return);
+        }
+    }
+    out.push('}');
 }
 
 fn write_name(out: &mut String, name: &[&'static str]) {
@@ -1927,6 +2038,10 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
         write_applied_step_body(out, step);
         out.push_str(",\"publishers_checked\":");
         push_u64(out, step.publishers_checked as u64);
+    } else if let Some(function) = opaque.downcast_ref::<crate::compiler2::FunctionId>() {
+        write_function_id(out, *function);
+    } else if let Some(demand) = opaque.downcast_ref::<crate::compiler2::InputDemand>() {
+        write_input_demand(out, demand);
     } else if let Some(key) = opaque.downcast_ref::<crate::compiler2::ActivationKey>() {
         write_activation_key(out, key);
     } else if let Some(key) = opaque.downcast_ref::<crate::compiler2::CallSiteKey>() {
@@ -2098,6 +2213,11 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
             out,
             timeout.map_or(0, |duration| duration.as_millis().min(u64::MAX as u128) as u64),
         );
+    } else if let Some(crate::compiler2::DriveCpu(spent)) = opaque.downcast_ref::<crate::compiler2::DriveCpu>() {
+        out.push(',');
+        write_str_lit(out, "cpu_ns");
+        out.push(':');
+        push_u64(out, spent.as_nanos().min(u64::MAX as u128) as u64);
     } else if let Some(exit) = opaque.downcast_ref::<crate::compiler2::FailedUnsettled>() {
         out.push(',');
         write_str_lit(out, "failure");
@@ -2217,12 +2337,12 @@ pub(crate) fn list_retention_counts(program: &crate::compiler2::BackendProgram) 
             continue;
         };
         construction_count += entries
-            .iter()
+            .values()
             .flat_map(|entry| &entry.steps)
             .filter(|step| matches!(step, crate::compiler2::BackendStep::List { retention: Some(_), .. }))
             .count() as u64;
         physical_capture_count += entries
-            .iter()
+            .values()
             .map(|entry| entry.physical_captures.len() as u64)
             .sum::<u64>();
     }
@@ -2254,8 +2374,14 @@ fn write_seat(out: &mut String, seat: Option<crate::compiler2::CycleSeat>) {
     push_u64(out, function.as_u32() as u64);
     out.push_str(",\"arrow\":");
     push_u64(out, arrow.as_u32() as u64);
-    out.push_str(",\"supplied\":");
-    push_u64(out, supplied.bits());
+    out.push_str(",\"supplied\":[");
+    for (at, slot) in supplied.positions().enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        push_u64(out, slot as u64);
+    }
+    out.push(']');
     out.push('}');
 }
 
@@ -2268,6 +2394,59 @@ fn write_id_field(out: &mut String, key: &'static str, id: u32) {
 
 fn write_source_owner(out: &mut String, code: crate::compiler2::SourceOwner) {
     write_id_field(out, "source_owner", code.as_u32());
+}
+
+/// A function's demand, axis by axis, one entry per semantic input.
+fn write_input_demand(out: &mut String, demand: &crate::compiler2::InputDemand) {
+    for (axis, slots) in [
+        ("local_dispatch", &demand.local_dispatch),
+        ("forwarded_dispatch", &demand.forwarded_dispatch),
+        ("returned", &demand.returned),
+    ] {
+        out.push(',');
+        write_str_lit(out, axis);
+        out.push_str(":[");
+        for (index, slot) in slots.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            write_dispatch_demand(out, slot);
+        }
+        out.push(']');
+    }
+}
+
+/// `"ignore"`, `"class"` and `"whole"` as words; a demand that descends as an
+/// object naming the descent.
+fn write_dispatch_demand(out: &mut String, demand: &crate::dispatch_matrix::demand::DispatchDemand) {
+    use crate::dispatch_matrix::demand::DispatchDemand;
+    let inner = |out: &mut String, descent: &'static str, demand: &DispatchDemand| {
+        out.push('{');
+        write_str_lit(out, descent);
+        out.push(':');
+        write_dispatch_demand(out, demand);
+        out.push('}');
+    };
+    match demand {
+        DispatchDemand::Ignore => write_str_lit(out, "ignore"),
+        DispatchDemand::Class => write_str_lit(out, "class"),
+        DispatchDemand::Whole => write_str_lit(out, "whole"),
+        DispatchDemand::ListShape(element) => inner(out, "list_shape", element),
+        DispatchDemand::ListCells(element) => inner(out, "list_cells", element),
+        DispatchDemand::MapValues(value) => inner(out, "map_values", value),
+        DispatchDemand::TupleFields(fields) => {
+            out.push_str("{\"tuple_fields\":{");
+            for (index, (field, demand)) in fields.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_str_lit(out, &field.to_string());
+                out.push(':');
+                write_dispatch_demand(out, demand);
+            }
+            out.push_str("}}");
+        }
+    }
 }
 
 fn write_module_id(out: &mut String, module: crate::compiler2::ModuleId) {
@@ -2356,16 +2535,25 @@ fn write_transport_layout_fields(out: &mut String, layout: crate::compiler2::tra
     }
 }
 
-fn write_callable_construction_target_key(out: &mut String, key: &crate::compiler2::CallableConstructionTargetKey) {
+fn write_callable_construction_key(out: &mut String, key: &crate::compiler2::CallableConstructionKey) {
     write_executable_key(out, &key.owner);
     write_id_field(out, "value", key.value.as_u32());
-    out.push_str(",\"surface\":[");
-    for (index, ty) in key.surface.inputs.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
+}
+
+fn write_callable_construction_targets_key(out: &mut String, key: &crate::compiler2::CallableConstructionTargetsKey) {
+    write_executable_key(out, &key.owner);
+    write_id_field(out, "value", key.value.as_u32());
+    out.push_str(",\"surfaces\":[");
+    for (index, surface) in key.surfaces.iter().enumerate() {
+        out.push_str(if index > 0 { ",{\"surface\":[" } else { "{\"surface\":[" });
+        for (slot, ty) in surface.inputs.iter().enumerate() {
+            if slot > 0 {
+                out.push(',');
+            }
+            note_named_type(*ty);
+            push_u64(out, ty.as_u32() as u64);
         }
-        note_named_type(*ty);
-        push_u64(out, ty.as_u32() as u64);
+        out.push_str("]}");
     }
     out.push(']');
 }
@@ -2501,11 +2689,13 @@ fn write_job_identity(out: &mut String, job: &crate::compiler2::Job) {
         Job::DeriveTypeDef(type_name) => write_type_name(out, type_name),
         Job::SeedRoot(root) => write_root_id(out, *root),
         Job::SeedActivation(key) | Job::AnalyzeActivation(key) => write_activation_key(out, key),
-        Job::DeriveExecutableFacts(key) | Job::DeriveRuntimeDemand(key) | Job::DeriveTransportLayout(key, _) => {
-            write_executable_key(out, key)
-        }
+        Job::DeriveExecutableFacts(key)
+        | Job::DeriveRuntimeDemand(key)
+        | Job::DeriveTransportLayout(key, _)
+        | Job::DeriveMaterializedExecutable(key) => write_executable_key(out, key),
         Job::DeriveExecutableReach(seed) => write_executable_reach_identity(out, seed),
-        Job::DeriveCallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
+        Job::DeriveCallableConstructionTargets(key) => write_callable_construction_targets_key(out, key),
+        Job::DeriveUnseenCaller(key) => write_callable_construction_key(out, key),
     }
 }
 
@@ -2553,8 +2743,8 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
             }
             out.push(']');
         }
-        FactKey::CallSiteTargets(key) => write_callsite_key_identity(out, key),
-        FactKey::CallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
+        FactKey::CallableConstructionTargets(key) => write_callable_construction_targets_key(out, key),
+        FactKey::UnseenCaller(key) => write_callable_construction_key(out, key),
         FactKey::Executable(key)
         | FactKey::ExecutableFacts(key)
         | FactKey::RuntimeDemandInput(key)
@@ -2562,7 +2752,9 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::TransportInputs(key)
         | FactKey::TransportReturn(key)
         | FactKey::TransportBody(key)
-        | FactKey::RuntimeDemandInputs(key) => write_executable_key(out, key),
+        | FactKey::RuntimeDemandInputs(key)
+        | FactKey::MaterializedExecutable(key)
+        | FactKey::ReturnReceivers(key) => write_executable_key(out, key),
         FactKey::ExecutableReach(seed) => write_executable_reach_identity(out, seed),
         FactKey::IncomingInputSlot(slot) => {
             write_executable_key(out, &slot.executable);
@@ -2769,7 +2961,6 @@ fn write_product_key_identity(out: &mut String, key: &crate::compiler2::ProductK
         ProductKey::RootBackendProduct(root) | ProductKey::NativeProgram(root) => write_root_id(out, *root),
         ProductKey::BackendExecutable(executable)
         | ProductKey::AbiExecutable(executable)
-        | ProductKey::MaterializedExecutable(executable)
         | ProductKey::ExecutableEffects(executable) => write_executable_key(out, executable),
         ProductKey::CallableConstruction(position) => {
             write_transport_position_field(out, position);
@@ -2811,6 +3002,7 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::TransportInputs(_) => "TransportInputs",
         FactKey::TransportReturn(_) => "TransportReturn",
         FactKey::TransportBody(_) => "TransportBody",
+        FactKey::MaterializedExecutable(_) => "MaterializedExecutable",
         FactKey::InputDemand(_) => "InputDemand",
         FactKey::RootEntry(_) => "RootEntry",
         FactKey::Activation(_) => "Activation",
@@ -2818,14 +3010,15 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::ActivationAnalyzed(_) => "ActivationAnalyzed",
         FactKey::ReturnType(_) => "ReturnType",
         FactKey::ReturnForInputs(..) => "ReturnForInputs",
-        FactKey::CallSiteTargets(_) => "CallSiteTargets",
         FactKey::Executable(_) => "Executable",
         FactKey::ExecutableFacts(_) => "ExecutableFacts",
-        FactKey::CallableConstructionTarget(_) => "CallableConstructionTarget",
+        FactKey::CallableConstructionTargets(_) => "CallableConstructionTargets",
+        FactKey::UnseenCaller(_) => "UnseenCaller",
         FactKey::RuntimeDemandInput(_) => "RuntimeDemandInput",
         FactKey::RuntimeDemand(_) => "RuntimeDemand",
         FactKey::RuntimeDemandInputs(_) => "RuntimeDemandInputs",
         FactKey::IncomingInputSlot(_) => "IncomingInputSlot",
+        FactKey::ReturnReceivers(_) => "ReturnReceivers",
     }
 }
 
@@ -2855,12 +3048,14 @@ pub(crate) fn job_kind(job: &crate::compiler2::Job) -> &'static str {
             TransportLayoutPart::Return => "DeriveTransportReturn",
             TransportLayoutPart::Body => "DeriveTransportBody",
         },
+        Job::DeriveMaterializedExecutable(_) => "DeriveMaterializedExecutable",
         Job::DeriveInputDemand(_) => "DeriveInputDemand",
         Job::SeedRoot(_) => "SeedRoot",
         Job::SeedActivation(_) => "SeedActivation",
         Job::AnalyzeActivation(_) => "AnalyzeActivation",
         Job::DeriveExecutableFacts(_) => "DeriveExecutableFacts",
-        Job::DeriveCallableConstructionTarget(_) => "DeriveCallableConstructionTarget",
+        Job::DeriveCallableConstructionTargets(_) => "DeriveCallableConstructionTargets",
+        Job::DeriveUnseenCaller(_) => "DeriveUnseenCaller",
         Job::DeriveRuntimeDemand(_) => "DeriveRuntimeDemand",
     }
 }

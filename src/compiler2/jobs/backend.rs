@@ -24,17 +24,17 @@ use super::super::artifact::{
     AbiReadyCallEdge, AbiReadyExecutable, BackendBody, BackendCallArg, BackendClause, BackendConstructionCapture,
     BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendEntryCapture,
     BackendEntryOrigin, BackendExecutable, BackendOpen, BackendProgram, BackendReturnFlow, BackendStep, BackendTail,
-    BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge,
-    DispatchCallArm,
+    BackendValueLayout, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge, DispatchCallArm,
 };
 use super::super::body::{
-    CallArg, CallSiteId, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
-    LoweredTail, OpenConstructor, ValueId,
+    CallArg, CallSiteId, ControlEntryId, ControlEntryOrigin, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail,
+    OpenConstructor, ValueId,
 };
 use super::super::drive::{FactKey, Job, emit_job_diagnostic};
 use super::super::env_projection::macro_env_module_name;
 use super::super::identity::{ActivationKey, ExecutableKey, ModuleId, RootId, RootKind};
 use super::super::key_read::{KeyRead, key_read, known_struct};
+use super::super::param_set::ParamSet;
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait};
 use super::super::transport::{
     BoundaryFacts, BoundaryId, CallableFacts, CallableId, ExecutableSymbol, PhysicalLaneSource, TransportPosition,
@@ -455,8 +455,9 @@ fn makes_an_atom_from_text(executable: &BackendExecutable) -> bool {
 
 /// The definitions still to wait for before the schemas of `candidates` can
 /// be decided. A module is a struct exactly when its definition declares one,
-/// so each module that can be defined is waited on until it is. A name
-/// nothing defines is not a struct, and nothing waits on it.
+/// so each module that can be defined is waited on until it has defined its
+/// struct, or all of itself when it declares none. A name nothing defines is
+/// not a struct, and nothing waits on it.
 fn undefined_modules(
     world: &mut World,
     context: &mut ProductReadContext<'_>,
@@ -464,7 +465,7 @@ fn undefined_modules(
 ) -> Vec<PullWait> {
     let mut waits = Vec::new();
     for &module in candidates {
-        if !world.can_be_defined(module) {
+        if !world.can_be_defined(module) || context.read_fact(world, FactUse::settled(FactKey::StructDefined(module))) {
             continue;
         }
         let defined = FactUse::settled(FactKey::ModuleDefined(module));
@@ -582,50 +583,45 @@ fn backend_call_edge(
 fn backend_entry_captures(
     world: &mut World,
     abi: &AbiReadyExecutable,
-    values: &[ValueId],
-    positions: &[TransportPosition],
+    entry: &LoweredEntry,
 ) -> Result<Vec<BackendEntryCapture>, FatalError> {
-    if values.len() != positions.len() {
-        return Err(FatalError);
-    }
-    values
-        .iter()
-        .zip(positions)
-        .map(|(value, position)| {
-            let layout = abi.transport.position_layouts.layout_at(position).ok_or(FatalError)?;
-            let TransportPosition::EntryCapture {
-                entry, capture_index, ..
-            } = position
-            else {
-                return Err(FatalError);
-            };
-            let ignored = abi
-                .materialized
-                .runtime_demand
-                .entry_capture_demands
-                .get(entry)
-                .and_then(|demands| demands.get(*capture_index))
-                .is_some_and(|demand| demand.is_ignore());
-            let contract = world
-                .layout_physical_lanes(layout)
-                .into_iter()
-                .filter(|physical| !ignored || physical.source == PhysicalLaneSource::Carrier)
-                .map(|physical| {
-                    let ty = world.lane(physical.lane).ty;
-                    (ty, super::super::artifact::AbiValueRepr::for_ty(world, ty))
-                })
-                .collect::<Vec<_>>();
-            Ok(BackendEntryCapture {
-                value: *value,
-                layout: super::super::artifact::BackendValueLayout {
-                    structural: layout.structural,
-                    carrier: layout.carrier,
-                    tys: contract.iter().map(|(ty, _)| *ty).collect(),
-                    reprs: contract.iter().map(|(_, repr)| *repr).collect(),
-                },
+    let mut captures = Vec::with_capacity(entry.captures.len());
+    entry.captures.iter().try_for_each(|capture| {
+        let owner = capture.owner();
+        let position = TransportPosition::EntryCapture {
+            executable: abi.transport.executable.clone(),
+            entry: owner.entry,
+            capture_index: owner.index,
+        };
+        let layout = abi.transport.position_layouts.layout_at(&position).ok_or(FatalError)?;
+        let ignored = abi
+            .materialized
+            .runtime_demand
+            .entry_capture_demands
+            .get(&owner.entry)
+            .and_then(|demands| demands.get(owner.index))
+            .is_some_and(|demand| demand.is_ignore());
+        let contract = world
+            .layout_physical_lanes(layout)
+            .into_iter()
+            .filter(|physical| !ignored || physical.source == PhysicalLaneSource::Carrier)
+            .map(|physical| {
+                let ty = world.lane(physical.lane).ty;
+                (ty, super::super::artifact::AbiValueRepr::for_ty(world, ty))
             })
-        })
-        .collect()
+            .collect::<Vec<_>>();
+        captures.push(BackendEntryCapture {
+            value: capture.value(),
+            layout: BackendValueLayout {
+                structural: layout.structural,
+                carrier: layout.carrier,
+                tys: contract.iter().map(|(ty, _)| *ty).collect(),
+                reprs: contract.iter().map(|(_, repr)| *repr).collect(),
+            },
+        });
+        Ok::<_, FatalError>(())
+    })?;
+    Ok(captures)
 }
 
 /// The check that refused to resolve a call's return flow, the position it
@@ -846,46 +842,38 @@ fn lower_backend_body(
             signature: signature.clone(),
         });
     }
-    match &abi.materialized.body {
-        LoweredBody::Clauses {
-            clauses,
-            entries,
-            generated,
-            ..
-        } => Ok(BackendBody::Clauses {
-            clauses: clauses
-                .iter()
-                .map(|clause| {
-                    Ok(BackendClause {
-                        span: clause.span,
-                        params: clause.params.clone(),
-                        arguments: clause.arguments.clone(),
-                        entry: clause.entry,
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-            entries: entries
-                .iter()
-                .enumerate()
-                .map(|(index, entry)| lower_backend_entry(lowerer, abi, index, entry))
-                .collect::<Result<Vec<_>, _>>()?,
-            generated: generated.clone(),
-        }),
-    }
+    let body = &abi.materialized.body;
+    Ok(BackendBody::Clauses {
+        clauses: body
+            .clauses
+            .iter()
+            .map(|clause| BackendClause {
+                span: clause.span,
+                params: clause.params.clone(),
+                arguments: clause.arguments.clone(),
+                entry: clause.entry,
+            })
+            .collect(),
+        entries: body
+            .entries
+            .iter()
+            .map(|(id, entry)| Ok((id, lower_backend_entry(lowerer, abi, id, entry)?)))
+            .collect::<Result<_, _>>()?,
+        generated: body.generated.clone(),
+    })
 }
 
 fn lower_backend_entry(
     lowerer: &mut BackendLowerer<'_, '_, impl crate::telemetry::Telemetry>,
     abi: &AbiReadyExecutable,
-    entry_index: usize,
+    entry_id: ControlEntryId,
     entry: &LoweredEntry,
 ) -> Result<BackendEntry, FatalError> {
-    let capture_positions = lowerer.capture_positions_for_entry(abi, entry);
     Ok(BackendEntry {
         span: entry.span,
-        origin: lower_entry_origin(abi, entry_index, entry, &lowerer.return_endpoints),
+        origin: lower_entry_origin(abi, entry_id, entry, &lowerer.return_endpoints),
         params: entry.params.clone(),
-        captures: backend_entry_captures(lowerer.world, abi, &entry.captures, &capture_positions)?,
+        captures: backend_entry_captures(lowerer.world, abi, entry)?,
         physical_captures: entry.physical_captures.clone(),
         physical_params: entry.physical_params.clone(),
         steps: entry
@@ -893,14 +881,14 @@ fn lower_backend_entry(
             .iter()
             .map(|step| lowerer.lower_step(step))
             .collect::<Result<Vec<_>, _>>()?,
-        tail: lower_backend_tail(lowerer, abi, entry_index, &entry.tail)?,
+        tail: lower_backend_tail(lowerer, abi, entry_id, &entry.tail)?,
     })
 }
 
 fn lower_backend_tail(
     lowerer: &mut BackendLowerer<'_, '_, impl crate::telemetry::Telemetry>,
     abi: &AbiReadyExecutable,
-    entry_index: usize,
+    entry_id: ControlEntryId,
     tail: &LoweredTail,
 ) -> Result<BackendTail, FatalError> {
     Ok(match tail {
@@ -926,7 +914,7 @@ fn lower_backend_tail(
                 value: *value,
                 callsite: *callsite,
                 target: backend_call_edge(edge.target(), &lowerer.return_endpoints)
-                    .map_err(|refusal| lowerer.refuse_tail(entry_index, refusal))?,
+                    .map_err(|refusal| lowerer.refuse_tail(entry_id, refusal))?,
                 selector: callee.module_value(),
                 args: lowerer.lower_call_args(abi, *callsite, None, args)?,
                 dest: dest.clone(),
@@ -958,7 +946,7 @@ fn lower_backend_tail(
                 return_flow: symbolic_call_edge_return_flow(target)
                     .map(|flow| resolve_return_flow(flow, &lowerer.return_endpoints))
                     .transpose()
-                    .map_err(|refusal| lowerer.refuse_tail(entry_index, refusal))?,
+                    .map_err(|refusal| lowerer.refuse_tail(entry_id, refusal))?,
             }
         }
         LoweredTail::If {
@@ -987,7 +975,9 @@ fn lower_backend_tail(
             dest: receive.dest.clone(),
         })),
         LoweredTail::Unreachable => BackendTail::Unreachable,
-        LoweredTail::Try { body, handler, bottom } => BackendTail::Try {
+        LoweredTail::Try {
+            body, handler, bottom, ..
+        } => BackendTail::Try {
             body: *body,
             handler: *handler,
             bottom: *bottom,
@@ -1012,7 +1002,7 @@ struct BackendLowerer<'a, 'tel, T: crate::telemetry::Telemetry> {
     return_endpoints: ReturnEndpoints<'a>,
     constructions: ValueMap<TransportPosition>,
     /// What each callee a shared argument reaches does to its parameters.
-    borrows: HashMap<ExecutableKey, BorrowedParams>,
+    borrows: HashMap<ExecutableKey, ParamSet>,
 }
 
 impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
@@ -1024,7 +1014,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
         value_types: &'a ValueMap<Ty>,
         return_endpoints: ReturnEndpoints<'a>,
         constructions: ValueMap<TransportPosition>,
-        borrows: HashMap<ExecutableKey, BorrowedParams>,
+        borrows: HashMap<ExecutableKey, ParamSet>,
     ) -> Self {
         Self {
             world,
@@ -1038,28 +1028,15 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
         }
     }
 
-    fn refuse_tail(&self, entry_index: usize, refusal: Box<ReturnFlowRefusal>) -> FatalError {
+    fn refuse_tail(&self, entry_id: ControlEntryId, refusal: Box<ReturnFlowRefusal>) -> FatalError {
         incomplete_backend_program(
             self.telemetry,
             self.root_id,
-            format!("symbolic backend entry {entry_index} tail is incomplete: {refusal}"),
+            format!(
+                "symbolic backend entry {} tail is incomplete: {refusal}",
+                entry_id.as_u32()
+            ),
         )
-    }
-
-    fn capture_positions_for_entry(
-        &self,
-        executable: &AbiReadyExecutable,
-        entry: &LoweredEntry,
-    ) -> Vec<super::super::transport::TransportPosition> {
-        entry
-            .capture_owners
-            .iter()
-            .map(|owner| super::super::transport::TransportPosition::EntryCapture {
-                executable: executable.transport.executable.clone(),
-                entry: executable.materialized.original_entry_id(owner.entry),
-                capture_index: owner.index,
-            })
-            .collect()
     }
 
     fn lower_step(&mut self, step: &LoweredStep) -> Result<BackendStep, FatalError> {
@@ -1411,9 +1388,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
 /// The callees that receive an argument the body marks shared, which are the
 /// executables whose borrows decide whether the mark stays.
 fn shared_argument_callees(executable: &AbiReadyExecutable) -> Vec<ExecutableKey> {
-    let LoweredBody::Clauses { entries, .. } = &executable.materialized.body;
     let mut callees = Vec::new();
-    for entry in entries {
+    for entry in executable.materialized.body.entries.values() {
         let LoweredTail::DirectCall { callsite, args, .. } = &entry.tail else {
             continue;
         };
@@ -1432,13 +1408,10 @@ fn shared_argument_callees(executable: &AbiReadyExecutable) -> Vec<ExecutableKey
 
 fn lower_entry_origin(
     executable: &AbiReadyExecutable,
-    entry_index: usize,
+    entry_id: ControlEntryId,
     entry: &LoweredEntry,
     endpoints: &ReturnEndpoints<'_>,
 ) -> BackendEntryOrigin {
-    let entry_id = executable
-        .materialized
-        .original_entry_id(ControlEntryId::from_u32(entry_index as u32));
     if let ControlEntryOrigin::DeliveredResume { value } = entry.origin {
         let position = TransportPosition::ResumePayload {
             executable: executable.transport.executable.clone(),
@@ -1450,7 +1423,7 @@ fn lower_entry_origin(
         if matches!(entry.tail, LoweredTail::Unreachable) {
             return BackendEntryOrigin::Branch;
         }
-        panic!("resume entry {entry_index} should have a settled transport position: {entry:?}");
+        panic!("resume {entry_id:?} should have a settled transport position: {entry:?}");
     }
     if matches!(entry.tail, LoweredTail::Unreachable) {
         return BackendEntryOrigin::Branch;
@@ -1505,7 +1478,7 @@ fn collect_executable_atoms(world: &mut World, executable: &BackendExecutable, n
             names.raises(signature.raises.as_deref());
         }
         BackendBody::Clauses { entries, .. } => {
-            for entry in entries {
+            for entry in entries.values() {
                 collect_entry_atoms(world, entry, names);
             }
         }
@@ -1517,11 +1490,11 @@ fn slot_of(fields: &[String], field: &str) -> Option<u32> {
 }
 
 fn collect_entry_atoms(world: &mut World, entry: &BackendEntry, names: &mut ExecutableNames) {
-    collect_step_atoms(world, &entry.steps, names);
+    collect_step_atoms(&entry.steps, names);
     collect_tail_atoms(world, &entry.tail, names);
 }
 
-fn collect_step_atoms(_world: &mut World, steps: &[BackendStep], names: &mut ExecutableNames) {
+fn collect_step_atoms(steps: &[BackendStep], names: &mut ExecutableNames) {
     for step in steps {
         match step {
             BackendStep::Const { literal, .. } => {
@@ -1641,6 +1614,7 @@ fn collect_region_atoms(world: &mut World, region: &Region<Ty>, names: &mut Exec
         | Region::MapKeyPresent {
             key: ComparisonValue::Pinned(_) | ComparisonValue::Subject(_),
         }
+        | Region::IntegerIn(_)
         | Region::TupleArity(_)
         | Region::Arity(_)
         | Region::MapSize(_)
@@ -1653,26 +1627,14 @@ fn collect_region_atoms(world: &mut World, region: &Region<Ty>, names: &mut Exec
 }
 
 fn collect_guard_atoms(world: &mut World, expr: &PatternGuardExpr<Ty>, names: &mut ExecutableNames) {
-    match expr {
-        PatternGuardExpr::Const(value) => collect_dispatch_const_atoms(value, names),
-        PatternGuardExpr::EmptyList => {}
-        PatternGuardExpr::Unary { expr, .. } => collect_guard_atoms(world, expr, names),
-        PatternGuardExpr::Binary { lhs, rhs, .. } => {
-            collect_guard_atoms(world, lhs, names);
-            collect_guard_atoms(world, rhs, names);
-        }
-        PatternGuardExpr::Dispatch { inputs, dispatch, .. } => {
-            for input in inputs {
-                collect_guard_atoms(world, input, names);
-            }
-            collect_guard_dispatch_atoms(world, dispatch, names);
-        }
-        PatternGuardExpr::Extern { args, .. } => {
-            for arg in args {
-                collect_guard_atoms(world, arg, names);
-            }
-        }
-        PatternGuardExpr::Subject(_) | PatternGuardExpr::Pinned(_) | PatternGuardExpr::Fails => {}
+    if let PatternGuardExpr::Const(value) = expr {
+        collect_dispatch_const_atoms(value, names);
+    }
+    for operand in expr.operands() {
+        collect_guard_atoms(world, operand, names);
+    }
+    if let PatternGuardExpr::Dispatch { dispatch, .. } = expr {
+        collect_guard_dispatch_atoms(world, dispatch, names);
     }
 }
 

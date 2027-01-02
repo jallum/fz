@@ -1,5 +1,6 @@
 use crate::dispatch_matrix::demand::DispatchDemand;
 
+use super::body::HandlerBinds;
 use super::definition_time;
 use super::identity::{DeclaredCallableKind, Raised};
 use super::keying::{BodyKeying, InputDemand};
@@ -10,7 +11,6 @@ use super::{
     FactKey, FunctionBody, FunctionSource, Job, ModuleId, ModuleInterface, Namespace, NamespaceSymbol, RootId,
     TypeName, Types, World, parse_quoted_program,
 };
-use crate::ast::Attribute;
 use crate::compiler2::drive::{DependencyKey, JobEffects};
 use crate::compiler2::identity::FunctionId;
 use crate::modules::identity::ModuleName;
@@ -55,7 +55,7 @@ fn private_extern_is_lexically_callable_but_absent_from_module_interface() {
         .find(|callable| callable.matches_name_arity("call_abs", 1))
         .expect("public wrapper")
         .function;
-    let namespace = world.function_source(wrapper).expect("wrapper source").namespace;
+    let namespace = world.function_source(wrapper).expect("wrapper source").namespace();
     let NamespaceSymbol::Function(private) = world
         .lookup_namespace(namespace, "abs")
         .expect("lexical private extern")
@@ -547,16 +547,9 @@ fn compiler2_resolve_spec_resolves_types_shapes_and_constraints_against_the_capt
         "demanding the function should derive its function surface on demand",
     );
     let (source, surface) = world.function_definition(function);
-    let spec = surface
-        .attrs
-        .iter()
-        .find_map(|attr| match attr {
-            Attribute::Spec(spec) => Some(spec.clone()),
-            _ => None,
-        })
-        .expect("tkf_f declares an @spec");
+    let spec = surface.specs.first().expect("tkf_f declares an @spec").clone();
     let resolved = world
-        .resolve_spec(source.namespace, &spec)
+        .resolve_spec(source.namespace(), &spec)
         .expect("the spec resolves against the function's captured namespace");
 
     // Expected hard types, rendered through the same interner for a format-
@@ -682,7 +675,7 @@ fn compiler2_activation_inputs_are_distinct_from_the_canonical_activation_key() 
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -732,7 +725,7 @@ fn compiler2_an_evidence_row_folds_a_self_nested_closure_the_way_its_key_does() 
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -781,7 +774,7 @@ fn compiler2_recursive_activation_key_ignores_accumulator_list_shape() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -825,7 +818,7 @@ fn compiler2_recursive_activation_key_ignores_tuple_accumulator_list_shape() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -879,7 +872,7 @@ fn whole_input_evidence_keeps_wrapped_cells_and_forgets_unobserved_summary_heads
         BodyKeying {
             recursive: false,
             consumes_callable_identity: false,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         },
     );
@@ -918,7 +911,7 @@ fn compiler2_activation_input_join_is_quiet_for_absorbed_list_evidence() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1009,7 +1002,7 @@ fn compiler2_activation_analysis_preserves_prior_input_frontier() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1019,7 +1012,7 @@ fn compiler2_activation_analysis_preserves_prior_input_frontier() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1077,7 +1070,7 @@ fn compiler2_recursive_list_shape_key_accepts_joined_list_family_evidence() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1116,7 +1109,7 @@ fn a_repeated_activation_input_contribution_refolds_nothing() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1172,7 +1165,7 @@ fn compiler2_activation_inputs_retract_one_publishers_stale_contribution() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1261,7 +1254,7 @@ fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
                 cycle_inputs_bounded: false,
                 recursive: true,
                 consumes_callable_identity: false,
-                cycle_supplied: 0,
+                cycle_supplied: crate::compiler2::ParamSet::default(),
             },
         );
         world.define_input_demand(recursive, unforwarded_demand(vec![DispatchDemand::Ignore]));
@@ -1286,7 +1279,8 @@ fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
             input
         });
         publish(&mut world, recursive, echo);
-        super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&key, Some(echo));
+        super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+            .define_activation_return(&key, super::semantic::PathResult::Value(echo));
         assert_eq!(
             world.activation_input_alternatives(&key).unwrap().rows().len(),
             2 + usize::from(surviving_seed == Some("live")),
@@ -1303,7 +1297,7 @@ fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
 
         assert_eq!(
             world.activation_return_evidence(&key),
-            Some(echo),
+            Some(super::semantic::PathResult::Value(echo)),
             "a fresh withdrawal preserves the published return during re-analysis",
         );
         if surviving == Some(withdrawn) {
@@ -1344,7 +1338,8 @@ fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
         (second, first, b, a)
     };
     let echo = world.types_mut().atom_lit("echo");
-    super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&retained, Some(echo));
+    super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+        .define_activation_return(&retained, super::semantic::PathResult::Value(echo));
     world.complete_job(
         Job::AnalyzeActivation(retained.clone()),
         JobEffects {
@@ -1353,7 +1348,8 @@ fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
         },
     );
     world.submit_code(Some("additional.fz".into()), "def additional(), do: 1".into());
-    super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&fresh, Some(echo));
+    super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+        .define_activation_return(&fresh, super::semantic::PathResult::Value(echo));
 
     let publisher = Job::AnalyzeActivation(world.activation_key(root, publisher, &[]));
     world.complete_job(
@@ -1383,7 +1379,10 @@ fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
         },
     );
 
-    assert_eq!(world.activation_return_evidence(&fresh), Some(echo));
+    assert_eq!(
+        world.activation_return_evidence(&fresh),
+        Some(super::semantic::PathResult::Value(echo))
+    );
     assert_eq!(
         world.activation_return_evidence(&retained),
         None,
@@ -1405,7 +1404,7 @@ fn compiler2_correlated_activation_input_rows_stay_alternatives() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1486,7 +1485,7 @@ fn compiler2_withdrawing_a_publisher_retracts_only_its_rows() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1531,55 +1530,6 @@ fn compiler2_withdrawing_a_publisher_retracts_only_its_rows() {
     );
 }
 
-/// The alternatives antichain is finite by construction — past
-/// `ACTIVATION_INPUT_ROW_BUDGET` rows it widens to its single column-wise
-/// joined row.
-#[test]
-fn compiler2_activation_input_rows_widen_past_the_budget() {
-    let _tel = ConfiguredTelemetry::new();
-    let mut world = World::new();
-    let root = world.submit_root(None, "main".to_string(), 0, super::ExecutableNeed::Value);
-    let function = world.reference_function(ModuleId::GLOBAL, "loop", 1);
-    assert!(world.define_body_keying(
-        function,
-        BodyKeying {
-            recursive: false,
-            consumes_callable_identity: true,
-            cycle_supplied: 0,
-            cycle_inputs_bounded: false,
-        }
-    ));
-    assert!(world.define_input_demand(function, unforwarded_demand(vec![DispatchDemand::Whole])));
-
-    let inputs = (0..=super::semantic::ACTIVATION_INPUT_ROW_BUDGET)
-        .map(|index| world.types_mut().atom_lit(&format!("row_{index}")))
-        .collect::<Vec<_>>();
-    let key = world.activation_key(root, function, &[inputs[0]]);
-
-    world.complete_job(
-        Job::SeedRoot(root),
-        JobEffects {
-            activation_input_contributions: inputs.iter().map(|input| (key.clone(), vec![*input].into())).collect(),
-            ..JobEffects::default()
-        },
-    );
-
-    let alternatives = world
-        .activation_input_alternatives(&key)
-        .expect("budget-overflowing contributions should still publish")
-        .clone();
-    assert_eq!(
-        alternatives.rows().len(),
-        1,
-        "past the row budget the antichain should widen to one joined row",
-    );
-    assert_eq!(
-        alternatives.rows()[0].columns(),
-        alternatives.joined(),
-        "the widened row should be the joined projection itself",
-    );
-}
-
 #[test]
 fn compiler2_waiting_job_keeps_activation_input_contributions() {
     let _tel = ConfiguredTelemetry::new();
@@ -1591,7 +1541,7 @@ fn compiler2_waiting_job_keeps_activation_input_contributions() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1648,7 +1598,7 @@ fn terminal_unresolved_inventory_uses_semantic_order_across_type_mint_histories(
                 super::ActivationKey::from_inputs(root, function, &[non_empty], world.types_mut());
             (list, non_empty, list_activation, non_empty_activation)
         };
-        assert_eq!(world.types().display(&list), world.types().display(&non_empty));
+        assert_ne!(list, non_empty);
         let raw_order = list_activation.arrow < non_empty_activation.arrow;
         let list_fact = FactKey::Executable(super::ExecutableKey {
             activation: list_activation,
@@ -1978,7 +1928,10 @@ fn compiler2_protocol_impl_discovered_after_first_pass_rewakes_the_callsite() {
     let function = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let main_key = world.activation_key(root, function, &[]);
     assert!(
-        world.activation_return(&main_key).is_none(),
+        matches!(
+            world.activation_return(&main_key),
+            Some(super::semantic::PathResult::NeverReturns(_))
+        ),
         "no `defimpl` exists yet: main's call to Integerish.id cannot resolve a return type",
     );
 
@@ -1996,7 +1949,10 @@ fn compiler2_protocol_impl_discovered_after_first_pass_rewakes_the_callsite() {
     );
 
     assert!(
-        world.activation_return(&main_key).is_some(),
+        matches!(
+            world.activation_return(&main_key),
+            Some(super::semantic::PathResult::Value(_))
+        ),
         "the callsite's standing subscription on ProtocolImplProviders(Integerish) should have re-woken \
          main's analysis once the `defimpl` was discovered, resolving its return type",
     );
@@ -2315,13 +2271,8 @@ fn compiler2_demand_leaves_a_blocked_producer_alone_even_when_it_is_rebased() {
 /// silence about it is MISSING EVIDENCE, not proof the call is gone: it
 /// survives a conclusion that omits it, and only a REBASED conclusion —
 /// re-derived from ground that genuinely narrowed — may withdraw it.
-///
-/// A callsite's `CallSiteTargets` is published for every callsite the walk
-/// REACHES, unresolved and all, so silence about one IS knowledge: the walk
-/// no longer reaches it, and any conclusion withdraws it. Nothing about that
-/// kind is preservable.
 #[test]
-fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
+fn only_a_rebased_analysis_can_withdraw_an_activation_by_omitting_it() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
     let root = world.submit_root(None, "main".to_string(), 0, super::ExecutableNeed::Value);
@@ -2329,14 +2280,9 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
     let callee = world.reference_function(ModuleId::GLOBAL, "callee", 0);
     let caller_key = super::identity::ActivationKey::from_inputs(root, caller, &[], world.types_mut());
     let callee_key = super::identity::ActivationKey::from_inputs(root, callee, &[], world.types_mut());
-    let callsite = super::semantic::CallSiteKey {
-        activation: caller_key.clone(),
-        callsite: super::body::CallSiteId::from_u32(0),
-    };
     let analyze = Job::AnalyzeActivation(caller_key);
     let ground = FactKey::LoweredBody(caller);
     let activation_claim = FactKey::Activation(callee_key);
-    let edge_claims = [FactKey::CallSiteTargets(callsite)];
 
     let lower = |world: &mut World| {
         world.complete_job(
@@ -2361,18 +2307,14 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
     };
 
     lower(&mut world);
-    let mut first = vec![activation_claim.clone()];
-    first.extend(edge_claims.iter().cloned());
-    analyze_publishing(&mut world, first.clone(), first);
-    let published = world.fact_revision(&activation_claim);
-    assert!(
-        published.is_some() && edge_claims.iter().all(|fact| world.has_fact(fact)),
-        "the first conclusion should publish every claim",
+    analyze_publishing(
+        &mut world,
+        vec![activation_claim.clone()],
+        vec![activation_claim.clone()],
     );
-
-    // A rerun that still reaches the callee but no longer reaches the
-    // callsite. Nothing about the ground moved.
-    let paused = analyze_publishing(&mut world, vec![activation_claim.clone()], Vec::new());
+    let published = world.fact_revision(&activation_claim);
+    assert!(published.is_some());
+    let paused = analyze_publishing(&mut world, Vec::new(), Vec::new());
     assert_eq!(
         world.fact_revision(&activation_claim),
         published,
@@ -2393,14 +2335,6 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
         "a preserved claim must rebase nobody: {:?}",
         paused.step.wakes,
     );
-    for fact in &edge_claims {
-        assert!(
-            !world.has_fact(fact),
-            "every reached callsite publishes an edge, so omitting {fact:?} is knowledge and \
-             withdraws it",
-        );
-    }
-
     // Now the ground actually shifts: the body is re-lowered, which is a
     // replacing fact's content change and so a ground shift for its readers.
     lower(&mut world);
@@ -2427,84 +2361,6 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
         1,
         "the withdrawn claim must be reported as a retraction: {:?}",
         withdrawn.step.changed,
-    );
-}
-
-/// fz-kdt.69.2: the third state moves the way a fact must. Re-emitting
-/// `Unresolved` is quiet — no revision, no wake, so the extra publication a
-/// total-emission walk makes costs the schedule nothing — while
-/// unresolved -> resolved is a real content change that reaches every reader
-/// subscribed to the edge.
-#[test]
-fn resolving_a_published_unresolved_edge_wakes_its_readers() {
-    let _tel = ConfiguredTelemetry::new();
-    let mut world = World::new();
-    let root = world.submit_root(None, "main".to_string(), 0, super::ExecutableNeed::Value);
-    let caller = world.reference_function(ModuleId::GLOBAL, "caller", 0);
-    let callee = world.reference_function(ModuleId::GLOBAL, "callee", 0);
-    let caller_key = super::identity::ActivationKey::from_inputs(root, caller, &[], world.types_mut());
-    let reader_key = super::identity::ActivationKey::from_inputs(root, callee, &[], world.types_mut());
-    let callsite = super::semantic::CallSiteKey {
-        activation: caller_key.clone(),
-        callsite: super::body::CallSiteId::from_u32(0),
-    };
-    let edge = FactKey::CallSiteTargets(callsite.clone());
-    let analyze = Job::AnalyzeActivation(caller_key);
-    let reader = Job::AnalyzeActivation(reader_key);
-
-    let publish = |world: &mut World, resolution: super::semantic::CallSiteResolution<super::CallSiteSummary>| {
-        let changed =
-            world.define_callsite_targets(callsite.clone(), super::semantic::CallSiteTargets::of(&resolution));
-        let completion = world.complete_job(
-            analyze.clone(),
-            JobEffects {
-                outputs: vec![edge.clone()],
-                changed: changed.then(|| edge.clone()).into_iter().collect(),
-                ..JobEffects::default()
-            },
-        );
-        (changed, completion)
-    };
-
-    let (first, _) = publish(&mut world, super::semantic::CallSiteResolution::Unresolved);
-    assert!(first, "a reached callsite's first edge is a content change");
-    world.complete_job(
-        reader.clone(),
-        JobEffects {
-            reads: vec![FactUse::current(edge.clone())],
-            ..JobEffects::default()
-        },
-    );
-
-    let (repeat, quiet) = publish(&mut world, super::semantic::CallSiteResolution::Unresolved);
-    assert!(!repeat, "re-emitting the same unresolved edge must move no revision");
-    assert!(
-        !quiet.step.wakes.iter().any(|wake| wake.job == reader),
-        "and must wake nobody: {:?}",
-        quiet.step.wakes,
-    );
-
-    let resolved = super::semantic::CallSiteResolution::Resolved(super::CallSiteSummary {
-        last_resort: None,
-        targets: vec![super::CallTargetSummary {
-            selector: None,
-            narrowed: false,
-            callee: super::SelectedCallee::ProviderBoundary(callee),
-            surface_inputs: Vec::new(),
-            activation: None,
-            activation_inputs: None,
-            extern_params: None,
-            extern_projects: None,
-            return_ty: None,
-        }],
-        return_ty: None,
-    });
-    let (grew, wake) = publish(&mut world, resolved);
-    assert!(grew, "unresolved -> resolved is a content change");
-    assert!(
-        wake.step.wakes.iter().any(|wake| wake.job == reader),
-        "and it must reach the readers subscribed to the edge: {:?}",
-        wake.step.wakes,
     );
 }
 
@@ -2709,6 +2565,24 @@ fn named_module(world: &mut World, name: &str) -> ModuleId {
     world.reference_module(crate::modules::identity::ModuleName::from_segments(vec![name.into()]))
 }
 
+/// `name`, with its `defexception` declaring `fields` published.
+fn defined_exception(world: &mut World, name: &str, fields: &[&str]) -> ModuleId {
+    let module = named_module(world, name);
+    let fields = std::iter::once(EXCEPTION_FIELD)
+        .chain(fields.iter().copied())
+        .map(str::to_string)
+        .collect();
+    world.define_struct_def(
+        module,
+        super::structdef::StructDef {
+            fields,
+            defaults: Default::default(),
+            span: crate::source::Span::DUMMY,
+        },
+    );
+    module
+}
+
 /// A struct of `module` flagged as an exception, carrying `fields` besides.
 fn exception_of(world: &mut World, module: ModuleId, fields: &[(&str, super::types::Ty)]) -> super::types::Ty {
     let flag = world.types_mut().bool_lit(true);
@@ -2718,9 +2592,10 @@ fn exception_of(world: &mut World, module: ModuleId, fields: &[(&str, super::typ
     world.struct_value_ty(module, &names, &tys)
 }
 
-/// The raisable fact only grows, so a raise already recorded changes nothing
-/// and wakes no reader. An exception is asked for its message through its
-/// module, so recording one also makes that module one a value can name.
+/// A handler reads what a program can raise, so a raise already recorded
+/// changes nothing it reads and wakes no reader. An exception is asked for its
+/// message through its module, so recording one also makes that module one a
+/// value can name.
 #[test]
 fn a_raise_is_news_once_and_makes_its_exception_nameable() {
     let mut world = World::new();
@@ -2728,12 +2603,14 @@ fn a_raise_is_news_once_and_makes_its_exception_nameable() {
     let key_error = named_module(&mut world, "KeyError");
 
     let mut changed = Vec::new();
-    world.note_raisable(root, RaiseKind::Error, Raised::Exception(key_error), &mut changed);
+    let raised = Raised::Declared(key_error);
+    world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
     assert_eq!(changed, [FactKey::NameableModules, FactKey::Raisable(root)]);
     assert!(world.nameable_modules().any(|module| module == key_error));
 
     let mut changed = Vec::new();
-    world.note_raisable(root, RaiseKind::Error, Raised::Exception(key_error), &mut changed);
+    let raised = Raised::Declared(key_error);
+    world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
     assert_eq!(changed, [], "the same raise again is not news");
 
     let mut changed = Vec::new();
@@ -2742,6 +2619,162 @@ fn a_raise_is_news_once_and_makes_its_exception_nameable() {
     let mut changed = Vec::new();
     world.note_raisable(root, RaiseKind::Throw, Raised::Anything, &mut changed);
     assert_eq!(changed, []);
+}
+
+/// A handler reads the union of the shapes a program can raise, so a raise
+/// whose shape that union already covers changes nothing a handler reads: it
+/// is no news, wakes no reader, and leaves the handler's type as it was.
+#[test]
+fn a_raise_a_known_shape_already_covers_is_not_news() {
+    let mut world = World::new();
+    let root = RootId::for_test(0);
+    let key_error = named_module(&mut world, "KeyError");
+    let int = world.types_mut().int();
+    let any_key_error = exception_of(&mut world, key_error, &[]);
+    let with_key = exception_of(&mut world, key_error, &[("key", int)]);
+
+    let mut changed = Vec::new();
+    for raised in world.raised_by(&any_key_error) {
+        world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+    }
+    assert_eq!(changed, [FactKey::NameableModules, FactKey::Raisable(root)]);
+    let handed = world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every);
+
+    let mut changed = Vec::new();
+    for raised in world.raised_by(&with_key) {
+        world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+    }
+    assert_eq!(
+        changed,
+        [],
+        "a KeyError that proves `key` is already a KeyError a handler is handed"
+    );
+    assert_eq!(world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every), handed);
+}
+
+/// A raise of a shape the program's runtime raises already hand over changes
+/// nothing a handler reads, once the declaration says what they hold. Until
+/// then nothing says it, so the shape is kept.
+#[test]
+fn a_raise_its_declaration_already_covers_is_not_news() {
+    let root = RootId::for_test(0);
+    let news_of_a_built_key_error = |world: &mut World, key_error: ModuleId| {
+        let any = world.types_mut().any();
+        let flag = world.types_mut().bool_lit(true);
+        let names = [EXCEPTION_FIELD, "key"].map(str::to_string);
+        let built = world.struct_literal_ty(key_error, &names, &[flag, any]);
+        world.note_raisable(root, RaiseKind::Error, Raised::Declared(key_error), &mut Vec::new());
+        let mut changed = Vec::new();
+        for raised in world.raised_by(&built) {
+            world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+        }
+        changed
+    };
+
+    let mut world = World::new();
+    let key_error = defined_exception(&mut world, "KeyError", &["key"]);
+    assert_eq!(news_of_a_built_key_error(&mut world, key_error), []);
+
+    let mut world = World::new();
+    let key_error = named_module(&mut world, "KeyError");
+    assert_eq!(
+        news_of_a_built_key_error(&mut world, key_error),
+        [FactKey::Raisable(root)]
+    );
+}
+
+/// A runtime raise of an exception some raise already hands over changes
+/// nothing a handler reads, so no handler waits on its definition. Before the
+/// definition publishes, only a shape that covers every exception of the
+/// module is known to cover it.
+#[test]
+fn a_runtime_raise_a_known_shape_already_covers_is_not_news() {
+    let root = RootId::for_test(0);
+    let news_after_a_raise_of = |world: &mut World, key_error: ModuleId, raised: super::types::Ty| {
+        for raised in world.raised_by(&raised) {
+            world.note_raisable(root, RaiseKind::Error, raised, &mut Vec::new());
+        }
+        let mut changed = Vec::new();
+        world.note_raisable(root, RaiseKind::Error, Raised::Declared(key_error), &mut changed);
+        let waits = world
+            .raisable_declarations(root, RaiseKind::Error, &HandlerBinds::Every)
+            .count();
+        (changed, waits)
+    };
+
+    let mut world = World::new();
+    let key_error = defined_exception(&mut world, "KeyError", &["key"]);
+    let built = world.declared_exception(key_error);
+    assert_eq!(news_after_a_raise_of(&mut world, key_error, built), (vec![], 0));
+
+    let mut world = World::new();
+    let key_error = named_module(&mut world, "KeyError");
+    let any_key_error = exception_of(&mut world, key_error, &[]);
+    assert_eq!(news_after_a_raise_of(&mut world, key_error, any_key_error), (vec![], 0));
+
+    let mut world = World::new();
+    let key_error = named_module(&mut world, "KeyError");
+    let any = world.types_mut().any();
+    let with_key = exception_of(&mut world, key_error, &[("key", any)]);
+    assert_eq!(
+        news_after_a_raise_of(&mut world, key_error, with_key),
+        (vec![FactKey::Raisable(root)], 1)
+    );
+}
+
+/// A raise the runtime builds from a `defexception` is recorded as its module
+/// alone: its shape is the declaration's, which a handler whose clauses bind
+/// it reads once the definition has published, so the modules are listed for
+/// that handler to wait on. A handler no clause of which binds it waits on
+/// nothing and passes it on unshaped. A raise of any other value makes the
+/// handler's type `any`, which waits on no definition.
+#[test]
+fn a_declared_raise_is_its_module_until_a_handler_reads_it() {
+    let mut world = World::new();
+    let root = RootId::for_test(0);
+    let key_error = named_module(&mut world, "KeyError");
+    let mut changed = Vec::new();
+    world.note_raisable(root, RaiseKind::Error, Raised::Declared(key_error), &mut changed);
+    assert_eq!(
+        world
+            .raisable_declarations(root, RaiseKind::Error, &HandlerBinds::Every)
+            .collect::<Vec<_>>(),
+        [key_error],
+        "the handler waits on KeyError's definition"
+    );
+    assert_eq!(
+        world
+            .raisable_declarations(root, RaiseKind::Throw, &HandlerBinds::Every)
+            .count(),
+        0
+    );
+    let binds_none = HandlerBinds::Modules(Vec::new());
+    assert_eq!(
+        world.raisable_declarations(root, RaiseKind::Error, &binds_none).count(),
+        0,
+        "a handler whose clauses bind no KeyError waits on no definition"
+    );
+    let flag = world.types_mut().bool_lit(true);
+    let identity = world.struct_value_ty(key_error, &[EXCEPTION_FIELD.to_string()], &[flag]);
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Error, &binds_none),
+        Some(identity),
+        "a KeyError no clause binds passes through as its module's exception, unshaped"
+    );
+
+    world.note_raisable(root, RaiseKind::Error, Raised::Anything, &mut changed);
+    assert_eq!(
+        world
+            .raisable_declarations(root, RaiseKind::Error, &HandlerBinds::Every)
+            .count(),
+        0,
+        "`any` needs no definition"
+    );
+    let any = world.types_mut().any();
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every),
+        Some(any)
+    );
 }
 
 /// A raise reaches only the handlers of the program that makes it. A
@@ -2753,57 +2786,80 @@ fn a_raise_is_news_only_to_its_own_program() {
     let mut world = World::new();
     let program = RootId::for_test(0);
     let macro_program = RootId::for_test(1);
-    let key_error = named_module(&mut world, "KeyError");
+    let key_error = defined_exception(&mut world, "KeyError", &[]);
 
     let mut changed = Vec::new();
-    world.note_raisable(program, RaiseKind::Error, Raised::Exception(key_error), &mut changed);
+    let raised = Raised::Declared(key_error);
+    world.note_raisable(program, RaiseKind::Error, raised, &mut changed);
     assert!(changed.contains(&FactKey::Raisable(program)));
     assert!(!changed.contains(&FactKey::Raisable(macro_program)));
-    assert_eq!(world.raisable_ty(macro_program, RaiseKind::Error), None);
-    assert!(world.raisable_ty(program, RaiseKind::Error).is_some());
+    assert_eq!(
+        world.raisable_ty(macro_program, RaiseKind::Error, &HandlerBinds::Every),
+        None
+    );
+    assert!(
+        world
+            .raisable_ty(program, RaiseKind::Error, &HandlerBinds::Every)
+            .is_some()
+    );
 }
 
 /// Each kind of raise is its own answer: a handler clause for a kind the
 /// program never raises has nothing to run on. Within a kind the answer is
-/// one open struct per exception, until some raise hands over a value no
+/// one struct per exception, until some raise hands over a value no
 /// exception accounts for and the answer is `any`.
 #[test]
 fn a_kind_hands_a_handler_its_exceptions_until_something_else_is_raised() {
     let mut world = World::new();
     let root = RootId::for_test(0);
-    let key_error = named_module(&mut world, "KeyError");
-    let argument_error = named_module(&mut world, "ArgumentError");
+    let key_error = defined_exception(&mut world, "KeyError", &[]);
+    let argument_error = defined_exception(&mut world, "ArgumentError", &[]);
     let mut changed = Vec::new();
     for kind in RaiseKind::ALL {
-        assert_eq!(world.raisable_ty(root, kind), None, "nothing is raised yet");
+        assert_eq!(
+            world.raisable_ty(root, kind, &HandlerBinds::Every),
+            None,
+            "nothing is raised yet"
+        );
     }
 
-    world.note_raisable(root, RaiseKind::Error, Raised::Exception(key_error), &mut changed);
-    world.note_raisable(root, RaiseKind::Error, Raised::Exception(argument_error), &mut changed);
-    let a_key_error = exception_of(&mut world, key_error, &[]);
-    let an_argument_error = exception_of(&mut world, argument_error, &[]);
+    let raised = Raised::Declared(key_error);
+    world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+    let raised = Raised::Declared(argument_error);
+    world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+    let flag = world.types_mut().bool_lit(true);
+    let exception = [EXCEPTION_FIELD.to_string()];
+    let a_key_error = world.struct_literal_ty(key_error, &exception, &[flag]);
+    let an_argument_error = world.struct_literal_ty(argument_error, &exception, &[flag]);
     let either = world.types_mut().union(a_key_error, an_argument_error);
-    assert_eq!(world.raisable_ty(root, RaiseKind::Error), Some(either));
     assert_eq!(
-        world.raisable_ty(root, RaiseKind::Throw),
+        world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every),
+        Some(either)
+    );
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Throw, &HandlerBinds::Every),
         None,
         "an error is not a throw"
     );
     assert_eq!(
-        world.raisable_ty(root, RaiseKind::Exit),
+        world.raisable_ty(root, RaiseKind::Exit, &HandlerBinds::Every),
         None,
         "an error is not an exit"
     );
 
     world.note_raisable(root, RaiseKind::Error, Raised::Anything, &mut changed);
     let any = world.types_mut().any();
-    assert_eq!(world.raisable_ty(root, RaiseKind::Error), Some(any));
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every),
+        Some(any)
+    );
 }
 
 /// A raised value is recorded by the exception modules it surely belongs to,
-/// with no memory of its fields: a field can hold another exception, and a
-/// fact that kept it would grow with every wrapping. A value that might not
-/// be an exception is recorded as anything.
+/// with the keys its type proves present and no memory of their values: a
+/// field can hold another exception, and a fact that kept it would grow with
+/// every wrapping. A value that might not be an exception is recorded as
+/// anything.
 #[test]
 fn a_raised_value_is_an_exception_only_when_it_surely_is_one() {
     let mut world = World::new();
@@ -2811,22 +2867,35 @@ fn a_raised_value_is_an_exception_only_when_it_surely_is_one() {
     let erlang_error = named_module(&mut world, "ErlangError");
     let point = named_module(&mut world, "Point");
     let int = world.types_mut().int();
+    let any = world.types_mut().any();
 
     let a_key_error = exception_of(&mut world, key_error, &[("key", int)]);
-    assert_eq!(world.raised_by(&a_key_error), [Raised::Exception(key_error)]);
+    let key_error_shape = exception_of(&mut world, key_error, &[("key", any)]);
+    assert_eq!(
+        world.raised_by(&a_key_error),
+        [Raised::Exception {
+            module: key_error,
+            shape: key_error_shape
+        }],
+        "the key is kept and its value is not"
+    );
 
     let wrapped = exception_of(&mut world, erlang_error, &[("original", a_key_error)]);
+    let wrapped_shape = exception_of(&mut world, erlang_error, &[("original", any)]);
     assert_eq!(
         world.raised_by(&wrapped),
-        [Raised::Exception(erlang_error)],
+        [Raised::Exception {
+            module: erlang_error,
+            shape: wrapped_shape
+        }],
         "the wrapped exception is a field, not a second raise"
     );
 
     let either = world.types_mut().union(a_key_error, wrapped);
     let raised = world.raised_by(&either);
     assert_eq!(raised.len(), 2, "each exception once: {raised:?}");
-    for module in [key_error, erlang_error] {
-        assert!(raised.contains(&Raised::Exception(module)), "{raised:?}");
+    for (module, shape) in [(key_error, key_error_shape), (erlang_error, wrapped_shape)] {
+        assert!(raised.contains(&Raised::Exception { module, shape }), "{raised:?}");
     }
 
     let a_point = world.struct_value_ty(point, &["x".to_string()], &[int]);
@@ -2837,10 +2906,57 @@ fn a_raised_value_is_an_exception_only_when_it_surely_is_one() {
     );
     let or_int = world.types_mut().union(a_key_error, int);
     assert_eq!(world.raised_by(&or_int), [Raised::Anything]);
-    let any = world.types_mut().any();
     assert_eq!(world.raised_by(&any), [Raised::Anything]);
     let none = world.types_mut().none();
     assert_eq!(world.raised_by(&none), [], "a call nothing reaches raises nothing");
+}
+
+/// A raised exception that lost a key is not given it back, and two raises of
+/// one module that prove different keys leave the handler the keys both prove.
+#[test]
+fn a_raised_exception_keeps_only_the_keys_its_raise_proves() {
+    let mut world = World::new();
+    let root = RootId::for_test(0);
+    let key_error = named_module(&mut world, "KeyError");
+    let int = world.types_mut().int();
+
+    let with_key = exception_of(&mut world, key_error, &[("key", int)]);
+    let without_key = exception_of(&mut world, key_error, &[]);
+    let mut changed = Vec::new();
+    for ty in [with_key, without_key] {
+        for raised in world.raised_by(&ty) {
+            world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+        }
+    }
+    let bare = exception_of(&mut world, key_error, &[]);
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every),
+        Some(bare),
+        "the raise that lost `key` leaves the handler no `key`"
+    );
+}
+
+/// An exception the runtime builds from a published `defexception` holds the
+/// fields it declares and no other key, so a handler handed it never finds a
+/// key the exception does not declare.
+#[test]
+fn an_exception_the_runtime_builds_holds_exactly_its_declared_fields() {
+    let mut world = World::new();
+    let key_error = defined_exception(&mut world, "KeyError", &["key", "term", "message"]);
+    let shape = world.declared_exception(key_error);
+    let any = world.types_mut().any();
+    let declared = exception_of(&mut world, key_error, &[("key", any), ("term", any), ("message", any)]);
+    assert!(
+        world.types_mut().is_subtype(&shape, &declared),
+        "it holds every declared field"
+    );
+    let holds_z = world
+        .types_mut()
+        .map(&[(super::types::MapKey::Atom("z".to_string()), any)]);
+    assert!(
+        world.types_mut().is_disjoint(&shape, &holds_z),
+        "it holds no key KeyError does not declare"
+    );
 }
 
 /// `delivers:` reaches the function's surface as the kind it names.
@@ -2900,7 +3016,7 @@ impl RowWithdrawalFixture {
             BodyKeying {
                 recursive: false,
                 consumes_callable_identity: true,
-                cycle_supplied: 0,
+                cycle_supplied: crate::compiler2::ParamSet::default(),
                 cycle_inputs_bounded: false,
             }
         ));
@@ -3123,7 +3239,7 @@ fn alternate_pushes_in_one_recursive_step_close_over_the_same_tail() {
             recursive: true,
             cycle_inputs_bounded: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
         },
     );
     world.define_input_demand(function, unforwarded_demand(vec![DispatchDemand::Whole]));
@@ -3579,6 +3695,31 @@ fn an_import_written_below_the_function_that_uses_the_name_leaves_the_use_alone(
         Ok(2),
         "the import is not in scope at the use, so the use is the module's own g/1"
     );
+}
+
+#[test]
+fn a_bare_name_read_past_an_import_that_moved_the_scope_is_refused_like_any_other() {
+    // The import is not in the scope the function captured: it stands between
+    // two of its clauses, or inside its body.
+    let refused = [
+        " def f(0), do: 0\n import L\n def f(x), do: g(x)\n",
+        " def f(0), do: 0\n import L\n def f(x), do: (&g/1).(x)\n",
+        " def f(x) do\n  import L\n  g(x)\n end\n",
+        " def f(x) do\n  import L\n  (&g/1).(x)\n end\n",
+    ];
+    for user in refused {
+        let source =
+            format!("{LIBRARY_WITH_G}defmodule M do\n{user} def g(x), do: x + 1\nend\ndef main(), do: M.f(1)\n");
+        assert_eq!(value_or_refusal(&source), import_conflict_refusal("L.g/1"), "{source}");
+    }
+}
+
+#[test]
+fn a_clause_above_an_import_uses_the_modules_own_function() {
+    let source = format!(
+        "{LIBRARY_WITH_G}defmodule M do\n def f(1), do: g(1)\n import L\n def f(x), do: x\n def g(x), do: x + 1\nend\ndef main(), do: M.f(1)\n"
+    );
+    assert_eq!(value_or_refusal(&source), Ok(2));
 }
 
 #[test]

@@ -1,11 +1,13 @@
 //! The equations fixture 01968 hands to `minimise`, as hand-built descriptors: 1,145 distinct
-//! emptiness and containment questions, which cost 7,993,842 asked when no answer is kept and
-//! 28,339 when an answer that used no outside assumption is kept for the rest of the root question.
+//! emptiness and containment questions, which cost 7,993,842 asked when no answer is kept,
+//! 28,339 when an answer that used no outside assumption is kept for the rest of the root question,
+//! and fewer still when an answer about the settle's own nodes is kept until the settle ends.
 use super::*;
 use crate::kernel::bits::BasicBits;
+use crate::kernel::cell::ConsSig;
 use crate::kernel::conj::Conj;
 use crate::kernel::descr::Descr;
-use crate::kernel::sigs::{ConsSig, ListSig};
+use crate::kernel::sigs::ListSig;
 
 fn u(t: &mut Types, parts: &[Ty]) -> Ty {
     let mut acc = t.none();
@@ -1326,9 +1328,13 @@ fn system() -> (Types, System) {
 
 /// The most questions the solve of the system above may ask. Without kept
 /// answers it asks 7,310,572; the system holds about a thousand distinct ones.
+/// Keeping a decided answer about the settle's nodes only until its root
+/// question closes, it asks 9,776; keeping it until the settle ends, 6,814.
+/// With each meet of a set of types built once, a type met again adds no
+/// question and a set met in another order has the same spelling: 6,704.
 /// 177 of them are the containment checks of 30 recursive unions that would
 /// otherwise intern a new id (`Types::recursive_union_standing_operand`).
-const QUESTIONS_ASKED_AT_MOST: u64 = 19_372;
+const QUESTIONS_ASKED_AT_MOST: u64 = 6_704;
 
 #[test]
 fn a_question_answered_once_is_not_asked_again_while_its_root_is_open() {
@@ -1348,5 +1354,71 @@ fn every_answer_the_solve_keeps_is_the_answer_decided_again_from_nothing() {
     assert_eq!(
         differing, 0,
         "{differing} of {checked} kept answers differ from a fresh decision"
+    );
+}
+
+#[test]
+fn an_answer_about_a_settles_nodes_is_reused_until_the_settle_ends() {
+    let (mut t, sys) = system();
+    let _ = t.settle(sys.nodes);
+    let answers = t.interner.recursion.settle_answers();
+    assert!(
+        answers.kept > 0,
+        "the settle kept no answer about its nodes: {answers:?}"
+    );
+    assert!(
+        answers.reused > 0,
+        "no question about the nodes was answered again from a kept answer: {answers:?}"
+    );
+    assert_eq!(
+        t.interner.recursion.settle_answers_held(),
+        0,
+        "an answer about the settle's nodes outlived the settle, whose node ids are taken back"
+    );
+}
+
+#[test]
+fn an_answer_whose_assumption_failed_is_not_kept_for_the_settle() {
+    let (mut t, sys) = system();
+    t.interner.recursion.check_kept_answers();
+    let _ = t.settle(sys.nodes);
+    let answers = t.interner.recursion.settle_answers();
+    assert!(
+        answers.discarded > 0,
+        "no answer about the nodes rested on an assumption that failed, so this case shows nothing: {answers:?}"
+    );
+    assert!(
+        answers.reused > 0,
+        "no kept answer about the nodes was checked: {answers:?}"
+    );
+    let (checked, differing) = t.interner.recursion.kept_answers_checked();
+    assert_eq!(
+        differing, 0,
+        "{differing} of {checked} kept answers differ from a fresh decision"
+    );
+}
+
+#[test]
+fn the_meet_of_a_set_of_types_is_built_once() {
+    let (mut t, sys) = system();
+    let _ = t.settle(sys.nodes);
+    let meets = &t.interner.meets;
+    let sets = meets.sets_built.borrow().len();
+    assert!(sets > 0, "the settle met no set of types, so this case shows nothing");
+    assert_eq!(
+        meets.builds.get(),
+        sets,
+        "a meet was built again for a set of types already met"
+    );
+}
+
+#[test]
+fn a_meet_over_a_settles_nodes_does_not_outlive_the_settle() {
+    let (mut t, sys) = system();
+    let _ = t.settle(sys.nodes);
+    assert_eq!(
+        t.interner.meets.settling_held(),
+        0,
+        "a meet over the settle's nodes is still held after their ids were taken back"
     );
 }

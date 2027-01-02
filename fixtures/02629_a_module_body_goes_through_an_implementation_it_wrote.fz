@@ -1,0 +1,34 @@
+#---
+# purpose: "a module body calls a protocol through the defimpl written above the call in that same body"
+# oracle: self
+# oracle.stamp: 9f36044c56afa2bc
+#---
+defprotocol Size do
+  def size(x)
+end
+
+defmodule Shapes do
+  defprotocol Area do
+    def area(x)
+  end
+
+  defimpl Size, for: Integer do
+    def size(x), do: x + 1
+  end
+
+  defimpl Area, for: List do
+    defmodule Product do
+      def of([w, h]), do: w * h
+    end
+
+    def area(x), do: Product.of(x)
+
+  end
+
+  IO.inspect(Size.size(3))
+  @unit Area.area([4, 5])
+
+  def unit(), do: {@unit, Area.area([6, 7]), Size.size(8)}
+end
+
+IO.inspect(Shapes.unit())

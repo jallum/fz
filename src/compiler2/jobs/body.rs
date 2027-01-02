@@ -13,16 +13,17 @@ use std::rc::Rc;
 
 use crate::ast::{
     AfterClause, BinOp, BitField, BitSize, CallableName, CatchClause, Expr, FnClause, LambdaClause, MatchClause,
-    ModuleTarget, Pattern, PatternBitSize, RaisingForm, RescueClause, Spanned, TryForm, UnOp, Var, WithBinding,
+    Pattern, PatternBitSize, QuoteForm, RaisingForm, RescueClause, Spanned, TryForm, UnOp, Var, WithBinding,
 };
 use crate::diag::Diagnostic;
 use crate::diag::codes;
+use crate::diag::driver::emit_through;
 use crate::dispatch_matrix::pattern::{
-    LastResort, PatternBodyId, PatternDispatchError, PatternRow, PatternSubjectRef, SourcePatternError,
+    LastResort, PatternBodyId, PatternDispatchError, PatternRow, PatternSubjectRef, RowTarget, SourcePatternError,
     SourcePatternRows, pattern_dispatch_from_source, pattern_dispatch_from_source_with_resolver,
 };
 use fz_runtime::any_value::ValueKind;
-use fz_runtime::module_name::RESOURCE_PAYLOAD_FIELD;
+use fz_runtime::module_name::{RESOURCE_PAYLOAD_FIELD, STRUCT_MODULE_FIELD};
 
 use crate::function_surface::FunctionSurface;
 use crate::ground_value::GroundValue;
@@ -31,13 +32,13 @@ use crate::modules::identity::ModuleName;
 use crate::source::{SourceMap, Span};
 
 use super::super::body::{
-    BodyTables, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, ControlEntryOrigin,
-    DirectCallee, DispatchBindings, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize, LoweredBody, LoweredClause,
-    LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite, OutcomeArgument, ReceiveAfter,
-    SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
+    BuiltItem, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, ControlEntryOrigin,
+    DirectCallee, DispatchBindings, HandlerBinds, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize, LoweredBody,
+    LoweredClause, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite, OutcomeArgument,
+    ReceiveAfter, SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
 };
 use super::super::code::SourceOwner;
-use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
+use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic, unsettled_grounds};
 use super::super::identity::{FunctionId, FunctionSource, ModuleId};
 use super::super::module_interface::{InterfaceCallableKind, InterfaceRequester};
 use super::super::namespace::{BareCallable, Namespace, NamespaceSymbol};
@@ -263,6 +264,8 @@ struct ExprDispatch {
     miss_block: Option<ExprBlock>,
     /// Set when this dispatch is a map update's test that its base is a map.
     map_base: Option<MapBaseSite>,
+    /// What the body built each input from, as `ControlDispatch` records it.
+    input_items: Vec<Box<[BuiltItem]>>,
 }
 
 #[derive(Debug)]
@@ -302,6 +305,7 @@ struct ExprTry {
     /// Whether the handler is the program's bottom handler: the `try` of the
     /// program's entry.
     bottom: bool,
+    binds: HandlerBinds,
 }
 
 /// The clause of a `try` whose body a handler row runs.
@@ -496,7 +500,7 @@ pub(super) fn lower_function(
             collect_local_pattern_requirements(
                 world,
                 tel,
-                source.namespace,
+                source.namespace(),
                 user,
                 source.owner,
                 param,
@@ -508,7 +512,7 @@ pub(super) fn lower_function(
             collect_local_dispatch_requirements(
                 world,
                 tel,
-                source.namespace,
+                source.namespace(),
                 user,
                 source.owner,
                 guard,
@@ -519,7 +523,7 @@ pub(super) fn lower_function(
         collect_local_dispatch_requirements(
             world,
             tel,
-            source.namespace,
+            source.namespace(),
             user,
             source.owner,
             &clause.body,
@@ -530,7 +534,7 @@ pub(super) fn lower_function(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits: waits.into_iter().collect(),
             ..JobEffects::default()
         });
     }
@@ -593,7 +597,7 @@ fn collect_local_dispatch_requirements(
     owner: SourceOwner,
     expr: &Spanned<Expr>,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     match &expr.node {
         Expr::Case(subject, clauses) => {
@@ -611,8 +615,11 @@ fn collect_local_dispatch_requirements(
         Expr::With(bindings, body, else_clauses) => {
             for binding in bindings {
                 match binding {
-                    WithBinding::Match(pattern, expr) => {
+                    WithBinding::Match { pattern, guard, expr } => {
                         collect_local_pattern_requirements(world, tel, namespace, user, owner, pattern, reads, waits)?;
+                        if let Some(guard) = guard {
+                            collect_local_guard_requirements(world, tel, namespace, user, guard, reads, waits)?;
+                        }
                         collect_local_dispatch_requirements(world, tel, namespace, user, owner, expr, reads, waits)?;
                     }
                     WithBinding::Bare(expr) => {
@@ -662,7 +669,7 @@ fn collect_local_dispatch_requirements(
             }
             for clause in rescue {
                 for exception in &clause.exceptions {
-                    let module = world.resolve_module_name(namespace, &exception.node);
+                    let module = world.resolve_module_target(namespace, &exception.node);
                     record_struct_reference(
                         world,
                         tel,
@@ -708,7 +715,7 @@ fn collect_local_dispatch_requirements(
         Expr::Ascribe(rhs, _) | Expr::UnOp(_, rhs) | Expr::Capture(rhs) | Expr::Unquote(rhs) => {
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, rhs, reads, waits)?;
         }
-        Expr::Quote(_, splices) => {
+        Expr::Quote(_, _, splices) => {
             // The quote's own text is data, not code, until whatever it
             // expands into is spliced somewhere and decoded on its own; only
             // its already-decoded `unquote` splices run here, so only they
@@ -822,7 +829,7 @@ pub(super) fn collect_local_pattern_requirements(
     owner: SourceOwner,
     pattern: &Spanned<Pattern>,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     match &pattern.node {
         Pattern::Struct { module, fields } => {
@@ -866,7 +873,7 @@ pub(super) fn collect_local_pattern_requirements(
         }
         Pattern::Bitstring(fields) => {
             for field in fields {
-                if let Some(PatternBitSize::Expr(size)) = &field.spec.size {
+                if let Some(PatternBitSize::Expr { expr: size, .. }) = &field.spec.size {
                     collect_local_guard_requirements(world, tel, namespace, user, size, reads, waits)?;
                 }
                 collect_local_pattern_requirements(world, tel, namespace, user, owner, &field.value, reads, waits)?;
@@ -886,16 +893,11 @@ pub(super) fn collect_local_pattern_requirements(
     Ok(())
 }
 
-/// Records one `%Mod{...}` reference from a struct literal or struct pattern
-/// in a function body: the module-obligation and field-obligation halves
-/// mirror `source_publish.rs`'s `collect_type_references` (same
-/// expectation store, so a non-struct module or bad field is diagnosed at
-/// the requester regardless of whether the reference came from a type
-/// position or a body position), and the `StructDefined` wait half mirrors
-/// every other consumer in this file (`lower_function`'s extern-contract loop,
-/// `plan_entry_dispatch`, `derive_function_contract`) — `Mod`'s field *order*
-/// is unknown until `StructDefined(Mod)` publishes, so the caller must wait
-/// rather than guess an order from the literal/pattern's own field list.
+/// One `%Mod{...}` a function body writes, as a literal or a pattern. The body
+/// needs `Mod`'s struct for the order of its fields, so it reads
+/// `StructDefined(Mod)`, or waits for it, and refuses a field that struct does
+/// not declare. `reads` already holds the definition the reference is written
+/// in, so the refusal waits for both to settle.
 ///
 /// `module_id` is the module the name resolves to in the reference's own
 /// namespace, the same one the later `Lowerer` pass consumes.
@@ -906,30 +908,34 @@ pub(super) fn record_struct_reference<'a>(
     owner_module: ModuleId,
     owner: SourceOwner,
     module_id: ModuleId,
-    fields: impl Iterator<Item = &'a str>,
+    written: impl Iterator<Item = &'a str>,
     span: Span,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     let requester = InterfaceRequester {
         owner,
         module: owner_module,
         span,
     };
-    world.note_struct_reference_expectation(module_id, requester.clone());
-    for field in fields {
-        super::super::drive::ExecutionContext::new(world, tel).note_struct_field_expectation(
-            module_id,
-            field.to_string(),
-            requester.clone(),
-        )?;
-    }
+    world.note_struct_reference_expectation(module_id, requester);
     let fact = FactKey::StructDefined(module_id);
-    if world.has_fact(&fact) {
-        reads.push(fact);
-    } else {
-        waits.insert(fact);
+    if !world.has_fact(&fact) {
+        waits.insert(FactUse::current(fact));
+        return Ok(());
     }
+    reads.push(fact);
+    let undeclared = world.undeclared_struct_fields(module_id, written);
+    if undeclared.is_empty() {
+        return Ok(());
+    }
+    let unsettled = unsettled_grounds(world, reads);
+    if unsettled.is_empty() {
+        let refused = |msg| Diagnostic::error(codes::RESOLVE_UNKNOWN_STRUCT_FIELD, msg, span);
+        emit_through(tel, &undeclared.into_iter().map(refused).collect::<Vec<_>>());
+        return Err(FatalError);
+    }
+    waits.extend(unsettled);
     Ok(())
 }
 
@@ -940,7 +946,7 @@ fn collect_local_guard_requirements(
     user: BareUser,
     guard: &Spanned<Expr>,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     let mut calls = Vec::new();
     collect_guard_calls_in_expr(guard, &mut calls).map_err(|span| {
@@ -972,6 +978,7 @@ struct Lowerer<'w, 'tel, 'f, T: crate::telemetry::Telemetry> {
     generated: Vec<Output>,
     generated_changed: Vec<Changed>,
     generated_ids: Vec<FunctionId>,
+    capture_seeds: Vec<(ControlEntryId, Vec<ValueId>)>,
     ownership_steps_scanned: u64,
     ownership_pairs_compared: u64,
     /// The kind, value and reason each enclosing `catch` or `rescue` clause was
@@ -983,6 +990,7 @@ struct QuoteLowerer<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Tel
     lowerer: &'a mut Lowerer<'w, 'tel, 'f, T>,
     env: &'env mut HashMap<Var, ValueId>,
     steps: &'steps mut Vec<ExprStep>,
+    form: QuoteForm,
     /// Every `unquote(e)` inside this quote, already decoded in the same
     /// walk order this lowering walk encounters them. `next_splice` tracks
     /// how many have been taken so far.
@@ -1000,12 +1008,14 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
         lowerer: &'a mut Lowerer<'w, 'tel, 'f, T>,
         env: &'env mut HashMap<Var, ValueId>,
         steps: &'steps mut Vec<ExprStep>,
+        form: QuoteForm,
         splices: &'q [Spanned<Expr>],
     ) -> Self {
         Self {
             lowerer,
             env,
             steps,
+            form,
             splices,
             next_splice: 0,
             nested_quotes: 0,
@@ -1281,12 +1291,13 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     /// in only if it is quoted code, and `unquote` raises `ArgumentError` on
     /// anything else. The test and the raise are the runtime's externs, called
     /// directly, so a macro that unquotes analyses two externs and no wrapper.
-    /// A bootstrap quote and an unquote fragment's quote are built without the
-    /// check.
+    /// A bootstrap quote is built without the check, and so is an unquote
+    /// fragment: Elixir never calls `unquote/1` for one, and the expander
+    /// refuses an invalid value in it as `macro/invalid-quoted-expr`.
     fn lower_checked_unquote(&mut self) -> Result<ValueId, FatalError> {
         let span = self.next_splice_span();
         let value = self.lower_unquote()?;
-        if self.quotes_bootstrap_code() || self.quotes_unquote_fragment() {
+        if self.form == QuoteForm::Fragment || self.quotes_bootstrap_code() {
             return Ok(value);
         }
         let kernel = self
@@ -1320,20 +1331,6 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     /// Elixir builds its own bootstrap quotes without the check too.
     fn quotes_bootstrap_code(&self) -> bool {
         self.lowerer.world.is_bootstrap(self.lowerer.source.owner)
-    }
-
-    /// Whether the quote is the one an unquote fragment in a definition
-    /// (`def m(), do: unquote(x)`) is evaluated through. Elixir never calls
-    /// `unquote/1` for a fragment, and the expander refuses an invalid fragment
-    /// value as `macro/invalid-quoted-expr`. The owner read is the lexical one:
-    /// a lambda inside the evaluator macro has no source name of its own.
-    fn quotes_unquote_fragment(&self) -> bool {
-        self.lowerer
-            .world
-            .function_ref(self.lowerer.owner)
-            .lexical_owner()
-            .source_name()
-            .is_some_and(super::super::definition_time::is_evaluator_name)
     }
 
     fn next_splice_span(&self) -> Span {
@@ -1381,8 +1378,8 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
 
     /// The entries of `node`'s metadata a quote keeps, in the order the
     /// source carries them: `from_interpolation`, `no_parens`, and Elixir's
-    /// `context:` and `imports:`. A quoted node carries no span: it takes the span of the
-    /// macro call that expands it.
+    /// `context:` and `imports:`. A quoted node carries no span: it takes the
+    /// span of the macro call that expands it. A fragment keeps every entry.
     fn node_meta(&self, node: &QuotedAstNode) -> Result<LiteralTerm, FatalError> {
         let kept = [
             super::super::source::META_FROM_INTERPOLATION_KEY,
@@ -1394,7 +1391,7 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
         let mut kept_entries = Vec::new();
         for (key, value) in entries {
             let key = key.atom_name().map_err(|error| self.surface_error(error))?;
-            if kept.contains(&key.as_str()) {
+            if self.form == QuoteForm::Fragment || kept.contains(&key.as_str()) {
                 let value = meta_literal(&value).map_err(|error| self.surface_error(error))?;
                 kept_entries.push(LiteralTerm::Tuple(vec![
                     GroundValue::Atom(key.to_string()).into(),
@@ -1512,9 +1509,16 @@ fn meta_literal(cursor: &QuotedSourceCursor) -> Result<LiteralTerm, QuotedSource
                 .map(meta_literal)
                 .collect::<Result<_, _>>()?,
         ),
+        ValueKind::MAP => LiteralTerm::Map(
+            cursor
+                .map_entries()?
+                .iter()
+                .map(|(key, value)| Ok((meta_literal(key)?, meta_literal(value)?)))
+                .collect::<Result<_, QuotedSourceError>>()?,
+        ),
         other => {
             return Err(QuotedSourceError::new(format!(
-                "quoted metadata holds a {other:?}, which is no integer, atom, list or tuple"
+                "quoted metadata holds a {other:?}, which is no integer, atom, list, tuple or map"
             )));
         }
     })
@@ -1528,7 +1532,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         source: &'f FunctionSource,
         surface: &'f FunctionSurface,
     ) -> Self {
-        let namespace = source.namespace;
+        let namespace = source.namespace();
         Self {
             world,
             telemetry,
@@ -1541,6 +1545,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             generated: Vec::new(),
             generated_changed: Vec::new(),
             generated_ids: Vec::new(),
+            capture_seeds: Vec::new(),
             ownership_steps_scanned: 0,
             ownership_pairs_compared: 0,
             delivered: Vec::new(),
@@ -1750,6 +1755,14 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 }
             }
             Expr::FnRef { name, arity } => {
+                if let Some((code, message)) =
+                    crate::function_surface::arity_refusal(format!("the capture `&{name}/{arity}`"), *arity)
+                {
+                    return Err(emit_job_diagnostic(
+                        self.telemetry,
+                        Diagnostic::error(code, message, expr.span),
+                    ));
+                }
                 let value = self.fresh_value();
                 let function = self.resolve_callable_name(name, *arity, expr.span, "captured runtime function")?;
                 steps.push(ExprStep::FunctionRef { value, function });
@@ -1875,6 +1888,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         callee: DirectCallee::ModuleValue {
                             module,
                             function: function.to_string(),
+                            struct_argument: None,
                         },
                         args: lowered_args,
                     });
@@ -1907,6 +1921,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             }
             Expr::UnOp(UnOp::Not, input) => self.lower_strict_not(expr.span, input, env, steps),
             Expr::BinOp(op, left, right) => {
+                let (left_span, right_span) = (left.span, right.span);
                 let left = self.lower_expr(left, env, steps)?;
                 let right = self.lower_expr(right, env, steps)?;
                 if let Some(name) = direct_operator_name(*op) {
@@ -1918,11 +1933,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         args: vec![
                             CallArg {
                                 value: left,
+                                span: left_span,
                                 ascription: None,
                                 ownership: crate::fz_ir::OwnershipMode::Share,
                             },
                             CallArg {
                                 value: right,
+                                span: right_span,
                                 ascription: None,
                                 ownership: crate::fz_ir::OwnershipMode::Share,
                             },
@@ -2023,9 +2040,9 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 steps,
             ),
             Expr::Lambda { occurrence, clauses } => self.lower_lambda(*occurrence, expr.span, clauses, env, steps),
-            Expr::Quote(cursor, splices) => {
+            Expr::Quote(form, cursor, splices) => {
                 let source_map = self.world.source_map();
-                QuoteLowerer::new(self, env, steps, splices).lower(cursor, &source_map.borrow())
+                QuoteLowerer::new(self, env, steps, *form, splices).lower(cursor, &source_map.borrow())
             }
             Expr::Unquote(_) => Err(emit_job_diagnostic(
                 self.telemetry,
@@ -2211,6 +2228,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             };
             lowered.push(CallArg {
                 value: self.lower_expr(expr, env, steps)?,
+                span: arg.span,
                 ascription,
                 ownership: crate::fz_ir::OwnershipMode::Share,
             });
@@ -2228,22 +2246,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
     ) -> Result<ValueId, FatalError> {
         let module_id = self.world.resolve_module_target(self.namespace, module);
         self.name_module_as_value(module_id);
-        // `collect_local_dispatch_requirements`'s `Expr::Struct` arm already
-        // recorded this literal's field obligations and waited on
-        // `StructDefined(module_id)` before `lower_function` built this
-        // `Lowerer`, so the ordered schema is present by construction; an
-        // unknown field is diagnosed durably by
-        // `World::validate_struct_field_expectations` at settle time (the
-        // same obligation store `note_struct_field_expectation` recorded
-        // into), not by a local synchronous check here. The literal's own
-        // field order is only a fallback for the unreachable case where the
-        // schema is somehow still absent, mirroring `resolve.rs`'s
-        // `TypeExpr::StructRecord` arm.
+        // `record_struct_reference` waited for the struct and checked the
+        // fields written here before this `Lowerer` was built.
         let order = self
             .world
             .struct_def_fields(module_id)
-            .map(|fields| fields.to_vec())
-            .unwrap_or_else(|| fields.iter().map(|(name, _)| name.clone()).collect());
+            .expect("a struct literal is lowered once its struct is defined")
+            .to_vec();
         let mut by_name = fields
             .iter()
             .map(|(name, expr)| (name.as_str(), expr))
@@ -2362,7 +2371,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 .collect(),
             preconditions: Vec::new(),
             guard: Some(check.test),
-            body_id: 0,
+            target: RowTarget::Body(0),
         };
         let plan = self.compile_match_dispatch("construction", span, inputs.len(), vec![row], None)?;
         let bindings = self.lower_dispatch_bindings(&plan, env, steps)?;
@@ -2390,6 +2399,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: vec![build],
                 miss_block: Some(miss_block),
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(value)
@@ -2460,7 +2470,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         Ok(match size {
             None => None,
             Some(BitSize::Literal(value)) => Some(LoweredBitSize::Literal(*value)),
-            Some(BitSize::Var(name)) => Some(LoweredBitSize::Value(self.bit_size_value(name, span, env)?)),
+            Some(BitSize::Var(name)) => Some(LoweredBitSize::Value(self.bit_size_value(&name.node, span, env)?)),
             Some(BitSize::Expr(_)) => Some(LoweredBitSize::Value(self.bit_size_value(
                 &segment_size(index),
                 span,
@@ -2578,7 +2588,9 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         env: &mut HashMap<Var, ValueId>,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
+        let subject_steps = steps.len();
         let subject_value = self.lower_expr(subject, env, steps)?;
+        let subject_items = built_items(&steps[subject_steps..], subject_value);
         let plan = self.compile_match_dispatch("case", span, 1, match_rows(clauses), Some(last_resort))?;
         let bindings = self.lower_dispatch_bindings(&plan, env, steps)?;
         let arm_blocks = clauses
@@ -2598,6 +2610,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks,
                 miss_block: None,
                 map_base: None,
+                input_items: vec![subject_items],
             }),
         });
         Ok(value)
@@ -2663,13 +2676,14 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 prepared: Vec::new(),
             },
             dispatch: Box::new(ExprDispatch {
-                plan: Rc::new(self.compile_bool_true_dispatch(span, last_resort)?),
+                plan: Rc::new(self.compile_truthiness_dispatch(span, last_resort)?),
                 arm_blocks: vec![ExprOutcome {
                     arguments: Box::default(),
                     block: arm_block,
                 }],
                 miss_block,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(ExprBlock {
@@ -2786,6 +2800,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: arms,
                 miss_block: None,
                 map_base: judged,
+                input_items: Vec::new(),
             }),
         });
         Ok(value)
@@ -2812,6 +2827,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: Vec::new(),
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(ExprBlock {
@@ -2826,7 +2842,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             patterns: vec![Spanned::new(Pattern::Map(Vec::new()), span)],
             preconditions: Vec::new(),
             guard: None,
-            body_id,
+            target: RowTarget::Body(body_id),
         }
     }
 
@@ -2837,7 +2853,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             patterns: vec![Spanned::new(Pattern::Map(vec![(key, value)]), span)],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }
     }
 
@@ -2850,7 +2866,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             patterns: vec![Spanned::new(Pattern::Wildcard, span)],
             preconditions: vec![(PatternSubjectRef::Input(0), envelope)],
             guard: None,
-            body_id: 1,
+            target: RowTarget::Body(1),
         }
     }
 
@@ -2922,6 +2938,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: arms,
                 miss_block: Some(miss_block),
                 map_base: site,
+                input_items: Vec::new(),
             }),
         });
         Ok(value)
@@ -2934,7 +2951,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         label: &str,
         span: Span,
     ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
-        self.compile_single_pattern_dispatch(label, &Spanned::new(Pattern::Map(Vec::new()), span), span, None)
+        self.compile_single_pattern_dispatch(label, &Spanned::new(Pattern::Map(Vec::new()), span), None, span, None)
     }
 
     /// The update of a map answers the updated map when `base` has every key,
@@ -2963,7 +2980,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 prepared: Vec::new(),
             },
             dispatch: Box::new(ExprDispatch {
-                plan: Rc::new(self.compile_bool_true_dispatch(span, None)?),
+                plan: Rc::new(self.compile_bool_true_dispatch(span)?),
                 arm_blocks: vec![ExprOutcome {
                     arguments: Box::default(),
                     block: ExprBlock {
@@ -2974,6 +2991,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 }],
                 miss_block: Some(miss_block),
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(())
@@ -3025,10 +3043,10 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     result: rest_block.result,
                 })
             }
-            WithBinding::Match(pattern, expr) => {
+            WithBinding::Match { pattern, guard, expr } => {
                 let mut steps = Vec::new();
                 let matched = self.lower_expr(expr, &mut env, &mut steps)?;
-                let plan = self.compile_single_pattern_dispatch("with", pattern, span, None)?;
+                let plan = self.compile_single_pattern_dispatch("with", pattern, guard.as_deref(), span, None)?;
                 let mut success_env = env.clone();
                 let arguments = self.bind_outcome_arguments(&plan.outcomes[0], |_| None, &mut success_env);
                 let success_block = self.lower_with_block(span, rest, body, else_clauses, success_env)?;
@@ -3047,6 +3065,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         }],
                         miss_block,
                         map_base: None,
+                        input_items: Vec::new(),
                     }),
                 });
                 Ok(ExprBlock {
@@ -3106,6 +3125,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks,
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(ExprBlock {
@@ -3226,6 +3246,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: Vec::new(),
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         let handler = ExprBlock {
@@ -3234,7 +3255,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             result: reraised,
         };
 
-        let free = super::scope::free_names(&after.node);
+        let free = super::scope::free_names(after);
         let captures = self.capture_values(free, env);
         let value = self.fresh_value();
         steps.push(ExprStep::Try(Box::new(ExprTry {
@@ -3244,6 +3265,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             params,
             captures,
             bottom: self.world.is_program_entry(self.owner),
+            binds: HandlerBinds::Modules(Vec::new()),
         })));
         self.lower_expr(after, &mut env.clone(), steps)?;
         Ok(value)
@@ -3304,6 +3326,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: Vec::new(),
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(value)
@@ -3364,6 +3387,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks,
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         let handler = ExprBlock {
@@ -3380,6 +3404,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             params,
             captures,
             bottom: self.world.is_program_entry(self.owner),
+            binds: self.handler_binds(rescue),
         })));
         Ok(value)
     }
@@ -3422,15 +3447,30 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     patterns,
                     preconditions: Vec::new(),
                     guard: catch.guard.clone(),
-                    body_id: 0,
+                    target: RowTarget::Body(0),
                 },
                 clause,
             )
         }));
         for (index, arm) in arms.iter_mut().enumerate() {
-            arm.row.body_id = index as PatternBodyId;
+            arm.row.target = RowTarget::Body(index as PatternBodyId);
         }
         arms
+    }
+
+    /// The exceptions whose value a rescue clause binds. A catch clause binds
+    /// the reason, so it adds none.
+    fn handler_binds(&mut self, rescue: &[RescueClause]) -> HandlerBinds {
+        let mut modules = Vec::new();
+        for rescue in rescue.iter().filter(|rescue| rescue.binding.is_some()) {
+            if rescue.exceptions.is_empty() {
+                return HandlerBinds::Every;
+            }
+            for exception in &rescue.exceptions {
+                modules.push(self.world.resolve_module_target(self.namespace, &exception.node));
+            }
+        }
+        HandlerBinds::Modules(modules)
     }
 
     /// One dispatch row per exception a rescue clause names. Rescue rows match
@@ -3453,15 +3493,20 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 ],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             };
             if rescue.exceptions.is_empty() {
                 arms.push(HandlerArm::rescue(row(Pattern::Wildcard, bound.clone()), clause));
             }
             for exception in &rescue.exceptions {
-                let atom = self.world.module_alias_atom(self.namespace, &exception.node);
+                let module = self.world.resolve_module_target(self.namespace, &exception.node);
+                let atom = self
+                    .world
+                    .module_name(module)
+                    .expect("a rescued exception is a named module")
+                    .atom_name();
                 let named = Pattern::Struct {
-                    module: ModuleTarget::Unresolved(exception.node.clone()),
+                    module: exception.node.clone(),
                     fields: Vec::new(),
                 };
                 let value = match rescue.binding {
@@ -3510,7 +3555,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         steps: &mut Vec<ExprStep>,
     ) {
         let stacktrace = Var::user(crate::ast::STACKTRACE);
-        if !super::scope::free_names(&body.node).contains(&stacktrace) {
+        if !super::scope::free_names(body).contains(&stacktrace) {
             return;
         }
         let value = self.fresh_value();
@@ -3610,11 +3655,15 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 &mut resolver,
             );
             for redundant in redundant_rows {
-                let always_matches_span = source.rows[redundant.always_matches as usize].patterns[0].span;
-                let always_matches_line = self.world.source_map().borrow().locate(always_matches_span).line;
+                let covering = &source.rows[redundant.covered_by];
+                let covering = super::super::source_diagnostics::CoveringClause {
+                    line: self.world.source_map().borrow().locate(covering.patterns[0].span).line,
+                    always_matches: redundant.cover_always_matches,
+                };
                 let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
-                    source.rows[redundant.body_id as usize].patterns[0].span,
-                    always_matches_line,
+                    source.rows[redundant.row].patterns[0].span,
+                    &covering,
+                    None,
                 );
                 super::super::drive::ExecutionContext::new(self.world, self.telemetry).emit_warning_once(diagnostic);
             }
@@ -3626,6 +3675,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         &mut self,
         label: &str,
         pattern: &Spanned<Pattern>,
+        guard: Option<&Spanned<Expr>>,
         span: Span,
         last_resort: Option<LastResort>,
     ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
@@ -3636,8 +3686,8 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             vec![PatternRow {
                 patterns: vec![pattern.clone()],
                 preconditions: Vec::new(),
-                guard: None,
-                body_id: 0,
+                guard: guard.cloned(),
+                target: RowTarget::Body(0),
             }],
             last_resort,
         )
@@ -3646,7 +3696,6 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
     fn compile_bool_true_dispatch(
         &mut self,
         span: Span,
-        last_resort: Option<LastResort>,
     ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
         let rows = SourcePatternRows::lexical(
             1,
@@ -3654,8 +3703,35 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 patterns: vec![Spanned::new(Pattern::Bool(true), span)],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             }],
+        );
+        pattern_dispatch_from_source(rows)
+            .map_err(|error| emit_local_dispatch_error(self.telemetry, "map update", span, error))
+    }
+
+    /// A `cond` clause's decision on its condition: `nil` and `false` lead to
+    /// the miss, the rest of the cond or `last_resort` after the last clause,
+    /// and every other value enters body 0. A condition whose type excludes
+    /// `nil` and `false` is entered with no test.
+    fn compile_truthiness_dispatch(
+        &mut self,
+        span: Span,
+        last_resort: Option<LastResort>,
+    ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
+        let row = |pattern: Pattern, target: RowTarget| PatternRow {
+            patterns: vec![Spanned::new(pattern, span)],
+            preconditions: Vec::new(),
+            guard: None,
+            target,
+        };
+        let rows = SourcePatternRows::lexical(
+            1,
+            vec![
+                row(Pattern::Nil, RowTarget::Miss),
+                row(Pattern::Bool(false), RowTarget::Miss),
+                row(Pattern::Wildcard, RowTarget::Body(0)),
+            ],
         );
         let rows = match last_resort {
             Some(last_resort) => rows.raising(last_resort),
@@ -3719,8 +3795,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         after: Option<&AfterClause>,
         env: &HashMap<Var, ValueId>,
     ) -> Vec<ValueId> {
-        let free =
-            super::scope::receive_free_names(clauses, after.map(|after| (&after.timeout.node, &after.body.node)));
+        let free = super::scope::receive_free_names(clauses, after.map(|after| (&after.timeout, &after.body)));
         let mut captures = free
             .into_iter()
             .filter_map(|name| env.get(&name).copied())
@@ -3751,6 +3826,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         env: &HashMap<Var, ValueId>,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
+        let arity = clauses.first().map_or(0, |clause| clause.params.len());
+        if let Some((code, message)) = crate::function_surface::arity_refusal("a closure", arity) {
+            return Err(emit_job_diagnostic(
+                self.telemetry,
+                Diagnostic::error(code, message, span),
+            ));
+        }
         let value = self.fresh_value();
         let surface = FunctionSurface {
             name: "#lambda".to_string(),
@@ -3772,10 +3854,11 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             extern_constraints: Vec::new(),
             extern_raises: None,
             extern_delivers: None,
+            extern_borrows: false,
             extern_projects: None,
             extern_reads: None,
             variadic: false,
-            attrs: Vec::new(),
+            specs: Vec::new(),
             span,
         };
         let mut capture_params = super::scope::lambda_free_names(clauses)
@@ -3837,6 +3920,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         .with_entry_plan(entry_plan);
         drop_unread_outcome_arguments(&mut body);
         self.construct_entry_captures(&mut body);
+        record_struct_arguments(&mut body);
         body
     }
 
@@ -3903,7 +3987,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 RewritePermission::RetainOnly,
             );
         }
-        record_entry_captures_of(body);
+        record_entry_captures_of(body, self.capture_seeds.drain(..));
         let origins = collect_value_origins(body, None);
         let index = StorageRootIndex::new(body, &origins);
         construct_call_ownership(body, &origins, &index, &compared);
@@ -3982,12 +4066,14 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 SegmentEnd::Control(step) => self.finish_control(step, dest, entries),
             };
             let entry_id = ControlEntryId::from_u32(entries.len() as u32);
+            if !segment.captures.is_empty() {
+                self.capture_seeds.push((entry_id, segment.captures));
+            }
             entries.push(LoweredEntry {
                 span: segment.span,
                 origin: segment.origin,
                 params: segment.params,
-                captures: segment.captures,
-                capture_owners: Vec::new(),
+                captures: Vec::new(),
                 physical_captures: Vec::new(),
                 physical_params: Vec::new(),
                 steps: segment.steps,
@@ -4072,6 +4158,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     arm_blocks,
                     miss_block,
                     map_base,
+                    input_items,
                 } = *dispatch;
                 let outcomes = arm_blocks
                     .into_iter()
@@ -4104,7 +4191,11 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 LoweredTail::Dispatch {
                     inputs,
                     bindings,
-                    dispatch: Box::new(ControlDispatch::new(plan, outcomes, miss_entry).testing_a_map_base(map_base)),
+                    dispatch: Box::new(
+                        ControlDispatch::new(plan, outcomes, miss_entry)
+                            .testing_a_map_base(map_base)
+                            .narrowing_the_items_of_its_inputs(input_items),
+                    ),
                 }
             }
             ExprStep::Receive(receive) => {
@@ -4164,6 +4255,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     params,
                     captures,
                     bottom,
+                    binds,
                     ..
                 } = *try_step;
                 let body = self.plan_block(
@@ -4182,7 +4274,12 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     captures,
                     entries,
                 );
-                LoweredTail::Try { body, handler, bottom }
+                LoweredTail::Try {
+                    body,
+                    handler,
+                    bottom,
+                    binds,
+                }
             }
             step => unreachable!("only a control step ends a block, not {step:?}"),
         }
@@ -4205,8 +4302,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         steps: &mut Vec<ExprStep>,
         arm: MatchArm<'_>,
     ) -> Result<Option<ValueId>, FatalError> {
-        let plan =
-            self.compile_single_pattern_dispatch("match", pattern, pattern.span, Some(LastResort::match_error()))?;
+        let plan = self.compile_single_pattern_dispatch(
+            "match",
+            pattern,
+            None,
+            pattern.span,
+            Some(LastResort::match_error()),
+        )?;
         if plan.is_direct_outcome() {
             bind_unasked_pattern(&pattern.node, value, env);
             return Ok(None);
@@ -4243,6 +4345,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: vec![ExprOutcome { arguments, block }],
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(decided)
@@ -4267,6 +4370,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             callee: DirectCallee::ModuleValue {
                 module,
                 function: function.function.to_string(),
+                struct_argument: None,
             },
             args: args.into_iter().map(shared_arg).collect(),
         });
@@ -4431,69 +4535,14 @@ fn scan_steps<'a>(
     })
 }
 
-/// Records on every entry what it captures, how the captures are held, and
-/// which entry owns each capture's layout, from the steps the entries hold now.
-/// An entry keeps the captures it already has.
-pub(crate) fn record_entry_captures_of(body: &mut LoweredBody) {
-    let value_count = body.value_count();
-    let clause_bounds = clause_bounds(body);
-    let LoweredBody::Clauses {
-        clauses,
-        entries,
-        tables,
-        ..
-    } = body;
-    let semantic = compute_entry_captures(entries, tables, &clause_bounds, value_count, false);
-    let mut physical = compute_entry_captures(entries, tables, &clause_bounds, value_count, true);
-    for entry in entries.iter() {
-        let LoweredTail::Receive(receive) = &entry.tail else {
-            continue;
-        };
-        let targets = receive
-            .outcomes
-            .iter()
-            .map(|edge| edge.target)
-            .chain(receive.after.iter().map(|after| after.entry));
-        let mut shared = targets
-            .clone()
-            .flat_map(|target| physical[target.as_u32() as usize].iter().copied())
-            .collect::<Vec<_>>();
-        shared.sort_unstable_by_key(|value| value.as_u32());
-        shared.dedup();
-        for target in targets {
-            physical[target.as_u32() as usize] = shared.clone();
-        }
-    }
-    for ((entry, captures), retained) in entries.iter_mut().zip(semantic).zip(physical) {
-        entry.physical_captures = retained.into_iter().filter(|value| !captures.contains(value)).collect();
-        entry.captures = captures;
-    }
-    super::capture_owners::record_capture_owners(entries, clauses.iter().map(|clause| clause.entry));
-}
-
-fn compute_entry_captures(
-    entries: &[LoweredEntry],
-    tables: &BodyTables,
-    clause_bounds: &HashMap<ControlEntryId, ValueSet>,
-    value_count: usize,
-    physical: bool,
-) -> Vec<Vec<ValueId>> {
-    let mut memo = HashMap::default();
-    for entry_id in 0..entries.len() {
-        let entry_id = ControlEntryId::from_u32(entry_id as u32);
-        record_entry_captures(
-            entries,
-            tables,
-            clause_bounds,
-            value_count,
-            entry_id,
-            physical,
-            &mut memo,
-        );
-    }
-    (0..entries.len())
-        .map(|index| memo.remove(&ControlEntryId::from_u32(index as u32)).unwrap_or_default())
-        .collect()
+pub(crate) fn record_entry_captures_of(
+    body: &mut LoweredBody,
+    seeds: impl IntoIterator<Item = (ControlEntryId, Vec<ValueId>)>,
+) {
+    let count = body.value_count();
+    let bounds = clause_bounds(body);
+    let LoweredBody::Clauses { entries, tables, .. } = body;
+    super::capture_owners::install(entries, tables, &bounds, count, seeds);
 }
 
 fn list_source_origin(
@@ -4522,6 +4571,66 @@ fn list_source_origin(
 }
 
 type SourcePath = (SubjectOriginRoot, Vec<crate::dispatch_matrix::ProjectionKind>);
+
+/// Marks each call `m.f(..)` whose module `m` is the `__struct__` of one of
+/// its arguments, read from the same source the argument is.
+fn record_struct_arguments(body: &mut LoweredBody) {
+    use super::super::executable_facts::collect_value_origins;
+    let LoweredBody::Clauses { entries, .. } = &*body;
+    let module_calls = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(entry, lowered)| match &lowered.tail {
+            LoweredTail::DirectCall {
+                callee: DirectCallee::ModuleValue { module, .. },
+                args,
+                ..
+            } => Some((ControlEntryId::from_u32(entry as u32), *module, args)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if module_calls.is_empty() {
+        return;
+    }
+    let origins = collect_value_origins(body, None);
+    let struct_arguments = module_calls
+        .into_iter()
+        .filter_map(|(entry, module, args)| Some((entry, struct_argument(body, &origins, module, args)?)))
+        .collect::<Vec<_>>();
+    for (entry, argument) in struct_arguments {
+        body.set_struct_argument(entry, argument);
+    }
+}
+
+/// The position of the argument whose `__struct__` `module` is: the one read
+/// from the source `module` was read from, one projection short of it.
+fn struct_argument(
+    body: &LoweredBody,
+    origins: &ValueMap<super::super::executable_facts::TransportOrigin>,
+    module: ValueId,
+    args: &[CallArg],
+) -> Option<usize> {
+    use super::super::executable_facts::TransportOrigin;
+    let source_of = |value| origin_source_path(body, origins, &TransportOrigin::LocalValue(value));
+    let (root, mut path) = source_of(module)?;
+    if !path.pop().is_some_and(|last| names_struct_module(&last)) {
+        return None;
+    }
+    let structure = Some((root, path));
+    args.iter().position(|arg| source_of(arg.value) == structure)
+}
+
+/// Whether a projection reads a map's `__struct__`.
+fn names_struct_module(kind: &crate::dispatch_matrix::ProjectionKind) -> bool {
+    use crate::dispatch_matrix::{ComparisonValue, ProjectionKind};
+    match kind {
+        ProjectionKind::StructField(field) => field == STRUCT_MODULE_FIELD,
+        ProjectionKind::MapValue {
+            key: ComparisonValue::Const(GroundValue::Atom(key)),
+        } => key == STRUCT_MODULE_FIELD,
+        _ => false,
+    }
+}
 
 fn origin_source_path(
     body: &LoweredBody,
@@ -5125,14 +5234,17 @@ fn call_arg_overlaps_resume_captures(
         };
         value_retains_source(body, origins, arg, &source, None)
     };
-    let holds = |held: &[ValueId], value: &ValueId| held.binary_search(value).is_ok();
     match index.sharing(arg) {
         Some(candidates) => candidates.collect::<HashSet<_>>().into_iter().any(|candidate| {
-            (holds(&target.captures, &candidate) && overlaps_capture(candidate))
-                || (holds(&target.physical_captures, &candidate) && retains_physical_capture(candidate))
+            (target
+                .captures
+                .binary_search_by_key(&candidate.as_u32(), |c| c.value().as_u32())
+                .is_ok()
+                && overlaps_capture(candidate))
+                || (target.physical_captures.binary_search(&candidate).is_ok() && retains_physical_capture(candidate))
         }),
         None => {
-            target.captures.iter().any(|capture| overlaps_capture(*capture))
+            target.captures.iter().any(|capture| overlaps_capture(capture.value()))
                 || target
                     .physical_captures
                     .iter()
@@ -5232,83 +5344,6 @@ fn tuple_item_has_old_owner(
     later.retained_sources(body).any(retains) || competitors.into_iter().any(overlaps)
 }
 
-/// Records in `memo` the values `entry_id` and the entries below it read
-/// without defining, in value order.
-fn record_entry_captures(
-    entries: &[LoweredEntry],
-    tables: &BodyTables,
-    clause_bounds: &HashMap<ControlEntryId, ValueSet>,
-    value_count: usize,
-    entry_id: ControlEntryId,
-    physical: bool,
-    memo: &mut HashMap<ControlEntryId, Vec<ValueId>>,
-) {
-    if memo.contains_key(&entry_id) {
-        return;
-    }
-
-    let entry = &entries[entry_id.as_u32() as usize];
-    let mut needed = ValueSet::for_values(value_count);
-    if physical {
-        needed.extend(tables.entry_retentions_from(entry_id, 0));
-    } else {
-        needed.extend(tables.entry_uses_from(entry_id, 0));
-    }
-    for child in child_entries(&entry.tail) {
-        record_entry_captures(entries, tables, clause_bounds, value_count, child, physical, memo);
-        needed.extend(memo[&child].iter().copied());
-    }
-    if let Some(bound) = clause_bounds.get(&entry_id) {
-        needed.subtract(bound);
-    }
-    let defined_here = entry
-        .params
-        .iter()
-        .copied()
-        .chain(entry.origin.input_value())
-        .chain(tables.entry_defines(entry_id));
-    for value in defined_here {
-        needed.unmark(value);
-    }
-    let mut ordered = needed.iter().collect::<Vec<_>>();
-    for capture in &entry.captures {
-        if !ordered.contains(capture) {
-            ordered.push(*capture);
-        }
-    }
-    ordered.sort_by_key(|value| value.as_u32());
-    memo.insert(entry_id, ordered);
-}
-
-/// Every value identity retained by a lowered body's executable surface.
-/// Running this after artifact pruning gives downstream products the exact
-/// value-type subset that can still be interpreted or lowered.
-pub(super) fn retained_value_ids(body: &LoweredBody) -> ValueSet {
-    let LoweredBody::Clauses {
-        clauses,
-        entries,
-        tables,
-        ..
-    } = body;
-    let mut retained = ValueSet::for_values(body.value_count());
-    for clause in clauses {
-        retained.extend(clause.params.iter().copied());
-    }
-    for (index, entry) in entries.iter().enumerate() {
-        let entry_id = ControlEntryId::from_u32(index as u32);
-        retained.extend(entry.params.iter().copied());
-        retained.extend(entry.captures.iter().copied());
-        retained.extend(entry.physical_captures.iter().copied());
-        retained.extend(tables.entry_retentions_from(entry_id, 0));
-        if let Some(value) = entry.origin.input_value() {
-            retained.mark(value);
-        }
-        retained.extend(tables.entry_defines(entry_id));
-        retained.extend(tables.entry_uses_from(entry_id, 0));
-    }
-    retained
-}
-
 /// An outcome edge carries only what its target reads. A binding nothing in
 /// the arm reads (`_x`, or a name only a guard reads, which the dispatch plan
 /// reads from its subject itself) is dropped from the edge and from the
@@ -5336,7 +5371,7 @@ fn drop_unread_outcome_arguments(body: &mut LoweredBody) {
     };
     let mut unread = Vec::new();
     for (owner, entry) in entries.iter().enumerate() {
-        for (index, edge) in entry.tail.outcome_edges().iter().enumerate() {
+        for (index, edge) in entry.tail.outcome_edges().enumerate() {
             unread.extend(
                 unread_in(entries, edge.target, &edge.arguments)
                     .into_iter()
@@ -5349,7 +5384,11 @@ fn drop_unread_outcome_arguments(body: &mut LoweredBody) {
         .map(|clause| unread_in(entries, clause.entry, &clause.arguments))
         .collect::<Vec<_>>();
     for (owner, index, parameter) in unread {
-        let edge = &mut entries[owner].tail.outcome_edges_mut()[index];
+        let edge = entries[owner]
+            .tail
+            .outcome_edges_mut()
+            .nth(index)
+            .expect("an edge that was unread is still there");
         let target = edge.target.as_u32() as usize;
         edge.arguments = std::mem::take(&mut edge.arguments)
             .into_iter()
@@ -5404,7 +5443,6 @@ pub(super) fn child_entries(tail: &LoweredTail) -> impl Iterator<Item = ControlE
         LoweredTail::Unreachable => [None, None],
     };
     tail.outcome_edges()
-        .iter()
         .map(|edge| edge.target)
         .chain(beside_the_outcomes.into_iter().flatten())
 }
@@ -5430,6 +5468,24 @@ fn segment_size(index: usize) -> Var {
     }
 }
 
+/// The values `steps` built `value` from as a tuple literal, each with the
+/// values it was built from in turn; empty when `steps` did not build `value`
+/// as a tuple.
+fn built_items(steps: &[ExprStep], value: ValueId) -> Box<[BuiltItem]> {
+    let items = steps.iter().rev().find_map(|step| match step {
+        ExprStep::Tuple { value: built, items } if *built == value => Some(items),
+        _ => None,
+    });
+    items
+        .into_iter()
+        .flatten()
+        .map(|&item| BuiltItem {
+            value: item,
+            items: built_items(steps, item),
+        })
+        .collect()
+}
+
 fn match_rows(clauses: &[MatchClause]) -> Vec<PatternRow<super::super::types::Ty>> {
     clauses
         .iter()
@@ -5438,7 +5494,7 @@ fn match_rows(clauses: &[MatchClause]) -> Vec<PatternRow<super::super::types::Ty
             patterns: vec![clause.pattern.clone()],
             preconditions: Vec::new(),
             guard: clause.guard.clone(),
-            body_id: index as PatternBodyId,
+            target: RowTarget::Body(index as PatternBodyId),
         })
         .collect()
 }
@@ -5489,7 +5545,7 @@ fn emit_local_dispatch_error(
         PatternDispatchError::SourcePattern(
             SourcePatternError::UnknownSubject(_)
             | SourcePatternError::UnresolvedStruct(_)
-            | SourcePatternError::UnresolvedAtomType
+            | SourcePatternError::UnresolvedType
             | SourcePatternError::RowPatternArity { .. }
             | SourcePatternError::NonMonotonicBodyId { .. }
             | SourcePatternError::UndefinedPins(_)
@@ -5559,7 +5615,7 @@ fn expr_name(expr: &Expr) -> &'static str {
         Expr::Match(_, _) => "Match",
         Expr::Block(_) => "Block",
         Expr::Lambda { .. } => "Lambda",
-        Expr::Quote(_, _) => "Quote",
+        Expr::Quote(..) => "Quote",
         Expr::Unquote(_) => "Unquote",
     }
 }
@@ -5602,6 +5658,7 @@ fn single_arm(block: ExprBlock) -> ExprOutcome {
 fn shared_arg(value: ValueId) -> CallArg {
     CallArg {
         value,
+        span: crate::source::Span::DUMMY,
         ascription: None,
         ownership: crate::fz_ir::OwnershipMode::Share,
     }

@@ -1,0 +1,55 @@
+#---
+# purpose: "a function given a range, a list or a map literal (one atom key, one binary key, or none) tells the range from the map, whether the value's type is known or it arrives in a message"
+# oracle: self
+# oracle.stamp: afdb76e17c0a5cf5
+#---
+#
+# Each map literal names no module, so the test that picks a clause or a
+# protocol implementation for it must not admit a `Range`, and the test for a
+# `Range` must not admit it. `received` hides the type: there the value's own
+# words decide.
+defmodule Main do
+  def counted(value), do: Enumerable.count(value)
+
+  def named(%Range{}), do: :range
+  def named(%{}), do: :map
+  def named(_), do: :other
+
+  def told(value), do: {counted(value), named(value)}
+
+  def atom_key(0), do: Range.new(1, 9, 2)
+  def atom_key(1), do: %{a: 1}
+  def atom_key(_), do: [1, 2, 3, 4]
+
+  def binary_key(0), do: %{"a" => 1, "b" => 2}
+  def binary_key(1), do: Range.new(1, 9, 2)
+  def binary_key(_), do: [1, 2, 3, 4]
+
+  def no_key(0), do: [1, 2, 3, 4]
+  def no_key(1), do: %{}
+  def no_key(_), do: Range.new(1, 9, 2)
+
+  def received(value) do
+    send(self(), {:value, value})
+
+    receive do
+      {:value, v} -> v
+    end
+  end
+
+  def main() do
+    Enum.each([0, 1, 2], fn n ->
+      IO.inspect({told(atom_key(n)), told(binary_key(n)), told(no_key(n))})
+    end)
+
+    Enum.each([0, 1, 2], fn n ->
+      IO.inspect({
+        told(received(atom_key(n))),
+        told(received(binary_key(n))),
+        told(received(no_key(n)))
+      })
+    end)
+  end
+end
+
+Main.main()

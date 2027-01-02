@@ -1,0 +1,39 @@
+#---
+# purpose: "a module body calls a protocol, writes an implementation of it, and calls it again, whether the first value is dropped, bound or kept in an attribute"
+# oracle: self
+# oracle.stamp: 8815c9ed03b5da5c
+#---
+defprotocol Label do
+  def label(x)
+end
+
+defimpl Label, for: Atom do
+  def label(x), do: {:atom, x}
+end
+
+defmodule Shelf do
+  IO.inspect(Label.label(:dropped))
+  bound = Label.label(:bound)
+  @kept Label.label(:kept)
+  name = :named
+
+  defmodule Scale do
+    def by(x), do: x * 10
+  end
+
+  defimpl Label, for: Integer do
+    def label(x), do: {:integer, Scale.by(x)}
+  end
+
+  IO.inspect({bound, @kept, Label.label(3)})
+
+  defimpl Label, for: Float do
+    def label(x), do: {:float, x, Label.label(4)}
+  end
+
+  IO.inspect(Label.label(1.5))
+
+  def unquote(name)(), do: {@kept, Label.label(5)}
+end
+
+IO.inspect(Shelf.named())

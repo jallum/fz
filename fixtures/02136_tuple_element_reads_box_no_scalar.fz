@@ -1,6 +1,5 @@
 #---
 # purpose: elem/2 and :erlang.element/2 read a number field, in a body and in a guard, and answer as Elixir does
-# kind: run
 # count: memory
 #---
 #

@@ -1,0 +1,15 @@
+Main.f/1[:nil | [int]] | @90-94 | direct | Main.e/1([]) => {:empty, []} => {:empty, []}
+Main.main/0[] | @172-193 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @179-192 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @226-255 | direct | IO.inspect/1(:other | {:empty, []} | {:positive, int, [int]}) => :other | {:empty, []} | {:positive, int, [int]} => :other | {:empty, []} | {:positive, int, [int]}
+Main.main/0[] | @237-254 | direct | Main.f/1(:nil | [int]) => :other | {:empty, []} | {:positive, int, [int]} => :other | {:empty, []} | {:positive, int, [int]}
+Main.main/0[] | @239-253 | direct | Enum.at/2([head: [int, ...], cells: [int]], int) => :nil | [int] => :nil | [int]
+Main.main/0[] | @260-293 | direct | IO.inspect/1(:other | {:empty, []} | {:positive, int, [int]}) => :other | {:empty, []} | {:positive, int, [int]} => :other | {:empty, []} | {:positive, int, [int]}
+Main.main/0[] | @271-292 | direct | Main.f/1(:nil | [int]) => :other | {:empty, []} | {:positive, int, [int]} => :other | {:empty, []} | {:positive, int, [int]}
+Main.main/0[] | @273-291 | direct | Enum.at/2([head: [int, ...], cells: [int]], int) => :nil | [int] => :nil | [int]
+Main.main/0[] | @285-290 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @298-331 | direct | IO.inspect/1(:other | {:empty, []} | {:positive, int, [int]}) => :other | {:empty, []} | {:positive, int, [int]} => :other | {:empty, []} | {:positive, int, [int]}
+Main.main/0[] | @309-330 | direct | Main.f/1(:nil | [int]) => :other | {:empty, []} | {:positive, int, [int]} => :other | {:empty, []} | {:positive, int, [int]}
+Main.main/0[] | @311-329 | direct | Enum.at/2([head: [int, ...], cells: [int]], int) => :nil | [int] => :nil | [int]
+Main.main/0[] | @323-328 | direct | Kernel.+/2(int, int) => int => int
+main/0[] | @343-354 | direct | Main.main/0() => :other | {:empty, []} | {:positive, int, [int]} => :other | {:empty, []} | {:positive, int, [int]}

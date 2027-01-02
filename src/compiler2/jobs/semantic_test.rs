@@ -1,10 +1,12 @@
 use super::*;
 use crate::compiler2::drive::ExecutionContext;
+use crate::compiler2::drive_harness::{capture_semantic_walks, concluded_value};
 use crate::compiler2::dump::DumpStage;
 use crate::compiler2::types::TypeVarId;
-use crate::compiler2::{CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, RootSubmission};
+use crate::compiler2::{CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, RootId, RootSubmission};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::fast_hash::HashSet;
+use crate::ground_value::GroundValue;
 use crate::telemetry::ConfiguredTelemetry;
 use fz_engine::DriveOutcome;
 use std::cell::RefCell;
@@ -300,7 +302,7 @@ end
     let c_pointer = world.types_mut().c_pointer();
     assert_eq!(
         world.activation_return_evidence(&main_activation),
-        Some(c_pointer),
+        Some(PathResult::Value(c_pointer)),
         "opaque_handle() is resource(c_pointer), so r.value should type as c_pointer, not any",
     );
 }
@@ -334,9 +336,7 @@ end
 
     let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let main_activation = world.activation_key(root, main, &[]);
-    let returned = world
-        .activation_return_evidence(&main_activation)
-        .expect("main should settle to a return type");
+    let returned = concluded_value(&mut world, &main_activation);
 
     let tag = world.types_mut().tuple_field_type(&returned, 0);
     let count = world.types_mut().tuple_field_type(&returned, 1);
@@ -363,12 +363,43 @@ end
     );
 }
 
-/// `main/0` reads each callee's return once it concludes rather than on
-/// every revision, so reaching every call site, reading the concluded
-/// returns, and publishing the join costs exactly three analyses however
-/// many independent callees it has.
 #[test]
-fn independent_literal_callees_settle_main_in_three_analyses() {
+fn direct_and_closure_results_keep_their_own_types_until_both_are_read() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(
+        Some("delivery.fz".into()),
+        r#"
+def first(), do: :first
+def main() do
+  tag = first()
+  id = fn x -> x end
+  n = id.(42)
+  {tag, n}
+end
+"#
+        .into(),
+    );
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Resolved
+    ));
+    let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
+    let activation = world.activation_key(root, main, &[]);
+    let returned = concluded_value(&mut world, &activation);
+    let tag = world.types_mut().tuple_field_type(&returned, 0);
+    let number = world.types_mut().tuple_field_type(&returned, 1);
+    let first = world.types_mut().atom_lit("first");
+    let int = world.types_mut().int();
+    assert!(world.types().is_equivalent(&tag, &first));
+    assert!(world.types().is_equivalent(&number, &int));
+}
+
+/// The first pass sends all the calls. The second reads their concluded
+/// returns together, however many independent callees there are.
+#[test]
+fn independent_literal_callees_settle_main_in_two_analyses() {
     for callee_count in [2usize, 4, 8] {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
@@ -392,21 +423,24 @@ fn independent_literal_callees_settle_main_in_three_analyses() {
         let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
         let main_activation = world.activation_key(root, main, &[]);
         let done = world.types_mut().atom_lit("done");
-        assert_eq!(world.activation_return_evidence(&main_activation), Some(done));
+        assert_eq!(
+            world.activation_return_evidence(&main_activation),
+            Some(PathResult::Value(done))
+        );
         assert_eq!(
             starts.count_function(main),
-            3,
-            "{callee_count} independent callees must still cost main/0 exactly three analyses",
+            2,
+            "{callee_count} independent callees must still cost main/0 exactly two analyses",
         );
     }
 }
 
 /// `a/1`'s return climbs through many revisions as it recurses, but
 /// `main/0` waits for it to conclude and reads it exactly once, so
-/// main/0's analysis count stays at three regardless of how many
+/// main/0's analysis count stays at two regardless of how many
 /// revisions a/1's return takes to settle.
 #[test]
-fn recursive_callee_still_settles_main_in_three_analyses() {
+fn recursive_callee_still_settles_main_in_two_analyses() {
     let tel = ConfiguredTelemetry::new();
     let mut world = World::new();
     world.submit_code(
@@ -431,10 +465,10 @@ end
     let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let main_activation = world.activation_key(root, main, &[]);
     let done = world.types_mut().atom_lit("done");
-    assert_eq!(world.activation_return_evidence(&main_activation), Some(done));
+    assert_eq!(concluded_value(&mut world, &main_activation), done);
     assert_eq!(
         starts.count_function(main),
-        3,
+        2,
         "a/1's climb must not re-run main/0 once for every one of its revisions",
     );
 }
@@ -508,8 +542,8 @@ def main(), do: ping(5)
     let main_activation = world.activation_key(root, main, &[]);
     let done = world.types_mut().atom_lit("done");
     assert_eq!(
-        world.activation_return_evidence(&main_activation),
-        Some(done),
+        concluded_value(&mut world, &main_activation),
+        done,
         "ping and pong only ever hand off to :done, however many times they call each other",
     );
 }
@@ -1102,7 +1136,8 @@ fn claims_over_paths(verdicts: &[bool]) -> usize {
     let mut world = World::new();
     let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
     let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
-    let mut walk = SemanticWalk::new(&mut uses);
+    let joins = CallJoins::default();
+    let mut walk = SemanticWalk::new(&mut uses, &joins);
     let paths = vec![Vec::new(); verdicts.len()];
     let mut verdicts = verdicts.iter().copied();
     analyze_paths(&mut world, &mut walk, paths, |_, walk, _| {
@@ -1140,7 +1175,8 @@ fn a_failure_that_is_not_a_spec_refusal_stops_the_walk_whatever_the_other_paths_
     let mut world = World::new();
     let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
     let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
-    let mut walk = SemanticWalk::new(&mut uses);
+    let joins = CallJoins::default();
+    let mut walk = SemanticWalk::new(&mut uses, &joins);
     let paths = vec![Vec::new(), Vec::new()];
     let mut seen = 0;
     let verdict = analyze_paths(&mut world, &mut walk, paths, |_, _, _| {
@@ -1198,7 +1234,7 @@ fn scopes_that_reach_one_target_fold_into_one_alternative_that_any_scope_admits(
 
 #[test]
 fn a_call_that_may_answer_without_naming_a_target_holds_its_verdicts_though_nothing_rejects_it() {
-    let mut fixture = SupersessionFixture::new();
+    let fixture = SupersessionFixture::new();
     let mut emission = fixture.emission(0, fixture.naming(&fixture.old));
     emission.reached = vec![reaching(&fixture.old, Verdict::Admitted)];
     assert!(
@@ -1206,8 +1242,7 @@ fn a_call_that_may_answer_without_naming_a_target_holds_its_verdicts_though_noth
         "a call every target of which is named and admitted has nothing to prove"
     );
 
-    let any = fixture.world.types_mut().any();
-    emission.unnamed_return = Some(any);
+    emission.answers_unnamed = true;
     let verdicts = emission
         .verdicts(&[])
         .expect("the unnamed answer is an alternative the proof must count");
@@ -1266,8 +1301,8 @@ impl SupersessionFixture {
         }
     }
 
-    fn naming(&self, target: &ActivationKey) -> CallSiteResolution<CallSiteSummary> {
-        CallSiteResolution::Resolved(CallSiteSummary {
+    fn naming(&self, target: &ActivationKey) -> CallSiteAnswer {
+        CallSiteAnswer::Resolved(CallSiteSummary {
             targets: vec![CallTargetSummary {
                 narrowed: false,
                 callee: crate::compiler2::semantic::SelectedCallee::Function(target.function),
@@ -1277,9 +1312,9 @@ impl SupersessionFixture {
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
-                return_ty: None,
+                return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
             }],
-            return_ty: None,
+            return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
             last_resort: None,
         })
     }
@@ -1297,10 +1332,11 @@ impl SupersessionFixture {
             ActivationAnalysis {
                 input_rows: Vec::new(),
                 entry_reachability: crate::compiler2::semantic::EntryReachability::new(Vec::new()),
-                answering_clauses: Vec::new(),
+                clause_outcomes: Default::default(),
                 trimmed: Default::default(),
                 reachable_entries: Vec::new(),
                 unreachable_call_tails: Vec::new(),
+                unanswered_callsites: Vec::new(),
                 callsites: ids
                     .iter()
                     .map(|id| crate::compiler2::body::CallSiteId::from_u32(*id))
@@ -1310,31 +1346,28 @@ impl SupersessionFixture {
         );
     }
 
-    fn emission(&self, id: u32, resolution: CallSiteResolution<CallSiteSummary>) -> CallEmission {
+    fn emission(&self, id: u32, resolution: CallSiteAnswer) -> CallEmission {
         CallEmission {
             key: self.callsite(id),
             resolution,
             activations: Vec::new(),
-            unnamed_return: None,
+            answers_unnamed: false,
             reached: Vec::new(),
         }
     }
 
     /// A row that names no target and answers `returned`.
     fn unnamed_row(&self, id: u32, returned: Ty) -> CallEmission {
-        CallEmission {
-            unnamed_return: Some(returned),
-            ..self.emission(id, CallSiteResolution::Unresolved)
-        }
+        unresolved_call(self.callsite(id), PathResult::Value(returned))
     }
 
     /// A row that names `target` and returns `returned`.
     fn named_row(&self, id: u32, returned: Ty) -> CallEmission {
-        let CallSiteResolution::Resolved(mut summary) = self.naming(&self.old) else {
+        let CallSiteAnswer::Resolved(mut summary) = self.naming(&self.old) else {
             unreachable!("naming resolves");
         };
-        summary.return_ty = Some(returned);
-        self.emission(id, CallSiteResolution::Resolved(summary))
+        summary.return_ty = PathResult::Value(returned);
+        self.emission(id, CallSiteAnswer::Resolved(summary))
     }
 
     fn superseded(&self, calls: &[CallEmission]) -> Vec<ActivationKey> {
@@ -1362,7 +1395,7 @@ fn an_unresolved_callsite_supersedes_nothing() {
     let mut fixture = SupersessionFixture::new();
     fixture.previously(1, &fixture.old.clone());
     fixture.previously_resolved(&[1]);
-    let now = fixture.emission(1, CallSiteResolution::Unresolved);
+    let now = unresolved_call(fixture.callsite(1), PathResult::Unknown(UnknownWhy::Awaited));
 
     assert_eq!(fixture.superseded(&[now]), Vec::<ActivationKey>::new());
 }
@@ -1493,6 +1526,18 @@ def main(), do: top()
             && !world.has_fact(&FactKey::Activation(leaf_activation.clone())),
         "the row middle fed leaf leaves with middle, and with it the claim on leaf",
     );
+    let gates = crate::compiler2::jobs::executable_facts::derive_executable_facts_gates(
+        &world,
+        &ExecutableKey {
+            activation: leaf_activation.clone(),
+            need: ExecutableNeed::Value,
+        },
+    );
+    assert_eq!(
+        gates.first(),
+        Some(&FactKey::Activation(leaf_activation.clone())),
+        "whoever needs leaf's body now asks for its claim before its analysis",
+    );
     let leaf_completion = retire(&mut world, &leaf_activation);
     assert_eq!((leaf_completion.derivations, leaf_completion.reads_handed), (0, 0));
     assert_eq!(
@@ -1524,15 +1569,15 @@ fn an_unnamed_row_and_a_named_row_merge_to_the_join_of_both_returns() {
         };
         merge_call_emission(&mut fixture.world, &mut current, observed).expect("rows merge");
 
-        let CallSiteResolution::Resolved(summary) = current.resolution else {
+        let CallSiteAnswer::Resolved(summary) = current.resolution else {
             panic!("a named row resolves the callsite (named first: {named_first})");
         };
-        assert_eq!(summary.return_ty, Some(both), "named first: {named_first}");
+        assert_eq!(summary.return_ty, PathResult::Value(both), "named first: {named_first}");
     }
 }
 
-/// A callsite whose every row names no target stays unresolved: the answers
-/// of its rows describe no summary.
+/// A callsite whose every row names no target stays unresolved, and still says
+/// what its rows answer.
 #[test]
 fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
     let mut fixture = SupersessionFixture::new();
@@ -1540,7 +1585,7 @@ fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
     let (mut current, observed) = (fixture.unnamed_row(1, int), fixture.unnamed_row(1, int));
     merge_call_emission(&mut fixture.world, &mut current, observed).expect("rows merge");
 
-    assert!(matches!(current.resolution, CallSiteResolution::Unresolved));
+    assert_eq!(current.resolution, CallSiteAnswer::Unresolved(PathResult::Value(int)));
 }
 
 /// Two callees shaped like `Kernel.elem/2`: a first clause that forwards its
@@ -1580,9 +1625,7 @@ fn answer_of(world: &mut World, starts: &JobStarts, name: &str) -> Ty {
     let activations = starts.activations(function);
     assert_eq!(activations.len(), 1, "{name}/0 is analysed at one activation");
     let activation = activations.into_iter().next().expect("one activation");
-    world
-        .activation_return_evidence(&activation)
-        .unwrap_or_else(|| panic!("{name}/0 settled an answer"))
+    concluded_value(world, &activation)
 }
 
 /// A call with a constant index holds the one field it names when the callee
@@ -1658,6 +1701,71 @@ fn a_call_written_as_a_module_value_narrows_as_a_call_by_name_does() {
     );
 }
 
+/// A forwarder whose other clause gives no value of its own: it calls back
+/// into `loop_back/1`, which calls the forwarder again. While the cycle is
+/// still open, that clause has given nothing yet and is open.
+const OPEN_OTHERWISE: &str = r#"
+extern "C" defp read_field(stored_value, integer) :: stored_value, reads: :field
+
+@spec pair() :: {integer, binary}
+def pair(), do: {1, "a"}
+
+def loops_otherwise(t, i) when is_tuple(t) and is_integer(i) and i >= 0 and i < tuple_size(t), do: read_field(t, i)
+def loops_otherwise(t, _), do: loop_back(t)
+
+def loop_back(t), do: loops_otherwise(t, 0)
+
+def reads_while_open(), do: loops_otherwise(pair(), 0)
+def main(), do: reads_while_open()
+"#;
+
+/// What each forwarded read found the callee's other clauses give, in the
+/// order the reads ran.
+fn forwarded_read_outcomes(source: &str) -> Vec<String> {
+    let tel = ConfiguredTelemetry::new();
+    let reads = crate::telemetry::Capture::new();
+    reads.install(&tel, &["fz", "compiler2", "semantic", "forwarded_read"]);
+    let mut world = World::new();
+    world.submit_code(Some("forwarded_reads.fz".to_string()), source.to_string());
+    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Resolved
+    ));
+    reads
+        .events()
+        .iter()
+        .map(|event| match event.metadata.get("other_clauses") {
+            Some(crate::telemetry::Value::Str(outcome)) => outcome.to_string(),
+            other => panic!("a forwarded read says what the other clauses give, not {other:?}"),
+        })
+        .collect()
+}
+
+/// An open clause has given no value only so far: what it gives waits on an
+/// answer nobody has yet, so a read through its callee is not narrowed.
+#[test]
+fn a_forwarded_read_takes_an_open_clause_as_one_that_may_answer() {
+    let outcomes = forwarded_read_outcomes(OPEN_OTHERWISE);
+    assert!(
+        outcomes.iter().any(|outcome| outcome == "open"),
+        "the read runs while `loop_back/1` has answered nothing yet: {outcomes:?}"
+    );
+    assert!(
+        !outcomes.iter().any(|outcome| outcome == "silent"),
+        "no read takes the clause for one that gives nothing: {outcomes:?}"
+    );
+}
+
+/// The reads the narrowing tests rely on see what their names say: a clause
+/// that only raises is silent, and one that answers a binary answers.
+#[test]
+fn a_forwarded_read_sees_a_raising_clause_as_silent_and_an_answering_one_as_answering() {
+    let outcomes = forwarded_read_outcomes(FORWARDING_READERS);
+    assert!(outcomes.iter().any(|outcome| outcome == "silent"), "{outcomes:?}");
+    assert!(outcomes.iter().any(|outcome| outcome == "answers"), "{outcomes:?}");
+}
+
 /// The activation and the typed columns of each contribution, in the order
 /// the analysis emitted them.
 fn contributed_columns(effects: &JobEffects) -> Vec<(ActivationKey, Vec<Ty>)> {
@@ -1714,9 +1822,7 @@ fn a_callback_caller_tracks_the_return_across_edits_without_reading_the_body() {
             let world = compiler.world_mut();
             let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
             let key = world.activation_key(root, main, &[]);
-            let ty = world
-                .activation_return_evidence(&key)
-                .expect("main returns the callback result");
+            let ty = concluded_value(world, &key);
             Some(world.types().display(&ty))
         }
         DriveOutcome::Fatal { .. } => None,
@@ -1772,8 +1878,12 @@ fn adding_a_spec_to_a_callback_rechecks_its_existing_caller() {
     rejects_call(retained);
 }
 
+/// One call whose callback is any of ten functions, none lowered yet, is one
+/// row with a union of ten callbacks. Waiting for their bodies reads each
+/// body with its callback's cycle fact, and no wait pays again for the
+/// callbacks whose bodies it already asked for.
 #[test]
-fn waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks() {
+fn a_call_over_many_callbacks_waits_for_each_body_without_rereading_the_earlier_ones() {
     let tel = ConfiguredTelemetry::new();
     let blocked_reads = Rc::new(RefCell::new(HashMap::default()));
     let observed = Rc::clone(&blocked_reads);
@@ -1801,18 +1911,17 @@ fn waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks() {
     let mut source = String::from("defmodule Probe do\n");
     for n in 1..=10 {
         source.push_str(&format!("def f{n}(x), do: x\n"));
-        let mapped = format!("Enum.map(xs, &Probe.f{n}/1)");
-        let next = if n == 10 {
-            mapped
-        } else {
-            format!("stage{}({mapped})", n + 1)
-        };
-        source.push_str(&format!("def stage{n}(xs), do: {next}\n"));
     }
-    source.push_str("end\ndef main(), do: length(Probe.stage1(Enum.map(System.argv(), fn x -> {x} end)))\n");
+    let callbacks = (1..=10)
+        .map(|n| format!("&Probe.f{n}/1"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    source.push_str(&format!(
+        "end\ndef main() do\n  xs = Enum.map(System.argv(), fn x -> {{x}} end)\n  length(Enum.reduce([{callbacks}], xs, fn f, acc -> Enum.map(acc, f) end))\nend\n"
+    ));
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
-        name: Some("staged_callbacks.fz".into()),
+        name: Some("many_callbacks.fz".into()),
         text: source,
     });
     let root = compiler.submit_root(RootSubmission {
@@ -1824,18 +1933,21 @@ fn waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks() {
     assert_eq!(compiler.run_root_interp(root), Ok(0));
     let world = compiler.world_mut();
     let probe = world.reference_module(ModuleName::parse_dotted("Probe").unwrap());
-    let ninth = world.reference_function(probe, "f9", 1);
-    let tenth = world.reference_function(probe, "f10", 1);
+    let callbacks = (1..=10)
+        .map(|n| world.reference_function(probe, format!("f{n}"), 1))
+        .collect::<Vec<_>>();
     let reads = blocked_reads.borrow();
-    let (first_reads, first_cycle) = reads[&ninth];
-    let (next_reads, next_cycle) = reads[&tenth];
+    let waits = callbacks
+        .iter()
+        .map(|callback| *reads.get(callback).expect("map_list waits for every callback's body"))
+        .collect::<Vec<_>>();
     assert!(
-        first_cycle && next_cycle,
-        "a tuple argument needs its callback’s cycle fact in the same wait as its body"
+        waits.iter().all(|(_, asks_for_cycle)| *asks_for_cycle),
+        "a tuple argument needs its callback's cycle fact in the same wait as its body: {reads:?}"
     );
     assert!(
-        next_reads <= first_reads,
-        "once callbacks share an input row, the next missing body should cost no extra reads: {reads:?}"
+        waits.iter().all(|(handed, _)| *handed == waits[0].0),
+        "each missing body costs the reads the first one did, not the earlier callbacks' again: {reads:?}"
     );
 }
 
@@ -1852,6 +1964,7 @@ struct WalkAnswer {
 /// in order, read from the production telemetry event.
 struct WalkRun {
     world: World,
+    root: RootId,
     resolved: bool,
     answers: Vec<WalkAnswer>,
 }
@@ -1859,10 +1972,10 @@ struct WalkRun {
 fn run_walk(source: &str) -> WalkRun {
     let tel = ConfiguredTelemetry::new();
     let capture = crate::telemetry::Capture::new();
-    capture.install(&tel, &["fz", "compiler2", "semantic", "walk"]);
+    capture_semantic_walks(&tel, &capture);
     let mut world = World::new();
     world.submit_code(Some("walk_answers.fz".to_string()), source.to_string());
-    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
     let resolved = matches!(ExecutionContext::new(&mut world, &tel).drive(), DriveOutcome::Resolved);
     let text = |event: &crate::telemetry::capture::OwnedEvent, key: &str| match event.metadata.get(key) {
         Some(crate::telemetry::Value::Str(text)) => text.to_string(),
@@ -1886,6 +1999,7 @@ fn run_walk(source: &str) -> WalkRun {
         .collect();
     WalkRun {
         world,
+        root,
         resolved,
         answers,
     }
@@ -1918,22 +2032,22 @@ fn a_function_that_returns_a_value_publishes_value() {
     assert!(!answer.withheld, "a settled walk publishes its return");
 }
 
-/// `spin/1` only calls itself, so nothing ever returns from it; `g/1` calls it
-/// first and so can never reach `h/0`. The walk of `g/1` says why it has no
-/// value: the callee it called concluded without one.
+/// `spin/1` only calls itself, so it has no value and `g/1`, which calls it
+/// first, can never reach `h/0`. No single walk can tell a loop from a callee
+/// that never learned its answer, so the walks of `g/1` and of its caller claim
+/// no more than that the callee had no value.
 #[test]
-fn a_function_whose_only_call_never_returns_publishes_never_returns_with_the_callees_reason() {
+fn a_caller_of_an_endless_loop_publishes_that_its_callee_had_no_value() {
     let (mut world, answers) = walk_answers(
         "def spin(x), do: spin(x)\ndef h(), do: :reached\ndef g(x) do\n  spin(x)\n  h()\nend\ndef main(), do: g(0)\n",
     );
     let g = world.reference_function(ModuleId::GLOBAL, "g", 1);
+    let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
 
-    let answer = last_answer(&answers, g);
-    assert_eq!(
-        (answer.kind.as_str(), answer.why.as_str()),
-        ("never_returns", "callee_never_returns"),
-        "a call that never returns ends the path that made it, and says so"
-    );
+    for caller in [g, main] {
+        let answer = last_answer(&answers, caller);
+        assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("unknown", "partner_read"));
+    }
 }
 
 /// A function that calls itself reads its own return while it is still
@@ -1948,12 +2062,31 @@ fn a_function_that_reads_its_own_unanswered_return_publishes_unknown_partner_rea
     assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("unknown", "partner_read"));
 }
 
-/// An extern has no body to walk; only its declared contract can answer for
-/// it. A call whose arguments the contract refuses (a float in a variadic
-/// position) gives the contract no row to apply to, so nothing witnesses the
-/// extern's return.
+/// `choose/1` has a value for 0 and hands everything else to a callee without
+/// one. What it publishes is the value so far, and why it may not be all.
 #[test]
-fn an_extern_whose_contract_applies_to_no_row_publishes_unknown_extern_without_contract() {
+fn a_function_with_one_open_path_publishes_its_value_and_the_reason() {
+    let (mut world, answers) = walk_answers(concat!(
+        "def spin(x), do: spin(x)\n",
+        "def choose(0), do: :ok\n",
+        "def choose(x), do: spin(x)\n",
+        "def main(), do: choose(length([1, 2]))\n",
+    ));
+    let choose = world.reference_function(ModuleId::GLOBAL, "choose", 1);
+
+    let answer = last_answer(&answers, choose);
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("value_so_far", "partner_read")
+    );
+    assert!(!answer.withheld, "a value so far is a return its readers can use");
+}
+
+/// The arguments past an extern's declared parameters are part of its domain
+/// too. A float takes no variadic position, so a call that sends one raises
+/// whenever it is made.
+#[test]
+fn an_extern_sent_a_value_no_variadic_position_takes_never_returns() {
     let run = run_walk(
         "extern \"C\" defp libc::printf(c_string, ...) :: c_int\ndef main() do libc::printf(\"%f\", 1.5) end\n",
     );
@@ -1962,11 +2095,54 @@ fn an_extern_whose_contract_applies_to_no_row_publishes_unknown_extern_without_c
     assert_eq!(
         run.answers
             .iter()
-            .filter(|answer| answer.kind == "unknown" && answer.why == "extern_without_contract")
+            .filter(|answer| answer.kind == "never_returns" && answer.why == "contract_rejects")
             .count(),
         1,
-        "the extern's one activation answers unknown for want of a contract row: {:#?}",
+        "the extern's one activation says that its contract is the proof: {:#?}",
         run.answers
+    );
+}
+
+/// An extern call whose argument fits the declared domain only in part can
+/// return: some of the values it may be sent are ones the extern takes. The
+/// caller reads the declared result, never "does not return", so the walk goes
+/// on past the call. `Enum.at/2` is a loop, so the caller answers so far, and the
+/// loop ends.
+#[test]
+fn a_call_of_an_extern_that_takes_part_of_the_argument_answers_the_declared_result() {
+    let mut run =
+        run_walk("extern \"C\" defp libc::abs(c_int) :: c_int\ndef main(), do: libc::abs(Enum.at([5, :a], 0))\n");
+    let main = run.world.reference_function(ModuleId::GLOBAL, "main", 0);
+
+    let answer = last_answer(&run.answers, main);
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("value_so_far", "partner_read")
+    );
+    let main = run.world.activation_key(run.root, main, &[]);
+    let int = run.world.types_mut().int();
+    assert_eq!(concluded_value(&mut run.world, &main), int);
+}
+
+/// An extern takes nothing outside its declared domain, so a call whose
+/// argument lies wholly outside it raises whenever it is made: it never
+/// returns, and the walk of the extern says that its contract is the proof. Its
+/// caller never returns because the extern does not.
+#[test]
+fn an_extern_whose_contract_takes_none_of_the_argument_never_returns_because_the_contract_rejects_it() {
+    let mut run = run_walk("extern \"C\" defp libc::abs(c_int) :: c_int\ndef main(), do: libc::abs(:a)\n");
+    let abs = run.world.reference_function(ModuleId::GLOBAL, "libc::abs", 1);
+
+    let answer = last_answer(&run.answers, abs);
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("never_returns", "contract_rejects")
+    );
+    let main = run.world.reference_function(ModuleId::GLOBAL, "main", 0);
+    let answer = last_answer(&run.answers, main);
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("never_returns", "callee_never_returns")
     );
 }
 
@@ -1974,72 +2150,89 @@ fn ty_union(world: &mut World, a: Ty, b: Ty) -> Ty {
     world.types_mut().union(a, b)
 }
 
-/// A value is the only answer a join keeps: it unions with another value and
-/// outlasts every answer that has none.
+/// Two values join by union. What a value joins with says whether it is all
+/// there is: beside a path that provably does not return it still is, beside
+/// one nobody knows the answer of it is only the value so far.
 #[test]
-fn joining_path_results_keeps_values_and_unions_them() {
+fn a_value_joined_with_an_open_path_is_only_the_value_so_far() {
     let mut world = World::new();
     let a = world.types_mut().atom_lit("a");
     let b = world.types_mut().atom_lit("b");
     let union = ty_union(&mut world, a, b);
-    let valueless = [
-        PathResult::Awaited,
-        PathResult::Unknown(UnknownWhy::PartnerRead),
-        PathResult::NO_PATH,
+    let open = |ty, why| PathResult::ValueSoFar(ty, why);
+    let (read, awaited) = (UnknownWhy::PartnerRead, UnknownWhy::Awaited);
+    let joins = [
+        (PathResult::Value(a), PathResult::Value(b), PathResult::Value(union)),
+        (PathResult::Value(a), PathResult::Value(a), PathResult::Value(a)),
+        (PathResult::Value(a), PathResult::NO_PATH, PathResult::Value(a)),
+        (PathResult::Value(a), PathResult::Unknown(read), open(a, read)),
+        (PathResult::Value(b), open(a, read), open(union, read)),
+        (PathResult::Unknown(awaited), open(a, read), open(a, awaited)),
+        (PathResult::NO_PATH, open(a, read), open(a, read)),
     ];
 
-    assert_eq!(
-        join_path_results(&mut world, PathResult::Value(a), PathResult::Value(b)),
-        PathResult::Value(union),
-        "two values join by union"
-    );
-    assert_eq!(
-        join_path_results(&mut world, PathResult::Value(a), PathResult::Value(a)),
-        PathResult::Value(a),
-        "a value joined with itself is itself"
-    );
-    for other in valueless {
-        assert_eq!(
-            join_path_results(&mut world, PathResult::Value(a), other),
-            PathResult::Value(a),
-            "{other:?} contributes no value"
-        );
-        assert_eq!(
-            join_path_results(&mut world, other, PathResult::Value(a)),
-            PathResult::Value(a),
-            "{other:?} contributes no value, whichever side it is on"
-        );
+    for (left, right, joined) in joins {
+        assert_eq!(join_path_results(world.types_mut(), left, right), joined);
+        assert_eq!(join_path_results(world.types_mut(), right, left), joined);
     }
 }
 
-/// With no value on either side the join keeps the reason that leaves the most
-/// open: a wait that will wake the run beats an unknown that may still answer,
-/// which beats a path that provably does not return. Within one kind the
-/// later-declared reason wins. The join is symmetric.
+/// A join stands for both of its paths. It is a proof that nothing returns only
+/// when both are. A path that still waits keeps the whole waiting, because the
+/// wait ends with the run made again. A path that is open only because its
+/// callee is gives way to one with a reason of its own, so what is left open for
+/// its callees waits on nothing else. Of two reasons of their own the same one is
+/// kept every time. Which side a path is on does not matter.
 #[test]
-fn joining_path_results_without_a_value_keeps_the_most_open_reason() {
+fn joined_paths_are_open_for_the_reason_that_has_to_be_seen() {
     let mut world = World::new();
-    let ordered = [
-        PathResult::NeverReturns(NoReturnWhy::NoPath),
-        PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
-        PathResult::Unknown(UnknownWhy::ClauseInputShort),
-        PathResult::Unknown(UnknownWhy::ExternWithoutContract),
-        PathResult::Awaited,
-    ];
-
-    for (weaker_at, weaker) in ordered.iter().enumerate() {
-        for stronger in &ordered[weaker_at..] {
-            assert_eq!(
-                join_path_results(&mut world, *weaker, *stronger),
-                *stronger,
-                "{stronger:?} outranks {weaker:?}"
-            );
-            assert_eq!(
-                join_path_results(&mut world, *stronger, *weaker),
-                *stronger,
-                "{stronger:?} outranks {weaker:?}, whichever side it is on"
-            );
-        }
+    let (one, two) = (world.types_mut().atom_lit("one"), world.types_mut().atom_lit("two"));
+    let both = world.types_mut().union(one, two);
+    let never = PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns);
+    let own = UnknownWhy::ClauseInputShort;
+    for (a, b, joined) in [
+        (never, PathResult::NO_PATH, never),
+        (never, PathResult::Unknown(own), PathResult::Unknown(own)),
+        (never, PathResult::Value(one), PathResult::Value(one)),
+        (PathResult::Value(one), PathResult::Value(two), PathResult::Value(both)),
+        (
+            PathResult::Value(one),
+            PathResult::Unknown(own),
+            PathResult::ValueSoFar(one, own),
+        ),
+        (
+            PathResult::Value(one),
+            PathResult::ValueSoFar(two, own),
+            PathResult::ValueSoFar(both, own),
+        ),
+        (
+            PathResult::Unknown(UnknownWhy::PartnerRead),
+            PathResult::Unknown(own),
+            PathResult::Unknown(own),
+        ),
+        (
+            PathResult::Unknown(UnknownWhy::Awaited),
+            PathResult::Unknown(own),
+            PathResult::Unknown(UnknownWhy::Awaited),
+        ),
+        (
+            PathResult::ValueSoFar(one, UnknownWhy::PartnerRead),
+            PathResult::ValueSoFar(two, UnknownWhy::Awaited),
+            PathResult::ValueSoFar(both, UnknownWhy::Awaited),
+        ),
+        (
+            PathResult::Unknown(own),
+            PathResult::Unknown(UnknownWhy::CalleeTypeOpen),
+            PathResult::Unknown(UnknownWhy::CalleeTypeOpen),
+        ),
+        (
+            PathResult::ValueSoFar(one, own),
+            PathResult::ValueSoFar(two, UnknownWhy::CalleeTypeOpen),
+            PathResult::ValueSoFar(both, UnknownWhy::CalleeTypeOpen),
+        ),
+    ] {
+        assert_eq!(join_path_results(world.types_mut(), a, b), joined, "{a:?} beside {b:?}");
+        assert_eq!(join_path_results(world.types_mut(), b, a), joined, "{b:?} beside {a:?}");
     }
 }
 
@@ -2135,7 +2328,7 @@ fn two_observations_of_a_target_are_narrowed_only_when_both_are() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
     };
     for (first, second, merged) in [
         (true, true, true),
@@ -2247,7 +2440,7 @@ fn a_dynamic_map_key_without_a_kind_keeps_the_plain_map_approximation() {
     let mut world = World::new();
     let key = ValueId::from_u32(0);
     let value = ValueId::from_u32(1);
-    let mut values = SemanticValues::default();
+    let mut values = ProjectedScope::default();
     values.insert(key, world.types_mut().none());
     let int = world.types_mut().int();
     values.insert(value, int);
@@ -2260,4 +2453,153 @@ fn a_dynamic_map_key_without_a_kind_keeps_the_plain_map_approximation() {
     )];
 
     assert_eq!(map_ty(&mut world, &values, &entries), Some(world.types().plain_map()));
+}
+
+#[test]
+fn the_thousand_call_sum_waits_for_the_return_of_f_without_a_pass_for_its_body() {
+    crate::compiler2::drive_harness::on_compiler_stack(|| {
+        let drive = crate::compiler2::drive_harness::Drive::fixture(1253).program_entry();
+        let starts = JobStarts::install(drive.telemetry());
+        let settled = drive.dump_stage(DumpStage::Backend);
+        let main = settled.functions().id_in_module("Main", "main", 0);
+        let demand_runs = starts
+            .0
+            .borrow()
+            .iter()
+            .filter(|job| matches!(job, Job::DeriveRuntimeDemand(key) if key.activation.function == main))
+            .count();
+        assert_eq!(
+            demand_runs, 4,
+            "demand travels from inspect through addition to f before main concludes"
+        );
+        assert_eq!(
+            starts.count_function(main),
+            4,
+            "main can send f its inputs before f has been lowered"
+        );
+    });
+}
+
+#[test]
+fn list_arguments_wait_only_for_the_dispatch_plan_in_the_selected_clause() {
+    let settled = crate::compiler2::drive_harness::Drive::source(
+        "selected_list.fz",
+        "def used([head | _]), do: head
+         def unused([head | _]), do: head
+         def pick(x) when is_integer(x), do: used([1, 2])
+         def pick(x) when is_float(x), do: unused([2, 3])
+         def main(), do: pick(1)",
+    )
+    .settle();
+    let pick = settled.functions().id("pick", 1);
+    let used = settled.functions().id("used", 1);
+    let plans: Vec<_> = settled
+        .outputs()
+        .stops_matching(|job| matches!(job, Job::AnalyzeActivation(key) if key.function == pick))
+        .into_iter()
+        .filter_map(|stop| stop.effects)
+        .flat_map(|effects| effects.waits)
+        .filter_map(|wait| match wait.fact() {
+            FactKey::EntryDispatch(function) => Some(*function),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(plans, [used], "an integer cannot reach the float clause");
+}
+
+/// Control never enters a handler whose `try` cannot raise, so nothing arrives
+/// at its parameters: the analysis types them `none`, the empty set, rather
+/// than leaving them with no type for each reader to invent one. An entry the
+/// walk reaches keeps the types the walk gave it.
+#[test]
+fn the_inputs_of_an_entry_nothing_reaches_are_none() {
+    let tel = ConfiguredTelemetry::new();
+    let starts = JobStarts::install(&tel);
+    let mut world = World::new();
+    world.submit_code(
+        Some("unreached_handler.fz".to_string()),
+        "def main() do\n  try do\n    42\n  rescue\n    e -> e\n  end\nend\n".to_string(),
+    );
+    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Resolved
+    ));
+    let none = world.types_mut().none();
+    let function = world.reference_function(ModuleId::GLOBAL, "main", 0);
+    let activation = starts
+        .activations(function)
+        .into_iter()
+        .next()
+        .expect("main/0 is analysed");
+    let analysis = world
+        .activation_analysis(&activation)
+        .expect("main/0 has a settled analysis");
+    let lowered = world.lowered_body(function);
+    let LoweredBody::Clauses { clauses, entries, .. } = &*lowered;
+    let reached = analysis.reached_entries(clauses);
+    let handler_inputs = entries
+        .iter()
+        .enumerate()
+        .filter(|(index, entry)| {
+            entry.origin == crate::compiler2::body::ControlEntryOrigin::Handler
+                && !reached.contains(&crate::compiler2::body::ControlEntryId::from_u32(*index as u32))
+        })
+        .flat_map(|(_, entry)| entry.params.iter().copied())
+        .map(|param| analysis.value_types.get(&param).copied())
+        .collect::<Vec<_>>();
+    assert!(
+        !handler_inputs.is_empty(),
+        "the rescue is a handler entry the walk never reaches"
+    );
+    assert!(
+        handler_inputs.iter().all(|ty| *ty == Some(none)),
+        "every parameter of the unreached handler is none, not missing: {handler_inputs:?}"
+    );
+}
+
+/// Track the walk itself, including calls whose target is still unknown.
+/// Losing a site even briefly and finding it again would fool a final count.
+#[test]
+fn successive_walks_keep_every_site_they_reached_on_these_programs() {
+    for (fixture, expected) in [
+        ("fixtures/00567_fz_f98_range_map_converges.fz", 60),
+        ("fixtures/00571_enum_predicate_search.fz", 248),
+        ("fixtures/00420_enum_take_drop_split.fz", 383),
+    ] {
+        let tel = ConfiguredTelemetry::new();
+        let reached = Rc::new(RefCell::new(HashMap::<ActivationKey, HashSet<CallSiteId>>::default()));
+        let observations = Rc::clone(&reached);
+        tel.attach_raw_event2::<ActivationKey, Vec<CallEmission>, _>(
+            &["fz", "compiler2", "semantic", "reached_calls"],
+            move |_, _, _, activation, calls| {
+                let current = calls.iter().map(|call| call.key.callsite).collect::<HashSet<_>>();
+                let mut observations = observations.borrow_mut();
+                let previous = observations.entry(activation.clone()).or_default();
+                assert!(
+                    previous.is_subset(&current),
+                    "{fixture}: {activation:?} stopped reaching {:?}",
+                    previous.difference(&current).collect::<Vec<_>>()
+                );
+                *previous = current;
+            },
+        );
+        let mut compiler = Compiler2::new(tel);
+        compiler.submit_code(CodeSubmission {
+            name: Some(fixture.into()),
+            text: std::fs::read_to_string(fixture).unwrap(),
+        });
+        compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        assert!(matches!(compiler.drive(), DriveOutcome::Resolved), "{fixture}");
+        assert_eq!(
+            reached.borrow().values().map(HashSet::len).sum::<usize>(),
+            expected,
+            "{fixture}"
+        );
+    }
 }

@@ -14,7 +14,7 @@ use super::transport::ExecutableSymbol;
 use super::transport::{BoundaryDescr, LaneId, ShapeDescr, ShapeId, TransportPosition};
 use super::types::Ty;
 use super::{
-    CallableConstructionTargetKey, CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, ExecutableRuntimeDemand,
+    CallableConstructionTargetsKey, CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, ExecutableRuntimeDemand,
     FactKey, Job, RootSubmission, RuntimeDemand, ShapeDemand, World,
 };
 use crate::exec::runtime::DbgCapture;
@@ -139,7 +139,9 @@ const SEAM_FACTS: &[(&str, &str)] = &[];
 // discover that fact missing, then wake once the fact lands
 // (`Job::missing_gates`). Each executable lays out its return and its body,
 // and each one that takes inputs its inputs: 21 return and 20 inputs jobs.
-const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 421;
+// Each of the 21 executables is materialized once.
+// The tuple in main needs no second run to learn how reduce returns.
+const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 441;
 const ENUM_REDUCE_OPERATOR_REF_SOURCE: &str = r#"
 def main() do
   {
@@ -293,7 +295,7 @@ end
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == resume)),
         "the backend continuation consumes its authoritative ABI endpoint"
     );
@@ -321,7 +323,7 @@ def main(), do: inc(1.0)
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.tail,
+        entries.values().any(|entry| matches!(&entry.tail,
         BackendTail::DirectCall { target: super::artifact::CallEdge::Direct(edge), .. }
             if edge.return_flow == super::artifact::BackendReturnFlow::Tail)),
         "the float call must retain direct tail return delivery"
@@ -601,7 +603,7 @@ fn compiler2_transport_flow_names_non_tail_return_payload_position() {
         panic!("the caller has a body")
     };
     let call = entries
-        .iter()
+        .values()
         .find(|entry| match &entry.tail {
             BackendTail::DirectCall { callsite: found, .. } | BackendTail::ClosureCall { callsite: found, .. } => {
                 found == callsite
@@ -866,7 +868,7 @@ end
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == endpoint)),
         "the tuple continuation consumes the exact endpoint contract"
     );
@@ -962,7 +964,7 @@ end
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == endpoint)),
         "boxed block input and continuation entry share the exact ABI endpoint"
     );
@@ -1016,7 +1018,7 @@ def main(), do: fz_binary_id("hello")
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.tail,
+        entries.values().any(|entry| matches!(&entry.tail,
         BackendTail::DirectCall { target: super::artifact::CallEdge::Direct(edge), .. }
             if edge.return_flow == super::artifact::BackendReturnFlow::Tail)),
         "the boxed extern result retains direct tail delivery"
@@ -1293,7 +1295,7 @@ end
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == endpoint)),
         "the backend continuation uses the producer endpoint's integer contract"
     );
@@ -1946,7 +1948,7 @@ fn assert_tuple_returned_callable_resume_publishes_its_boundary(source: &str) {
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == endpoint)),
         "the backend continuation retains the tuple endpoint including its closure word"
     );
@@ -2409,7 +2411,7 @@ fn compiler2_pull_runtime_demand_keeps_enum_reduce_operator_refs_direct_callable
     let session = driver.session();
     let executables = session
         .memo()
-        .materialized_executables()
+        .abi_executables()
         .map(|(executable, _)| executable)
         .collect::<Vec<_>>();
 
@@ -2500,7 +2502,8 @@ def main(), do: Enum.with_index(["a", "b"], fn (x, _index) -> x <> "!" end)
     let session = &*driver.session();
     let (executable, materialized) = session
         .memo()
-        .materialized_executables()
+        .abi_executables()
+        .map(|(key, abi)| (key, &abi.materialized))
         .find(|(executable, materialized)| {
             function_is(&world, executable.activation.function, "with_index", 2)
                 && materialized
@@ -3020,13 +3023,17 @@ def main(), do: make_pairer()
         .collect::<Vec<_>>();
     let lambda_return_predicates = runtime_demands
         .keys()
-        .filter_map(|executable| {
+        .filter(|executable| {
             let function_ref = world.function_ref(executable.activation.function);
-            (function_ref.is_generated() && function_ref.arity == 1)
-                .then(|| world.activation_return(&executable.activation))
-                .flatten()
+            function_ref.is_generated() && function_ref.arity == 1
         })
-        .map(|ty| world.types().runtime_type_predicate(&ty))
+        .cloned()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|executable| {
+            let returned = super::drive_harness::concluded_value(&mut world, &executable.activation);
+            world.types().runtime_type_predicate(&returned)
+        })
         .collect::<Vec<_>>();
     assert!(
         tuple_return_demands
@@ -3400,7 +3407,7 @@ fn compiler2_packaged_return_layout_is_the_one_the_interface_fact_holds() {
 
 #[test]
 #[serial_test::serial]
-fn compiler2_pull_materialized_products_keep_enum_reduce_operator_refs_symbolic() {
+fn materialized_body_facts_keep_enum_reduce_operator_refs_symbolic() {
     let tel = ConfiguredTelemetry::new();
     let mut world = World::new();
     let root = submit_enum_reduce_operator_ref_root(&mut world, &tel, "pull_materialized_enum_reduce_operator_refs.fz");
@@ -3408,32 +3415,29 @@ fn compiler2_pull_materialized_products_keep_enum_reduce_operator_refs_symbolic(
     let _ = &plan;
 
     assert!(
-        driver
-            .session()
-            .memo()
-            .materialized_executables()
-            .any(|(executable, _)| {
-                let function = world.function_ref(executable.activation.function);
-                function.is_named("main") && function.arity == 0
-            }),
-        "product materialization should include main/0"
+        driver.session().memo().abi_executables().any(|(executable, _)| {
+            let function = world.function_ref(executable.activation.function);
+            function.is_named("main") && function.arity == 0
+        }),
+        "materialized bodies should include main/0"
     );
     assert!(
-        driver
-            .session()
-            .memo()
-            .materialized_executables()
-            .any(|(executable, _)| {
-                let function = world.function_ref(executable.activation.function);
-                function.is_named("+") && function.arity == 2
-            }),
-        "product materialization should include Kernel.+/2"
+        driver.session().memo().abi_executables().any(|(executable, _)| {
+            let function = world.function_ref(executable.activation.function);
+            function.is_named("+") && function.arity == 2
+        }),
+        "materialized bodies should include Kernel.+/2"
     );
-    for (caller, materialized) in driver.session().memo().materialized_executables() {
+    for (caller, materialized) in driver
+        .session()
+        .memo()
+        .abi_executables()
+        .map(|(key, abi)| (key, &abi.materialized))
+    {
         for edge in materialized.call_edges.values() {
             for callee in materialized_call_edge_callees(edge) {
                 assert!(
-                    driver.session().memo().materialized_executable(callee).is_some(),
+                    world.materialized(callee).is_some(),
                     "symbolic materialized call edge from {caller:?} points to an undemanded callee {callee:?}"
                 );
             }
@@ -3572,7 +3576,7 @@ fn assert_direct_clause_param_forwards_have_abi_reprs(world: &World, program: &s
             .iter()
             .flat_map(|clause| clause.arguments.iter().map(|argument| argument.parameter))
             .collect::<HashSet<_>>();
-        for entry in entries {
+        for entry in entries.values() {
             let super::artifact::BackendTail::DirectCall { target, args, .. } = &entry.tail else {
                 continue;
             };
@@ -4516,15 +4520,6 @@ fn world_facts_and_product_memo_share_their_immutable_payloads() {
     };
     let session = driver.session();
     let memo = session.memo();
-    for (executable, materialized) in memo.materialized_executables() {
-        let runtime_demand = world
-            .runtime_demand(executable)
-            .expect("materialized executable must read a RuntimeDemand fact");
-        assert!(
-            Rc::ptr_eq(&materialized.runtime_demand, runtime_demand),
-            "materialization must retain the producer's RuntimeDemand allocation",
-        );
-    }
     for (executable, abi) in memo.abi_executables() {
         let runtime_demand = world
             .runtime_demand(executable)
@@ -4532,8 +4527,7 @@ fn world_facts_and_product_memo_share_their_immutable_payloads() {
         assert!(Rc::ptr_eq(&abi.materialized.runtime_demand, runtime_demand));
         assert!(Rc::ptr_eq(
             &abi.materialized,
-            memo.materialized_executable(executable)
-                .expect("memoized materialized input")
+            world.materialized(executable).expect("published materialized input")
         ));
         for positioned in abi.callable_owners.iter() {
             match memo.get(&ProductKey::CallableConstruction(positioned.position.clone())) {
@@ -4626,7 +4620,7 @@ fn compiler2_one_recursion_component_publishes_one_return_contract() {
         let super::artifact::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let super::artifact::BackendTail::DirectCall {
                 target, dest, callsite, ..
             } = &entry.tail
@@ -4696,7 +4690,7 @@ fn tail_position_flows(source: &str, caller: &str, callee: &str) -> Vec<super::a
         let super::artifact::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let super::artifact::BackendTail::DirectCall { target, dest, .. } = &entry.tail else {
                 continue;
             };
@@ -4767,7 +4761,7 @@ fn direct_call_reachability(program: &super::artifact::BackendProgram, types: &s
         let super::artifact::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let target = match &entry.tail {
                 super::artifact::BackendTail::DirectCall { target, .. } => target,
                 _ => continue,
@@ -4865,6 +4859,28 @@ fn a_returned_closures_abi_publishes_the_callable_owner_it_waited_for() {
 }
 
 #[test]
+fn materialization_gets_the_return_from_executable_facts_alone() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(Some("literal_return.fz".into()), "def main(), do: 1".into());
+    let root = world.submit_root(None, "main".into(), 0, ExecutableNeed::Value);
+    let driver = pull_root_backend_driver_for_test(&tel, &mut world, root);
+    let session = driver.session();
+    let memo = session.memo();
+    let (main, _) = memo
+        .abi_executables()
+        .find(|(key, _)| world.function_ref(key.activation.function).is_named("main"))
+        .expect("the literal main publishes an ABI");
+    assert!(world.materialized(main).is_some(), "the literal main materializes");
+    let reads = world.job_reads(&Job::DeriveMaterializedExecutable(main.clone()));
+    assert!(reads.contains(&FactUse::settled(FactKey::ExecutableFacts(main.clone()))));
+    assert!(
+        !reads.iter().any(|usage| matches!(usage.fact(), FactKey::ReturnType(_))),
+        "the executable facts already carry the return"
+    );
+}
+
+#[test]
 fn a_literal_abi_gets_its_return_layout_from_materialization() {
     let tel = ConfiguredTelemetry::new();
     let settled = PullTelemetryCapture::install(&tel);
@@ -4886,11 +4902,15 @@ fn a_literal_abi_gets_its_return_layout_from_materialization() {
         .expect("the literal main publishes an ABI");
     let session = driver.session();
     let memo = session.memo();
-    let materialized = ProductKey::MaterializedExecutable(executable.clone());
+    let materialized = FactUse::settled(FactKey::MaterializedExecutable(executable.clone()));
     let returned = FactUse::settled(FactKey::TransportReturn(executable.clone()));
-    assert!(memo.product_dependencies(abi).unwrap().contains_key(&materialized));
-    assert!(memo.fact_dependencies(&materialized).unwrap().contains_key(&returned));
     let direct = memo.fact_dependencies(abi).unwrap();
+    assert!(direct.contains_key(&materialized));
+    assert!(
+        world
+            .job_reads(&Job::DeriveMaterializedExecutable(executable.clone()))
+            .contains(&returned)
+    );
     assert!(
         direct.contains_key(&FactUse::settled(FactKey::TransportBody(executable.clone()))),
         "the ABI still obtains local value layouts from the body fact"
@@ -4995,7 +5015,7 @@ fn applying_a_projecting_extern_records_the_property_as_the_parameter_demand() {
         .find(|(key, _)| function_is(&world, key.activation.function, "map_size", 1))
         .expect("reached map_size executable");
     let demand = world.runtime_demand(executable).expect("settled demand authority");
-    let super::body::LoweredBody::Clauses { clauses, .. } = &abi.materialized.body;
+    let clauses = &abi.materialized.body.clauses;
     let map_size_only = ShapeDemand::Projected(crate::dispatch_matrix::ProjectedProperty::MapSize);
     let clause_demands: Vec<_> = clauses
         .iter()
@@ -5037,7 +5057,7 @@ fn a_value_handed_to_a_function_that_counts_it_is_read_whole() {
         .find(|(key, _)| function_is(&world, key.activation.function, "size", 1))
         .expect("reached size executable");
     let demand = world.runtime_demand(executable).expect("settled demand authority");
-    let super::body::LoweredBody::Clauses { clauses, .. } = &abi.materialized.body;
+    let clauses = &abi.materialized.body.clauses;
     let read: Vec<_> = clauses
         .iter()
         .filter_map(|clause| demand.value_demands.get(&clause.params[0]))
@@ -5076,7 +5096,7 @@ fn ignored_forwarded_input_requests_no_positioned_products() {
         demand.input_demands[0].is_ignore(),
         "neither physical nor callable input is demanded"
     );
-    let super::body::LoweredBody::Clauses { clauses, .. } = &abi.materialized.body;
+    let clauses = &abi.materialized.body.clauses;
 
     for clause in clauses {
         assert!(
@@ -5542,15 +5562,15 @@ end
             .is_empty(),
         "the escaped-only path must prove construction-fact correlation rather than the direct-target path",
     );
-    let target_key = CallableConstructionTargetKey {
+    let target_key = CallableConstructionTargetsKey {
         owner: owner.clone(),
         value,
-        surface: flow.first_class_edges[0].surface.clone(),
+        surfaces: Box::new([flow.first_class_edges[0].surface.clone()]),
     };
     assert!(
         world
             .job_reads(&Job::DeriveRuntimeDemand(owner))
-            .contains(&FactUse::current(FactKey::CallableConstructionTarget(target_key))),
+            .contains(&FactUse::current(FactKey::CallableConstructionTargets(target_key))),
         "the owner formula must retain the exact construction-target dependency used to select the row",
     );
     let callables = callable_contributions(session);
@@ -5715,7 +5735,8 @@ fn assert_entry_dispatch_control(
     let session = driver.session();
     let (executable, materialized) = session
         .memo()
-        .materialized_executables()
+        .abi_executables()
+        .map(|(key, abi)| (key, &abi.materialized))
         .find(|(executable, _)| function_is(&world, executable.activation.function, function_name, 1))
         .unwrap_or_else(|| panic!("{function_name}/1 should materialize"));
     let analysis = world
@@ -6009,7 +6030,7 @@ fn assert_backend_body_has_typed_targets(body: &super::artifact::BackendBody, ca
     let super::artifact::BackendBody::Clauses { entries, .. } = body else {
         return;
     };
-    for entry in entries {
+    for entry in entries.values() {
         match &entry.tail {
             BackendTail::DirectCall { target, .. } => {
                 assert!(
@@ -6505,7 +6526,7 @@ fn assert_materialized_executable_fact_authority(world: &World, session: &PullSe
         starts[crate::compiler2::WorkStartReason::BlockedWaiterExpansion.into()] >= producer_pokes,
         "each product-triggered fact producer poke must be attributed to BlockedWaiterExpansion: {starts:?}",
     );
-    for (executable, _) in session.memo().materialized_executables() {
+    for (executable, _) in session.memo().abi_executables() {
         let fact = FactKey::ExecutableFacts(executable.clone());
         let job = Job::DeriveExecutableFacts(executable.clone());
         assert!(

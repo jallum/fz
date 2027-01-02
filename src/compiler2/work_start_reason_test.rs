@@ -123,7 +123,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     let observed_source_work = std::rc::Rc::clone(&source_work);
     let demand_work = std::rc::Rc::new(std::cell::RefCell::new((0_u64, 0_u64, HashSet::<Job>::default())));
     let observed_demand_work = std::rc::Rc::clone(&demand_work);
-    let demand_wake_causes = std::rc::Rc::new(std::cell::RefCell::new([0_u64; 5]));
+    let demand_wake_causes = std::rc::Rc::new(std::cell::RefCell::new([0_u64; 6]));
     let observed_demand_wake_causes = std::rc::Rc::clone(&demand_wake_causes);
     let analyzed_activations = std::rc::Rc::new(std::cell::RefCell::new(Vec::<super::ActivationKey>::new()));
     let observed_analyzed_activations = std::rc::Rc::clone(&analyzed_activations);
@@ -144,7 +144,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
                     demand_work.0 += 1;
                     demand_work.2.insert(completion.job.clone());
                 }
-                Job::DeriveCallableConstructionTarget(_) => {
+                Job::DeriveCallableConstructionTargets(_) => {
                     demand_work.2.insert(completion.job.clone());
                 }
                 _ => {}
@@ -161,7 +161,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
                 {
                     demand_work.1 += 1;
                     let cause = match &wake.cause {
-                        fz_engine::FactUse::Current(super::DependencyKey::Fact(FactKey::CallableConstructionTarget(_))) => {
+                        fz_engine::FactUse::Current(super::DependencyKey::Fact(FactKey::CallableConstructionTargets(_))) => {
                             0
                         }
                         fz_engine::FactUse::Settled(super::DependencyKey::Fact(FactKey::ExecutableFacts(_))) => 1,
@@ -169,6 +169,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
                         fz_engine::FactUse::Current(super::DependencyKey::Fact(FactKey::RuntimeDemandInputs(_)))
                         | fz_engine::FactUse::Concluded(super::DependencyKey::Fact(FactKey::RuntimeDemandInputs(_))) => 3,
                         fz_engine::FactUse::Current(super::DependencyKey::Fact(FactKey::ExecutableFacts(_))) => 4,
+                        fz_engine::FactUse::Current(super::DependencyKey::Fact(FactKey::UnseenCaller(_))) => 5,
                         cause => panic!("unexpected RuntimeDemand wake prerequisite: {cause:?}"),
                     };
                     observed_demand_wake_causes.borrow_mut()[cause] += 1;
@@ -235,8 +236,12 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // A job gated on a fact its subject already carries never starts to
         // discover that fact missing, then wake once the fact lands
         // (`Job::missing_gates`). Each executable lays out its return and its
-        // body, and each one that takes inputs its inputs.
-        (2785, 15, 31, 190),
+        // body, and each one that takes inputs its inputs. Each callable built
+        // here and handed over is asked once whether an unseen caller may
+        // enter it, and asked once which bodies its surfaces enter, however
+        // many surfaces that is. Each of the 189 executables is materialized
+        // once.
+        (3002, 15, 31, 189),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -248,16 +253,22 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         source_work.borrow().0,
         "the work-start tally charges exactly one reason per applied run",
     );
-    // Two consumers wait for macro definitions directly; content readiness
-    // then wakes those same consumers through the retained product dependency.
+    // split_pair_finish reads the callee's analysis to decide where to
+    // write the field. Its executable facts need no wake from the callee's.
+    // The entry's facts wake once when its own analysis settles. 164
+    // materializations wake when their last layout lands, and the layouts a
+    // materialization gates on start as gate expansions or wakes rather than
+    // as a product's blocked waits.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1211,
+        1391,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
+    // 25 materializations start here; 106 layouts a product's blocked waits
+    // used to expand are a materialization's gates instead.
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        445,
+        384,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(
@@ -266,12 +277,14 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // and those wakes split by the prerequisite that caused each one:
         // construction target, settled executable facts, one exact runtime-
         // demand input or the activation's joined inputs, the whole input
-        // vector, and unclassified.
-        // The last slot is zero because every wake names the fact that moved.
+        // vector, current executable facts, and whether an unseen caller may
+        // enter a callable the executable hands over. That last answer is
+        // asked for with the construction targets and arrives after them, so
+        // it starts the run and they start none.
         // A job still standing on an unmet wait is started by the waiter path
         // once its last wait is met, so that wake carries the cause that met
         // it: the whole-input-vector wake after fn 206 concludes.
-        (426, 428, [24, 189, 19, 196, 0]),
+        (426, 428, [0, 189, 19, 196, 0, 24]),
         "every demand completion and ordinary helper wake retains its precise cause",
     );
     assert_eq!(
@@ -297,7 +310,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // way there.
     assert_eq!(
         analyzed_activations.len(),
-        633,
+        624,
         "the fixture's total AnalyzeActivation completions, repeats included",
     );
     let frontier_analyses = analyzed_activations.iter().cloned().collect::<HashSet<_>>();

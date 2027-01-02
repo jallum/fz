@@ -1,0 +1,50 @@
+#---
+# purpose: Only a number or a string written on a line of its own warns as an unused literal. An atom, `nil`, a list, a tuple, a map, a module name, a value given to `_` and a literal that a macro call answers do not, as in Elixir; neither does a quoted block, which is not run, nor the last line of a module body or a script.
+# oracle: self
+# oracle.stamp: ba9c1138328f08bf
+#---
+defmodule Build do
+  defmacro answer() do
+    42
+  end
+end
+
+defmodule Ending do
+  def name(), do: :ending
+  "the last line"
+end
+
+defmodule Main do
+  require Build
+
+  def quiet(x) do
+    :atom
+    nil
+    true
+    [1, 2]
+    {1, 2}
+    {1, 2, 3}
+    %{a: 1}
+    Main
+    "got #{x}"
+    _ = 1
+    Build.answer()
+    x
+  end
+
+  def quoted() do
+    quote do
+      1
+      2
+    end
+  end
+
+  def main() do
+    IO.inspect(quiet(7))
+    IO.inspect(quoted())
+    IO.inspect(Ending.name())
+  end
+end
+
+Main.main()
+"the last line"

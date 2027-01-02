@@ -1,6 +1,5 @@
 #---
 # purpose: writing a float segment into a bitstring places the one bitstring the segment builds, for 32-bit, 64-bit and little-endian fields alike, and the bytes written are the bytes Elixir writes
-# kind: run
 # count: memory
 #---
 #

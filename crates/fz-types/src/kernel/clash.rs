@@ -47,6 +47,7 @@
 use std::rc::Rc;
 
 use super::MapKey;
+use super::cell::ConsSig;
 use super::descr::Descr;
 use super::{Ty, TypeVarId, Types, is_struct_module_key};
 use crate::fast_hash::{HashMap, HashSet};
@@ -119,13 +120,13 @@ impl Pf {
             for conj in &d.lists {
                 for sig in &conj.pos {
                     if let Some(cons) = sig.cons {
-                        match cons.tail {
+                        match cons.tail() {
                             Some(tail) => add(
                                 &mut heads,
-                                cell_head(types, cons.head),
-                                vec![Some(cons.head), Some(tail)],
+                                cell_head(types, cons.head()),
+                                vec![Some(cons.head()), Some(tail)],
                             ),
-                            None => add(&mut heads, Head::List, vec![Some(cons.elem), Some(cons.last)]),
+                            None => add(&mut heads, Head::List, vec![Some(cons.elem()), Some(cons.last())]),
                         }
                     }
                 }
@@ -535,7 +536,24 @@ impl Types {
         }
         let mut d = self.descr(&ty).clone();
         d.map_children(&mut |child, _| self.replace_members(child, replacements, false));
+        self.refold_cells(&mut d);
         self.intern(d)
+    }
+
+    /// A cell's elements and terminator are read from its head and tail, so
+    /// a cell whose tail was replaced reads them again. Kept as they were,
+    /// they would still describe the old tail: a cell ending in a binder
+    /// would claim the elements and `[]` of the member it replaced.
+    fn refold_cells(&mut self, d: &mut Descr) {
+        for conj in &mut d.lists {
+            for sig in conj.pos.iter_mut().chain(conj.neg.iter_mut()) {
+                if let Some(cons) = sig.cons
+                    && let Some(tail) = cons.tail()
+                {
+                    sig.cons = Some(ConsSig::exact(self, cons.head(), tail));
+                }
+            }
+        }
     }
 
     fn positional_guard(&mut self, member: Ty) -> Option<Ty> {
@@ -657,7 +675,7 @@ impl Types {
         let Some(mut sigs) = super::axis::plain_sigs(&d.lists) else {
             return;
         };
-        sigs.retain(|sig| sig.cons.is_none_or(|cons| cons.tail.is_none()));
+        sigs.retain(|sig| sig.cons.is_none_or(|cons| cons.tail().is_none()));
         if sigs.len() < 2 {
             return;
         }
@@ -665,8 +683,8 @@ impl Types {
         let mut elem = self.none();
         let mut last = self.none();
         for cons in sigs.into_iter().filter_map(|sig| sig.cons) {
-            elem = self.union(elem, cons.elem);
-            last = self.union(last, cons.last);
+            elem = self.union(elem, cons.elem());
+            last = self.union(last, cons.last());
         }
         let summary = if empty {
             Descr::list_of(elem, last)
@@ -688,9 +706,9 @@ impl Types {
         if !self.has_vars(&root) {
             return root;
         }
-        for ((parent, guard), projected) in equations.projections {
-            let body = equations.bodies[parent].expect("a projection reads its completed equation");
-            equations.bodies[projected] = Some(self.intersect(body, guard));
+        for projection in std::mem::take(&mut equations.projections_in_creation_order) {
+            let body = equations.bodies[projection.parent].expect("a projection reads its completed equation");
+            equations.bodies[projection.index] = Some(self.intersect(body, projection.guard));
         }
         let bodies: Vec<Ty> = equations
             .bodies
@@ -766,20 +784,18 @@ impl Types {
         for conj in &mut d.lists {
             for sig in &mut conj.pos {
                 if let Some(cons) = &mut sig.cons {
-                    if let Some(previous) = cons.tail {
-                        let cell = [cell_head(self, cons.head)];
-                        let head = at(self, &cell, 0, cons.head);
+                    if let Some(previous) = cons.tail() {
+                        let cell = [cell_head(self, cons.head())];
+                        let head = at(self, &cell, 0, cons.head());
                         let tail = at(self, &cell, 1, previous);
-                        if head != cons.head || tail != previous {
-                            *cons = self.cell_sig(head, tail);
+                        if head != cons.head() || tail != previous {
+                            *cons = ConsSig::exact(self, head, tail);
                         }
                         continue;
                     }
-                    let elem = at(self, &[Head::List], 0, cons.elem);
-                    let last = at(self, &[Head::List], 1, cons.last);
-                    cons.elem = elem;
-                    cons.head = cons.elem;
-                    cons.last = last;
+                    let elem = at(self, &[Head::List], 0, cons.elem());
+                    let last = at(self, &[Head::List], 1, cons.last());
+                    *cons = ConsSig::homogeneous(elem, last);
                 }
             }
         }
@@ -821,7 +837,15 @@ struct Equations {
     bodies: Vec<Option<Ty>>,
     joined: Vec<Ty>,
     projections: HashMap<(usize, Ty), usize>,
+    projections_in_creation_order: Vec<Projection>,
     reopened: HashMap<(Rc<[Ty]>, Option<Ty>), Ty>,
+}
+
+/// The equation at `index` is the part of the equation at `parent` that `guard` admits.
+struct Projection {
+    parent: usize,
+    guard: Ty,
+    index: usize,
 }
 
 impl Equations {
@@ -841,6 +865,8 @@ impl Equations {
         }
         let (index, reference) = self.bind(types);
         self.projections.insert((parent, guard), index);
+        self.projections_in_creation_order
+            .push(Projection { parent, guard, index });
         reference
     }
 

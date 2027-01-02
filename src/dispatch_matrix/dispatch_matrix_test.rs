@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::{BitField, BitFieldSpec, BitType, Endian, Expr, Pattern, PatternBitSize, Spanned, Var};
 use crate::compiler2::{Ty, Types};
 use crate::dispatch_matrix::demand::DispatchDemand;
-use crate::dispatch_matrix::pattern::{PatternBodyId, PatternRow, PatternSubjectRef, SourcePatternRows};
+use crate::dispatch_matrix::pattern::{PatternBodyId, PatternRow, PatternSubjectRef, RowTarget, SourcePatternRows};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -50,7 +50,10 @@ fn builder_mints_stable_subject_and_arm_ids() {
         matrix.subjects[second_subject.0 as usize].source,
         SubjectSource::Input { ordinal: 1 }
     ));
-    assert_eq!(matrix.arms[second_arm.0 as usize].outcome, second_outcome);
+    assert_eq!(
+        matrix.arms[second_arm.0 as usize].target,
+        ArmTarget::Outcome(second_outcome)
+    );
 }
 
 #[test]
@@ -105,7 +108,7 @@ fn shared_outcome_is_the_one_outcome_every_arm_that_routes_to_it_reaches() {
     let matrix = builder.build().expect("the matrix builds");
     assert_eq!(matrix.arms.len(), 2);
     assert_eq!(matrix.outcomes.len(), 1);
-    assert!(matrix.arms.iter().all(|arm| arm.outcome == shared));
+    assert!(matrix.arms.iter().all(|arm| arm.target == ArmTarget::Outcome(shared)));
 }
 
 #[test]
@@ -469,6 +472,38 @@ fn compile_shares_consecutive_common_prefix_tests() {
     assert_eq!(*predicate, cons.predicate);
     assert_eq!(compiled.stats.shared_prefix_tests, 1);
     assert_eq!(compiled.stats.test_nodes, 3);
+}
+
+/// An arm that asks everything an earlier arm asks can never win, so its
+/// questions are not asked at run time either.
+#[test]
+fn compile_asks_nothing_for_an_arm_an_earlier_arm_covers() {
+    let (mut builder, subject) = matrix_with_subject();
+    let outcomes = [1, 2, 1].map(|value| {
+        let outcome = builder.add_outcome(OutcomeMultiplicity::Unique);
+        let question = RegionQuestion::equality(subject, ComparisonValue::Const(GroundValue::Int(value)));
+        builder
+            .add_arm_questions(vec![question], EdgeEvidence::empty(), outcome)
+            .expect("a literal arm");
+        outcome
+    });
+    let matrix = builder.build().expect("matrix");
+
+    let compiled = compile_dispatch_matrix(matrix, one_input()).expect("compile");
+
+    assert_eq!(compiled.stats.test_nodes, 2);
+    assert_eq!(
+        outcomes.map(|outcome| compiled.graph.can_win(outcome)),
+        [true, true, false]
+    );
+    assert_eq!(
+        eval_graph(&compiled.graph, subject, TestValue::Int(1)),
+        Some(outcomes[0])
+    );
+    assert_eq!(
+        eval_graph(&compiled.graph, subject, TestValue::Int(2)),
+        Some(outcomes[1])
+    );
 }
 
 #[test]
@@ -947,7 +982,7 @@ fn pattern_row(patterns: Vec<Pattern>, body_id: PatternBodyId) -> PatternRow<Ty>
         patterns: patterns.into_iter().map(sp).collect(),
         preconditions: Vec::new(),
         guard: None,
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -961,7 +996,7 @@ fn pattern_row_with_guard_preconditions(
         patterns: patterns.into_iter().map(sp).collect(),
         preconditions,
         guard: Some(sp(guard)),
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -1011,7 +1046,7 @@ fn a_pin_resolves_to_the_input_that_delivers_its_name() {
         patterns: vec![sp(Pattern::Var(Var::user("x"))), sp(Pattern::Pinned(Var::user("x")))],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     }];
 
     let plan = pattern::pattern_dispatch_from_source(SourcePatternRows::entry(2, rows, vec![(Var::user("x"), 0)]))
@@ -1080,7 +1115,7 @@ fn an_entry_pin_no_input_delivers_is_refused_with_every_undefined_name() {
         ],
         preconditions: Vec::new(),
         guard: Some(Spanned::new(Expr::Var(Var::user("b")), guard_span)),
-        body_id: 0,
+        target: RowTarget::Body(0),
     }];
 
     let error = pattern::pattern_dispatch_from_source(SourcePatternRows::entry(2, rows, Vec::new()))
@@ -1388,7 +1423,7 @@ fn pattern_dispatch_matrix_preserves_bitstring_shape_and_dynamic_size_binding() 
                     value: sp(Pattern::Var(Var::user("payload"))),
                     spec: BitFieldSpec {
                         ty: BitType::Binary,
-                        size: Some(PatternBitSize::Var(Var::user("n"))),
+                        size: Some(PatternBitSize::Var(Spanned::dummy(Var::user("n")))),
                         ..Default::default()
                     },
                 },
@@ -1451,7 +1486,7 @@ fn a_bitstring_field_is_asked_only_when_a_question_reads_its_value() {
                 field(
                     Pattern::Var(Var::user("payload")),
                     BitType::Binary,
-                    Some(PatternBitSize::Var(Var::user("n"))),
+                    Some(PatternBitSize::Var(Spanned::dummy(Var::user("n")))),
                 ),
             ])],
             0,
@@ -1483,7 +1518,7 @@ fn pattern_dispatch_plan_carries_executable_payloads_directly() {
                         value: sp(Pattern::Var(Var::user("payload"))),
                         spec: BitFieldSpec {
                             ty: BitType::Binary,
-                            size: Some(PatternBitSize::Var(Var::user("n"))),
+                            size: Some(PatternBitSize::Var(Spanned::dummy(Var::user("n")))),
                             ..Default::default()
                         },
                     },
@@ -1500,7 +1535,7 @@ fn pattern_dispatch_plan_carries_executable_payloads_directly() {
             pattern_row_with_guard_preconditions(
                 vec![Pattern::Pinned(Var::user("want"))],
                 2,
-                Expr::Bool(true),
+                Expr::Var(Var::user("flag")),
                 Vec::new(),
             ),
         ],
@@ -1551,7 +1586,7 @@ fn pattern_dispatch_matrix_preserves_pins_guards_and_preconditions_as_questions(
             pattern_row_with_guard_preconditions(
                 vec![Pattern::Pinned(Var::user("want"))],
                 0,
-                Expr::Bool(true),
+                Expr::Var(Var::user("flag")),
                 vec![(PatternSubjectRef::Input(0), int)],
             ),
             pattern_row(vec![Pattern::Wildcard], 1),
@@ -1563,7 +1598,7 @@ fn pattern_dispatch_matrix_preserves_pins_guards_and_preconditions_as_questions(
     assert_eq!(plan.pinned[0].name.name, "want");
     assert_eq!(
         plan.guards.as_ref(),
-        &[pattern::PatternGuardExpr::Const(GroundValue::Bool(true))]
+        &[pattern::PatternGuardExpr::Pinned(PinnedValueId(1))]
     );
     assert!(has_region(&plan, |region| {
         matches!(region, Region::Equal(ComparisonValue::Pinned(PinnedValueId(0))))
@@ -1638,7 +1673,7 @@ fn a_pinned_head_demands_the_input_that_delivers_the_pin() {
             patterns: vec![sp(Pattern::Wildcard), sp(Pattern::Pinned(Var::user("x")))],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }],
         vec![(Var::user("x"), 0)],
     ))
@@ -1662,14 +1697,14 @@ fn a_bitstring_head_demands_the_input_that_delivers_a_pinned_size() {
                     value: sp(Pattern::Var(Var::user("payload"))),
                     spec: BitFieldSpec {
                         ty: BitType::Binary,
-                        size: Some(PatternBitSize::Var(Var::user("n"))),
+                        size: Some(PatternBitSize::Var(Spanned::dummy(Var::user("n")))),
                         ..Default::default()
                     },
                 }])),
             ],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }],
         vec![(Var::user("n"), 0)],
     ))

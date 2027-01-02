@@ -43,11 +43,26 @@ should consume `PatternDispatchPlan` or the underlying `DispatchGraph` directly.
   takes the roots and reads each argument through the same subject reads
   (`dispatch_subject_var`). A root every way to the clause tested for a tuple
   of one arity (`DispatchGraph::proven_tuple_arity`) is a parameter of that
-  tuple type, so its fields are read at fixed offsets.
+  tuple type, so its fields are read at fixed offsets. The projector is built
+  per lowered receive, not per activation, so it reads the graph's tests rather
+  than a reachability result.
 - `hold_as_proven` in `jobs/native.rs` runs on the edge a passed test selects:
-  after a tuple-arity test the subject is rebound to a `Prim::Proven` variable
-  of the tuple type, and every read below that edge takes its type from it. A
-  join keeps the rebinding only when every arrival made the same one.
+  when the question's hit (see "What a question proves" below) narrows the
+  type the subject is held at, the subject is rebound to a `Prim::Proven`
+  variable of `runtime_ty_of(held) ∩ hit`, and every read below that edge
+  takes its type from it: after a tuple-arity test the fields are at fixed
+  offsets. The meet is with what the subject can be at run time
+  (`runtime_ty_of`, its type's runtime envelope), not with its type: a
+  parameter typed by a type variable `a` meets no kind of value as a type
+  (`a ∩ map` is `none`), yet the map it stands for passed the test, and its
+  keys are read below it (fixtures 02534, 02535). A join keeps the rebinding
+  only when every arrival made the same one.
+- `ruled_out_by_proof` lowers only the miss edge of a question when no value
+  the subject can be lies in its hit: `is_value_disjoint(held, hit)`, the
+  run-time relation (see "Which predicate, where" in
+  [set-theoretic types](set-theoretic-types.md)), never the typing relation
+  `is_disjoint`, which calls a type variable disjoint from `int`. Removing a
+  test is sound only when the run-time test itself could never pass.
 
 Once a typed plan leaves its producer, `Rc<PatternDispatchPlan<Ty>>` is its
 only retained representation. Inline control, receive control, call-edge
@@ -85,6 +100,12 @@ pinned key is read as a plan input like any other pin and narrows nothing about
 the map's type. It projects the value the map's type holds at the pin's type, or
 at the one atom the pin's type is when it is exactly one.
 A key that is neither is `SourcePatternError::UnsupportedMapKey`.
+A literal key becomes a `MapKey` in one place, `GroundValue::as_map_key`: an
+atom is that atom, `nil`, `true` and `false` are the atoms of those names, an
+integer is itself, and a float or a binary has no `MapKey` (it is read by its
+kind, `KeyAt::OfType`). The key a map-key question names
+(`named_map_key`, `src/compiler2/region_proof.rs`), the projection of a bound value (`map_value_key`) and
+the lowering of a map literal (`literal_term_ty`, `lowered_map_key`) all call it.
 `fixtures/01767_a_map_pattern_looks_a_key_up_by_the_value_of_a_pinned_variable.fz`
 checks the pinned form against Elixir on all three paths.
 
@@ -103,12 +124,20 @@ needed. A subject the types prove is a map that names no module is not asked
 its kind first. A struct, a value not proven a map whose kind is not `MAP`, a
 walk that reaches a collision node and every other kind of key call
 `fz_map_read` in `MATCHER` mode, which answers a word and a kind like the inline search.
-A pinned key whose type is exactly one atom (`Map.get(m, :b)`) and a subject
-that is a plain map holding that key as a required field answer the question
-`MapKeyPresent` as the atom written in the pattern would: the miss edge is dead,
-the value's type carries no `nil` and the code no test for it. A struct type's
-required field is not such a proof, since a struct that lost the field is still
-of the type.
+A key the question names, a literal or a pin whose type is exactly one atom
+(`Map.get(m, :b)`), proves the same thing: a map passes exactly when it lies in
+`%{k => any}`, the open map that requires the key. A subject whose type holds
+the key as a required field, a plain map or a struct, takes only the hit edge:
+the miss edge is dead, the value's type carries no `nil` and the code no test
+for it. A struct type requires a field only where something proved it: a value
+built by `%S{...}` holds every declared field, and a head's hit is the pattern's
+type met with the subject's, so a built struct passed through a `%S{}` head
+keeps them. A struct pattern proves only what it tests: `%S{f: p}` is
+`%{__struct__: S, f: p}`, one type question on `World::struct_pattern_ty` (the
+maps whose `__struct__` is `S`) and then one `MapKeyPresent` question for each
+field it writes, whose hit edge projects the `StructField`. So a struct that
+lost a field (`Map.delete`) passes `%S{}` and the key question is asked at run
+time, as in Elixir (fixtures `02484`, `02513`).
 A pinned key typed as one atom or something else (`int | :a`) is not that atom:
 `as_atom_singleton` answers only for a type that is exactly the atom, so the
 key is read by its type and the miss edge stays.
@@ -125,6 +154,134 @@ holds the three layouts and the value kinds to one answer, and
 holds tries up to three levels deep, new atoms, both key kinds in one map, and
 a receive.
 
+### What a question proves
+
+`Region::proves` (`src/compiler2/region_proof.rs`) is the one answer to what a
+question proves of its subject, as a `RegionProof`. Its `hit` is the type every
+value that passes lies in. Its `miss` is present only when passing is exactly
+being in `hit`, and is then what the miss edge takes away from the subject. A
+question with a hit and no miss narrows only the edge that passed: `x == 3`
+proves an integer, but an integer may fail it.
+
+An equality question's operand is typed by one function, `operand_type`: a
+literal has the literal's type, a pinned variable the type the reader holds it
+at, and an earlier subject of the same pattern its projected type, each as the
+running program reads it (brands erased, so two differently branded types of
+one atom may still be equal). The reader says what it holds through
+`EqualityOperands`: reachability holds the pins and the subjects at the types
+its path's roots give them (`HeldOperands`), while guard unfolding, a question
+about a literal and native lowering pass `NoOperands`, which types only a
+literal. The question compares strictly (`===`), so the hit edge has the
+operand's type; the miss edge takes the operand away only when it is one atom.
+`x = :a; case v do ^x -> ...` holds `v` at `:a` on the arm that matched and at
+`v`'s type less `:a` after it.
+
+Reachability removes arms, so it asks what a value can be at run time: every
+value a question reads enters `calculate_dispatch_reachability` at its
+`runtime_envelope`, the pins the enclosing scope holds as well as the inputs a
+test names. A pin held at a type variable (the parameter of a function that
+arrived in a message) is any value there, so it proves nothing:
+`def three(p), do: (case 3 do ^p -> :equal; _ -> :differ end)` keeps its `^p`
+arm, where the typing relation would call `int` disjoint from the variable
+and drop it (fixtures 02538, 02539).
+
+| Question | hit | miss |
+| --- | --- | --- |
+| `Type(T)` | `T` | `T` |
+| `Equal` an operand whose type is one atom (`:a`, `true`, `false`, `nil`) | that atom | the same |
+| `Equal` an operand of any other type | the operand's type | none |
+| `Equal` an operand the reader holds no type for; `Guard` | none | none |
+| `IntegerIn` | every integer | none |
+| `TupleArity(n)` | the tuples of `n` fields | the same |
+| `List(Empty)`, `List(Cons)` | `[]`, every non-empty list | the same |
+| `MapKind` | every map | the same |
+| `MapKeyPresent` a key it names (a literal map key, or a pin of one atom) | `%{k => any}` | the same |
+| `MapKeyPresent` a key known only by type; `MapSize` | every map | none |
+| `Arity(n)` | the functions of `n` arguments | the same |
+| `ByteSize` | every bitstring | none |
+| `Bitstring` | by the alignment rule below | none |
+
+Four readers use it:
+
+- Reachability (`ReachabilityCalculator::apply_proof`,
+  `src/compiler2/dispatch_reachability.rs`) sends an alternative of the
+  subject's type disjoint from `hit` to the miss edge only, and one inside
+  `miss` to the hit edge only. Otherwise, where the root's type can state the
+  subject (`lift_projection_constraint`), the hit
+  edge takes the alternative met with `hit` lifted to the root, and the miss
+  edge takes it less the lifted `miss`, or whole when there is no miss. So
+  after `%{a: _}` a `map` subject is `%{a => any}` on the hit edge and a map
+  without `a` on the miss edge, and after `%{a: :x}` it is `%{a: :x}` on the hit
+  edge and, on the miss edge, one type: the maps whose `a` is absent or holds
+  anything else. A clause of several questions is missed at any of them, and the
+  misses reach the next clause as one type too: a row remembers what its last
+  missed question was asked of and what the question took (`Missed`), so where
+  the second question was asked of what the first took, the two misses join as
+  what the first was asked of less what the second took
+  (`join_consecutive_misses`). `n` clauses that each test two keys of their own
+  hand the clause after them one type with `n` exclusions, not `2^n` types. A
+  question some value could answer either way leaves no such memory, and its
+  rows join by union. A key known only by type also kills the hit
+  edge of a map that can hold nothing at it (`key_present_holds_nothing`). An
+  equality with an earlier subject narrows both subjects, each by the other's
+  type, as described under "A Repeated Variable Is An Equality Question".
+  Each dispatch an activation's walk reaches (its entry dispatch and each
+  `case`) is lent to the raw event `fz.compiler2.semantic.dispatch_reached`:
+  the plan, the input types the walk reaches it at, and the
+  `DispatchReachability` (the edges of each test those types can take). A
+  test none of whose visits takes the miss edge was decided at compile time;
+  `map_key_decision_test.rs` reads the map-key decisions from it.
+- `not` asks the complement of a question with a miss
+  (`RegionProof::complement`), described below.
+- A question about a literal fails when the literal's type is disjoint from
+  `hit`, and holds when there is a miss and the literal lies in `hit`
+  (`RegionProof::at_literal`).
+- Native code holds a subject that passed a test at
+  `runtime_envelope(held) ∩ hit` (`hold_as_proven`), and a map-size test that
+  reads a property takes its domain from `MapSize`'s hit
+  (`property_read_by_test`).
+
+A bitstring pattern that is one unsized `binary` or `bits` field whose unit is 8
+or 1 (`<<rest::binary>>`, `<<rest::bits>>`, `"" <> rest`) reads every bit of its
+subject, so it reads none: `append_bitstring_pattern` asks it as
+`Type(binary)` (unit 8) or `Type(bitstring)` (unit 1) through
+`PatternResolver::whole_rest_type` (`WholeRest`), and matches the field's own
+pattern against the subject itself. `rest` binds the subject, with the
+subject's type met with the question's, and the plan holds no bitstring field.
+`Type` is exact, so the clause after `<<_::binary>>` sees its subject less
+`binary` (fixture `02522`). A rest with a size, a field before it, or another
+unit is a bitstring question like any other.
+
+Every other bitstring pattern is one question per field, and a bitstring question's hit
+follows Elixir's alignment rule (`Module.Types.Of.bitstring/4`), read from the
+plan that asks it (`PatternDispatchPlan::bits_past_whole_bytes`). Every field
+reads bits, so a passed question proves a bitstring. A question that ends the
+pattern, the last field or an unsized `binary` rest (which takes whatever
+remains), fixes the subject's length; when each field up to it says how many
+bits it spans past a whole byte (`BitstringFieldShape::remainder`), the subject
+is a `binary` if they sum to whole bytes and `bitstring and not binary` if not.
+An unsized `bits` field, or a size known only at run time with a unit that is
+not a byte, says nothing, so the subject is a `bitstring`. `ast::bits_past_whole_bytes`
+is the one sum of those remainders: the plan walks a field's `previous` chain
+into it (`bits_through`, `bits_before`), construction feeds it each segment's
+`bit_remainder`, and the constant folder keeps its running offset with it.
+A bound `binary` or `bits` field is typed by its own remainder
+(`Types::bitstring_of_len` in `project_subject`): `<<x::binary-size(3)-unit(1),
+_::bits>>` binds a `bitstring and not binary`, `<<x::bits-size(16), _::bits>>`
+and `<<x::binary-size(2), _::binary>>` bind a `binary`, and an unsized `bits`
+rest binds a `bitstring`. A question read
+while a guard is unfolded has no plan yet, so it proves a `bitstring`. A binary
+literal in a pattern compiles to sized bitstring fields like any other binary
+pattern. The meet with the subject's type does the rest: `int | binary` through
+`<<"-", _::binary>>` is `binary`, and through `<<_::4, _::bitstring>>` is still
+`binary`, since the subject holds no other bitstring. A miss of a bitstring
+question proves nothing about a bitstring; the whole-rest pattern above is a
+type question, whose miss does. Fixtures `02470`, `02471`, `02481` and `02522`
+pin the keys, and
+`src/compiler2/bitstring_pattern_narrowing_test.rs` reads them.
+`record_rest_proof` keeps `rest_unproven`: a rest whose subject may still be a bitstring that is not a
+binary is tested at run time (`a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes`).
+
 For `%Box{value: x}`, the source producer asks `Region::Type` with Box's
 atomic tagged-record `Ty`. Its success edge publishes a `StructField("value")`
 projection; both a binding and a literal subpattern read that field subject.
@@ -137,8 +294,9 @@ struct types and guard-helper dispatch. Compiler2's `SourcePatternResolver`
 uses the definition's World namespace and owner to resolve `ModuleTarget` to
 `ModuleId`, then constructs the existing tagged-record type with unconstrained
 fields. Definition diagnostics use that same identity resolver without needing
-physical layout. Entry, guard-helper, and body jobs record the source pattern's
-ordinary struct-reference and field obligations before executable planning.
+physical layout. Entry, guard-helper, and body jobs wait for the struct each
+source pattern names and check the pattern's fields against it before
+executable planning.
 
 This rule is the reason the matrix carries branch evidence rather than letting
 lowering freely materialize paths from syntax.
@@ -150,15 +308,17 @@ map pattern `%{__struct__: m = <atom>, f: p}`, where `<atom>` is
 `Pattern::AnyAtom`, which asks `Region::Type(atom)` of the subject. Elixir
 guards the module with `is_atom`, so a map whose `__struct__` is `3` is no
 struct for any of the three. The same spelling as an expression is refused with
-`parse/struct-name`. `fixtures/02055_*` checks the patterns against Elixir on
-all three paths.
+`parse/struct-name`, and so is a call or a literal that names no module, in
+either place. `fixtures/02055_*` checks the patterns against Elixir on all
+three paths.
 
 ## Pattern Payloads
 
 `PatternDispatchPlan` keeps producer-specific payloads outside the generic
 matrix:
 
-- `outcomes`: body id plus source bindings for the winning row.
+- `outcomes`: body id plus source bindings for the winning row. A row that
+  leads to the miss (`RowTarget::Miss`) has none (`dispatch-matrix.md`).
 - `guards`: guard expressions and nested guard dispatch plans.
 - `pinned`: names the patterns reach for but do not bind, each with the span
   that reaches for it, how it reached (`^name`, a guard variable, a bitstring
@@ -217,6 +377,20 @@ into patterns the matrix already knows; no new row kind exists.
 in `quoted_function.rs`). A bare name stays a `Var`, and a pinned
 `binary` operand stays `PatternBitSize::ByteSizeOf`.
 
+A pin in a size is a pattern's own form, taken out of the expression where a
+pattern's size is made (`PatternBitSize::of_expr` in `ast/mod.rs`), so no
+reader of a size meets a call to `^`. `size(^n)` is `PatternBitSize::Pinned`:
+the binding `n` had before the pattern began, even when an earlier field binds
+an `n` (`<<n::8, h::binary-size(^n)>>` reads the outer `n`, as Elixir does). A
+pin inside an expression becomes a variable of its own, minted where it is
+written, and `PatternBitSize::Expr`'s `pins` maps it to the name it pins. So
+`size(^n + n)` reads two variables: `n` is the earlier field's, and the minted
+one reads the outer `n`. No pattern binds a minted variable, so `size_guard` and
+`scope.rs` resolve a size's names one way, an earlier field first and then the
+binding from before the pattern, and only look a pin's name up in `pins`.
+`fixtures/02555_*` and `fixtures/02556_*` check the pinned forms against Elixir
+on all three paths.
+
 - In a pattern, `bitstring_field` (`dispatch_matrix/pattern.rs`) compiles the
   expression with the same `guard_expr_from_ast` a `when` clause uses and
   stores it in the plan's `guards`; the field's size is
@@ -255,9 +429,25 @@ comparison is asked.
 `Const` and `Pinned`, and every evaluator compares it as strictly as a pin
 (`1` is not `1.0`): `interp_value_eq` in the interpreter and
 `IrBinOp::Identical` in native code, a receive's matcher included. The
-question narrows no type, is not rebased into a caller by guard unfolding
-(the helper stays a call), and charges the earlier subject's input as read in
-full. A map-key question never holds a `Subject`.
+question is not rebased into a caller by guard unfolding (the helper stays a
+call), and charges the earlier subject's input as read in full. A map-key
+question never holds a `Subject`.
+
+Equality is symmetric, so reachability (`ReachabilityCalculator::apply_proof`)
+narrows both subjects: the later one by the earlier one's type, then the
+earlier one by the later one's. `def f(x, x)` called with `(int | :c, int)`
+binds `x` as an `int`, although the first occurrence, which binds it, arrived
+as `int | :c`. Each subject is narrowed in its root where the root's type can
+state it: tuple and struct fields, list heads and tails, and a map value under
+one known atom or integer key, so `%{a: x, b: x}` over `%{a: int | :c, b: int}`
+is reached with `%{a: int, b: int}`. A map value under a key known only by its
+type, and a bitstring field, narrow no root. Two fields of one tuple of a known arity are also
+linked in the tuple's type (`link_equal_siblings`,
+`Types::tuple_with_equal_fields`), the one shape the lattice can state two
+equal positions in: `{x, x}` over `{:a | :b, :a | :b}` keeps the pairs whose
+fields agree on the edge that matches and the pairs whose fields differ on the
+other. `fixtures/02482_*` (pins) and `fixtures/02483_*` (repeated variables)
+pin these types against Elixir on all three paths.
 
 The same repeat of an underscored name warns `lower/repeated-underscored-variable`
 once per later occurrence, in Elixir's words ("the underscored variable
@@ -265,10 +455,19 @@ once per later occurrence, in Elixir's words ("the underscored variable
 `compiler2/jobs/scope.rs` sees it. `fixtures/01954_*` checks every pattern
 site against Elixir on all three paths.
 
+Reading an underscored name warns too: `lower/underscored-variable-read`, once
+per place it is read, in Elixir's words ("the underscored variable \"_x\" is used
+after being set ..."). `ScopeWalk::read` in `compiler2/jobs/scope.rs` sees every
+read, a pin and a bit size among them. Only a name the source wrote warns, read
+at a place in the source: a name a macro wrote does not, and neither does the
+read the definition-time evaluator makes of what a module-body line binds, which
+it writes without a span. `fixtures/02580_*` holds this.
+
 ## Pins Resolve Against The Prematch
 
 A pin names a binding that existed BEFORE the pattern began. Three spellings
-reach for one: `^name`, a guard variable the row's patterns do not bind, and a
+reach for one: `^name` (in a bitstring size too: `size(^name)`), a guard
+variable the row's patterns do not bind, and a
 bitstring `size(name)` no earlier field of the same bitstring binds. All three
 become a `PatternPinnedInput` carrying a `PinnedKind`, which says what the
 diagnostic has to say back: `Pin` names the pin and why it is undefined, and
@@ -304,14 +503,16 @@ with `@spec`. `::` in a pattern outside a bitstring segment is the error
 words it (`misplaced operator ::/2`); a call in a pattern is
 `parse/call-in-pattern`, worded as Elixir words it (`cannot find or invoke
 local foo/1 inside a match`, or `cannot invoke remote function :erlang.+/2
-inside a match` for an operator). `entry_source_patterns` and the reification
+inside a match` for an operator); a pin of anything but a variable is
+`parse/invalid-pin`, spanned on the pin and quoting it as written (`got:
+^__MODULE__`). `entry_source_patterns` and the reification
 of a guard helper both take their rows from `surface_pattern_rows`, so a call
 and a guard ask the same question.
 
 An extern's entry row takes the same shape: wildcard patterns and one
 precondition per fixed parameter, from the contract's entry domain
 (`extern_entry_preconditions`). An unproven argument that fails one raises the
-same `FunctionClauseError`. The test for a `pid`, `ref` or `c_pointer`
+same `FunctionClauseError`. The test for a `pid`, `reference` or `c_pointer`
 parameter admits every value.
 
 A guard helper's clauses are kept as facts over the helper's own parameters
@@ -332,7 +533,11 @@ questions and before the guard, and a question already asked of that subject is
 not asked twice. Its residual expressions stay the guard, with the helper's
 parameters replaced by the arguments. A literal argument is substituted, a
 conjunct made only of constants is evaluated on the spot (`evaluate`), and a
-question about a literal is decided at once (`decide_at_constant`). A helper
+question about a literal is decided at once (`decide_at_constant`): an
+equality or a byte size by comparing the value, a tuple, list, map or function
+question as false since a literal is a scalar, and a type or bitstring question
+by the literal's type (`PatternResolver::holds_at_literal`, which reads the
+question's proof). A helper
 that ignores an argument asks nothing of it. A clause whose body raises answers
 false, as it does in the guard evaluator, where any failure fails the guard.
 
@@ -352,10 +557,26 @@ activation whose type decides the clause skips the test.
 An `or` is facts that hold in more than one way (`Alternatives`, in
 `unfold.rs`): a disjunction of conjunctions, tried in order. `admit_or` admits
 each side of the `or` chain as a guard of its own, so a side unfolds, asks and
-splits like any other. A disjunction with more than one live side is not split:
-it stays one row, and the disjunction is the guard expression that row runs
-(`MAX_ALTERNATIVES` is 1). An `or` with one live side, the others refused, is
-that side's facts. No guard is read as more than one way today: `and` and `not`
+splits like any other. A disjunction with more than one live side is not split
+into rows (`MAX_ALTERNATIVES` is 1). When every live side asks one subject only
+questions that, together, hold of exactly a type, the disjunction is one type
+question over the union of those types (`Alternatives::type_union`, through
+`PatternResolver::union`, which takes it only when the run-time type test asks
+exactly the union, as `complement` does). So `is_integer(x) or is_float(x)` is
+one question whose hit and miss are `int | float`, and `x in [:a, :b]`, which
+expands to `x === :a or x === :b`, is one question over `:a | :b`; `not` of it
+is the complement. The lattice has no integer singletons, so an `or` of `===`
+tests of one subject against integers is no type; it is one question
+`Region::IntegerIn` over those integers instead (`Alternatives::integer_union`).
+`b === 32 or b === 33 or ...`, a `defguardp` with that body, and `b in [32, 33,
+...]` all ask one `IntegerIn` (fixture 02015). Native lowering asks it as a kind
+test and the windows of `emit_window_membership`
+(`native_codegen/runtime_test.rs`): the set is cut into windows of 64
+consecutive integers, each one unsigned range compare and one bit test, so a
+set of bytes costs at most four windows however many values it names. The
+interpreter looks the integer up in the set. Any other disjunction stays one
+row, and the disjunction is the guard expression that row runs. An `or` with one live side, the others
+refused, is that side's facts. No guard is read as more than one way today: `and` and `not`
 refuse a product past `MAX_ALTERNATIVES`.
 
 An exception anywhere in a guard fails the whole guard, so a disjunction can be
@@ -368,19 +589,28 @@ clause is refused for a reason other than false) can. Otherwise the whole `or`
 stays the one guard expression the evaluators run, which stops at the first side
 that raises.
 
-`not A` is read when every question of `A` has a complement that is itself a
-question, because a row asks whether a question holds and the matrix has no arm
-that matches by a question's miss (`PatternResolver::complement`). A type test
-over `T` complements to a test over `Types::runtime_value_top() \ T`. The
-runtime top omits type variables, generic opaques and C pointers.
-`runtime_complement` refuses questions whose complement would widen. A tuple
-arity, a map kind and an empty list complement to the type that leaves them
+`not A` is read when the questions `A` asks of each subject have, together, a
+complement that is itself a question, because a row asks whether a question
+holds and the matrix has no arm that matches by a question's miss
+(`PatternResolver::complement`). Questions asked of one subject pass together
+where their hits meet, and exactly there when each has a miss
+(`RegionProof::and`): `is_function(f, 2)` asks that `f` is a function and that
+it takes two arguments, and passes exactly the functions of two arguments. A
+miss `T` complements to a type test over `Types::runtime_value_top() \ T`
+(`runtime_complement`); the runtime top omits type variables, generic opaques
+and C pointers. The complement is taken only when the run-time type test asks
+exactly that type (`runtime_type_test_envelope` leaves it unchanged): a wider
+test would pass values that pass the question too. So a type test, an equality
+with an atom, `true`, `false` or `nil`, a tuple arity, a map kind, an empty list,
+a cons test and a function arity each complement to the type that leaves them
 out. `not (a or b)` is
+the complement of its one type question when it is one, and otherwise
 `not a and not b`, which is read when each of `a` and `b` is one way; `not (a and b)` is
-the alternatives `not a`, `not b`, more than `MAX_ALTERNATIVES` ways, so it stays
-the one guard expression. A residual expression, an equality, a cons test, a
-key test, a bitstring test, a `Guard` question, or anything that may raise (the
-`or` rule above) has no complement, and the whole `not` stays the one guard
+the alternatives `not a`, `not b`, one way per subject asked; more than
+`MAX_ALTERNATIVES` ways stays the one guard expression. A residual expression, a question with no miss (an
+equality with a number, a binary or a variable, an integer set, a key test, a size test, a
+bitstring test, a `Guard` question), or anything that may
+raise (the `or` rule above) has no complement, and the whole `not` stays the one guard
 expression the evaluators run.
 
 Callsite and callable-wrapper selection project each argument surface before
@@ -391,7 +621,18 @@ For example, a fallback that admits scalars and the empty list cannot select an
 empty-only executable for a cons cell. Explicit unknown opaque surfaces,
 including protocol domains, still use the conservative projection.
 
-### Projection questions
+### Comparison questions
+
+A guard conjunct that compares a bound variable with a literal, either way
+round, is the equality question a pattern of that literal asks
+(`admit_comparison` in `unfold.rs`, read before any call unfolds): `x === c`
+for every literal, and `x == c` when `c` is no number, as only numbers compare
+equal across types (`1 == 1.0`). So `x === :a` holds `x` at `:a` on the edge
+that passed and at its type less `:a` after it, `x === 3` holds it at an
+integer and keeps every type after it, and `not (x === :a)` is the complement
+type test. `x == 3` stays the guard expression it is written as. `===` is read
+this way only unqualified, as the operator; `Kernel.===(x, c)` is the call it
+spells.
 
 A guard conjunct `P == n`, either way round, where `n` is a non-negative
 integer constant and `P` reads one property of a subject, is the question the
@@ -419,6 +660,17 @@ and the clause is entered with the count in place of the input's lanes
 with that variable). Only `map_size` is served this way; the other properties
 and a clause entry parameter that is `Projected` are delivered whole.
 
+Each input of an executable enters a clause in one of three shapes
+(`InputEntry`, in `jobs/native.rs`): whole, in its own lanes; served, as the
+count above; or unread, in no lane. `entry_shape` reads the shape from
+`ExecutableRuntimeDemand::clause_param_reads`, what the clause body reads of its
+parameter. It is not `value_demands`, which also holds what the dispatch reads of
+the input to make the clause's arguments: a clause that binds only the tail it
+matched (`def skip_ws(<<" ", r::binary>>)`) reads nothing of its subject, so its
+entry block has no parameter for it, while the fallback clause that returns the
+subject reads it whole. The entry block is made once, so every arrival shapes
+the inputs the same way, or the compile stops (`clause_entry_block`).
+
 Every other comparison stays the residue it was. The run-time test reads the
 property in place on all three paths: `Arity` is a `RuntimeTypePredicate` that
 admits callables of that argument count, and `MapSize` and `ByteSize` call the
@@ -433,9 +685,11 @@ closure of known arity answers it and an arrow of another arity, or a type that
 is no function, misses. `MapSize` and `ByteSize` only refine: a type with no map
 (no bitstring) misses, and the match edge narrows to maps (bitstrings), but a map
 type never implies a size, so the test stays. A tuple size narrows the tuple
-exactly, as a pattern does. `Arity`, `MapSize` and `ByteSize` have no complement
-(a type test over the functions that are not of `n` arguments would admit every
-function), so `not` over them stays a guard.
+exactly, as a pattern does. `MapSize` and `ByteSize` have no miss, so no
+complement, and `not` over them stays a guard. `not is_function(f, n)` is the
+type question over every value but the functions of `n` arguments: the run-time
+test of that type passes every function whose arity is not `n`
+(`callable_arities`).
 
 A call that stays a guard inside a larger expression still makes its call, so
 what it needs to answer at all is asked first (`ask_what_its_calls_need`): the
@@ -617,7 +871,10 @@ readings of "did this input arrive" cannot disagree quietly.
 - `case` builds one subject for the scrutinee and routes each outcome to an arm
   entry. An arm has one way in, so native code lowers it as a block of the
   function that decides (see [pipeline](pipeline.md)). Exhaustion raises
-  `CaseClauseError` showing the scrutinee.
+  `CaseClauseError` showing the scrutinee. A scrutinee that is a tuple
+  literal, `case {a, b}`, records the values it was built from, so each arm
+  sees `a` and `b` narrowed to what its row leaves them (see
+  [semantic fixpoint](semantic-fixpoint.md)).
 - `pattern = value` is a one-row decision over the value
   (`Lowerer::lower_match`); exhaustion raises `MatchError` showing the value.
   In statement position the match reads as `case value do pattern -> rest
@@ -628,10 +885,28 @@ readings of "did this input arrive" cannot disagree quietly.
   consumes, such as `foo(x = 1)`, binds into the enclosing scope and yields the
   value. A pattern whose plan wins at its root, such as a bare name, binds
   directly with no decision.
-- `cond`'s last condition, `and`, `or` and `not` are decisions over a value;
-  exhaustion raises `CondClauseError`, `BadBooleanError` or `ArgumentError`.
+- `and`, `or` and `not` are decisions over a value; exhaustion raises
+  `BadBooleanError` or `ArgumentError`. They are strict: only `true` and `false`
+  are booleans to them.
+- A `cond` clause is one decision over its condition's value
+  (`Lowerer::compile_truthiness_dispatch`), with the rows
+  `nil -> miss; false -> miss; _ -> body`, so it enters its body on any value
+  but `nil` and `false`, as in Elixir. The miss is the rest of the cond, or,
+  after the last clause, `CondClauseError` raised in place. A condition whose
+  type excludes `nil` and `false` is entered with no test, so a literal `true`
+  costs nothing; a boolean is asked only whether it is `false`.
+- A `with` binding `pattern when guard <- expr` is one row, its pattern and
+  its guard, as a `case` clause is (`WithBinding::Match`); the guard expands
+  in `Guard` and is checked as any guard is.
 - `with else` dispatches the unmatched value through the same machinery and
-  raises `WithClauseError` when no `else` clause matches.
+  raises `WithClauseError` when no `else` clause matches. The unmatched value
+  reaches it narrowed by the binding's miss edge, as a later clause of a
+  `case` is: after `{:ok, v} <- x`, the `else` sees `x` without `{:ok, _}`
+  (see [dispatch matrix](dispatch-matrix.md)). A guard is part of the row:
+  after `{:ok, v} when is_integer(v) <- x` over `{:ok, int | :a} | :none`,
+  the `else` sees `:none | {:ok, :a}` (fixture 02524). Each `<-` of a
+  chained `with` has its own copy of the `else`, so each copy sees what its
+  own pattern and guard refuse.
 
 Each of these plans carries the exception it raises
 (`PatternDispatchPlan::last_resort`); see
@@ -775,22 +1050,31 @@ that `+` in a guard as in a body, and a failed operation (overflow, `rem` or
 `/` by zero) leaves the clause unmatched. `PatternGuardBinOp` keeps comparison
 and boolean operators; `PatternGuardUnaryOp` is `Not`.
 
-A helper's dispatch graph tests the clauses of every operand type, so a value
-held unboxed in one scalar lane meets tests of other lanes. A test the lane
-decides is answered without a branch: `settled_by_lane` asks `RuntimeTypePredicate::
-settled_for_scalar_lane` and `emit_runtime_type_branch` turns the answer into a
-plain jump, dispatch lowering
-(`lower_dispatch_test`, through `scalar_lane_answer`) lowers only the live
-successor, and the readers of a wrong lane (`as_raw_i64`, `as_raw_f64`)
-refuse rather than reinterpret.
+A helper's dispatch graph tests the clauses of every operand type, and is
+shared by every caller, so a value meets tests its own type already answers. In
+codegen, a test the lane decides is answered without a branch: `settled_by_lane`
+asks `RuntimeTypePredicate::settled_for_scalar_lane`, and
+`emit_runtime_type_branch` turns the answer into a plain jump.
 
-A list question (`Region::List`) of a value that cannot be a list is answered
-`false` the same way: entry dispatch asks `value_may_be_list`, which is false for
-a tuple held as lanes and for a variable whose type
-`RuntimeTypePredicate::admits_a_list` refuses. A helper whose clause head is a
-cons pattern, called with an integer, an atom or a tuple, therefore lowers only
-its failure successor, and the cons clause's `ListHead` and `ListTail` projections
-are never emitted for a value that is not a list.
+Dispatch lowering settles a test earlier, by the subject variable's type, in
+`settled_by_type` (jobs/native.rs). It reads what the variable can be at run
+time (`runtime_ty_of`, the runtime envelope of its type), never the typing
+relation: a variable typed by a type variable can be any value, so a struct
+test of a function's parameter that arrived in a message is asked, not
+settled false. A type whose runtime predicate shares no
+value with the test's hit predicate fails the test. One whose predicate lies
+inside the hit predicate passes it. Nothing else is decided there.
+- It answers the tuple-arity, callable-arity and map-kind tests, the
+  lane-form type test (all through `type_test`) and the list questions
+  (`Region::List`, against the empty list or any cons cell).
+- A tuple held as lanes is no list.
+- Only the live successor is lowered. So a helper whose clause head is a cons
+  pattern, called with an integer, an atom or a tuple, lowers only its failure
+  successor, and its `ListHead` and `ListTail` projections are never emitted for
+  a value that is not a list.
+- Native therefore binds no value typed `none`.
+- The readers of a wrong lane (`as_raw_i64`, `as_raw_f64`) refuse rather than
+  reinterpret.
 
 `tests/guard_matrix_test.rs` runs 296 generated mixed-lane guard programs
 (`tests/guard_matrix/programs.json`, with Elixir's answers recorded in it) on the
@@ -839,18 +1123,31 @@ argument to a non-empty list: the helpers are proven total behind it, and the
 `@spec`s of `hd/1` and `tl/1` (`nonempty_maybe_improper_list(a, any) :: a` and
 `nonempty_maybe_improper_list(a, b) :: [a] | b`) return the element and the tail
 types. A call proven to pass `[]` or a non-list is a compile-time `spec/violation`.
-A guard's literal operands are an integer, a float, a binary, an atom, a boolean,
-`nil`, a module alias and the empty list. The first seven are
-`PatternGuardExpr::Const(GroundValue)`. `[]` is `PatternGuardExpr::EmptyList`,
-because a `GroundValue` is a scalar or a binary and the empty list is a list; each
-evaluator builds it as a body's `[]` is built (the interpreter's
-`AnyValue::EmptyList`, a `MakeList` with no elements in native lowering) and
-compares it with the ordinary `==` and
-`===`, so `c === []`, `[] == c`, `c !== []` and `not (c === [])` answer as in
-Elixir for a value of any type. `collect_guard_calls_in_expr` and
-`guard_expr_from_ast` each name the operand forms, so a new one is added to both.
-Any other list literal, and a tuple or map literal, is refused as not
+A guard's operands include every literal a scalar or binary can be (an integer, a
+float, a binary, an atom, a boolean, `nil` and a module alias:
+`PatternGuardExpr::Const(GroundValue)`) and the tuple, list and map literals
+(`Tuple`, `List`, `Map`), whose parts are operands themselves, so
+`when {x, y} == {1, hd(list)}` and `when map_size(%{k => 1}) == 1` are guards. Each
+evaluator builds one as a body does, on the heap of the process that runs the guard:
+`make_tuple_on_proc`, `interp_list_cons` and `make_map_on_proc` in the interpreter,
+`MakeTuple`, `MakeList` and `MakeMap` in native lowering. A part that fails, as
+`hd([])` does, fails the guard. `[]` is a `List` with no items. The comparisons are
+the ordinary `==` and `===`, so `c === []` and `not (c === [])` answer as in Elixir
+for a value of any type.
+
+`PatternGuardExpr::operands` lists the expressions whose values a guard expression
+takes, and `Expr::aggregate_parts` the parts of a tuple, list or map literal in the
+source; the walks over guards read those. `walk_guard_calls` and
+`guard_expr_from_ast` each name the operand forms, so a new one is added to both. A
+bitstring, a struct, a map update and a field read (`x.a`) are refused as not
 dispatch-pure.
+
+A guard passes only when its answer is `true`, not on any truthy value:
+`when x` refuses `:yes` and `1`, and so does `when hd(list)` or a `defguard`
+that answers its argument (fixture 02673). `lower_guard_answer` in native
+lowering and the `Region::Guard` arm of `dispatch_exec.rs` in the interpreter
+ask it of the whole guard; an operand of `and`, `or` or `not` that is no
+boolean fails the guard before that.
 
 A receive guard's comparisons are a body's. `lower_guard_binop` names the
 `IrBinOp`, and `lower_cmp_binop` and `lower_eq_binop` (`native_codegen/prim.rs`)
@@ -865,6 +1162,26 @@ Two unboxed ints or atoms, however held (including a constant of no recorded
 type), are decided without a call: the same kind compares the two words, and
 differing kinds are never equal (`raw_scalars_equal`). A map pattern's key test
 is one such pair, the kind `fz_map_read` returns against the atom `false`.
+
+### A Guard Already Answered
+
+A guard names the values it reads by its plan's subjects, which mean nothing
+in another plan. `PatternDispatchPlan::guard_key`
+(`src/dispatch_matrix/pattern/guard_fact.rs`) writes a guard the graph asks as
+`Region::Guard` with each subject as its path from a plan input (the input's
+ordinal, then the projections taken from it), so the same expression over the
+same input has the same `GuardKey` in every plan. A guard that reads a pin, a
+helper's dispatch or an extern has no key. A `GuardFact` is a key and whether
+the guard passed.
+
+`calculate_dispatch_reachability_knowing` takes facts the caller holds about
+the inputs. At a `Region::Guard` whose key a fact names, the edge the fact
+contradicts takes no row (`ReachabilityCalculator::answered`), so the other
+edge alone is reached. A fact decides only a guard with the same key:
+`n > 0` passed says nothing about `n > 5`, though it follows for some values
+(`a_guard_answered_decides_no_other_guard`). A fact never changes a row's
+input types. `calculate_dispatch_reachability` is the same calculation with
+no facts.
 
 ### Receive Guards Run On The Sender
 
@@ -907,11 +1224,33 @@ calculator (`calculate_dispatch_reachability`) given inputs of `any` type, so
 coverage is the same entailment real plan trimming uses: after `is_integer(x)`
 misses, the literal `1` cannot match, and a clause `def g(1)` behind
 `def g(x) when is_integer(x)` is unreachable. A row whose body id is missing
-from the answer is unreachable; its `RedundantRow` also names the earliest
-earlier row (`always_matches`) whose own coverage, once you replay just that
-prefix plus the redundant row, already renders it unreachable on its own.
+from the answer is unreachable; its `RedundantRow` names it by position
+(`row`) and also names the earliest earlier row (`covered_by`, also a
+position) whose own coverage, once you replay just that prefix plus the
+redundant row, already renders it unreachable on its own. A row that leads to
+the miss has no body to lose and is never reported, but it can be the row that
+covers a later one.
 Coverage only grows as earlier rows are added, so the first prefix that
-reproduces the miss is the row responsible for it.
+reproduces the miss is the row responsible for it, and the search halves the
+prefixes to find it.
+
+A clause that repeats an earlier one never reaches the calculator.
+`winnable_arms` (`src/dispatch_matrix/mod.rs`) leaves an arm out of the graph
+when it asks every question an earlier arm asks, since that arm took whatever
+it would match: the third clause of `k(1)`, `k(2)`, `k(1)`, and `k({:a, 1})`
+behind `k({_, 1})` whatever stands between. The questions say so where types
+cannot: the type of `1` is every integer, so failing `1` narrows no type
+(fixture 02670). The arm's tests are not in the plan either, so none of them
+runs. Two guards kept as expressions are two questions even when written
+alike.
+
+A guard made of constants is decided where it is written, as a helper's body
+is (`admit_opaque`, `src/dispatch_matrix/pattern/unfold.rs`): `when true` and
+`when 1 == 1` ask nothing, so the clause covers what its patterns match, and
+`when false` and `when :yes` leave the clause no way to match, since a guard
+passes only on `true` (fixtures 02671, 02672). A clause that cannot match even
+alone is not redundant: no earlier clause took its values, and the search for
+one starts from no clause at all.
 
 Because the check runs on the real compiled plan, a guard that is more than a
 type test is never mistaken for covering: `x > 0` stays a `Region::Guard`,
@@ -920,14 +1259,18 @@ and the clause behind it is not redundant. A guard that is a type test
 (`is_integer(x)`, `is_atom(x)`) is a type fact, and a guard that
 actually partitions the input (`f(x) when is_integer(x)` beside
 `f(x) when is_atom(x)`) is never mistaken for overlap; each clause's own
-type question is what the plan branches on. Integer and float literals are
-type facts too (`int` and `float`).
+type question is what the plan branches on.
 
 `plan_entry_dispatch` (function clauses) and `compile_match_dispatch` (`case`
 and `with` arms) each run this check once, right after their own plan
 compiles, skipping it when there is only one row. The warning is
-`type/redundant-clause`, worded the way Elixir words the same warning: "this
-clause cannot match because a previous clause at line N always matches".
+`type/redundant-clause`, in Elixir's words. When the earlier clause matches
+whatever it is given, so that compiled alone it asks nothing
+(`RedundantRow::cover_always_matches`): "this clause for g/1 cannot
+match because a previous clause at line N always matches", where a `case`, a
+`fn` and every other form without a name leaves out "for g/1". When it asks
+something of its input: "this clause cannot match because a previous clause at
+line N matches the same pattern as this clause". Fixture `02667` holds both.
 
 Diagnostics should not reimplement matching with syntax walkers. If a warning
 depends on dispatch reachability, ask the reachability calculator.
@@ -970,16 +1313,16 @@ whole. Interp, JIT and AOT agree. A sizeless last
 between bytes does not match: `field_end` in the runtime and the `Rest` arm of
 native `BitFieldFits` both ask whether the bits that remain are a multiple of 8.
 When the activation proves the rest whole, neither asks: the subject's type is a
-subtype of `binary` and every field before the rest spans whole bytes (a sized
-field whose size times unit is a multiple of 8, a `size(n)` field whose unit is a
-multiple of 8, or a `utf8` field). `DispatchGraph::trimmed` records that in the
+subtype of `binary` and the fields before the rest span whole bytes together
+(`PatternDispatchPlan::bits_before` is `Some(0)`: sized fields whose bits sum to
+a multiple of 8, `size(n)` fields whose unit is a multiple of 8, `utf8` fields). `DispatchGraph::trimmed` records that in the
 rest field's `rest_proven_whole`, `BitstringFieldShape::runtime_kind` then
 answers `Bits`, and the interp dispatch, the native dispatch and the native
 receive read that kind. Reachability decides it from every visit of the
 bitstring test, so one visit that cannot prove it (an `any` or `bitstring`
 subject) leaves the test in place.
 A last `bits` segment takes whatever remains, and the value it binds is typed
-`bitstring`. A cursor stands for the bitstring that remains from its position,
+`bitstring`; a bound field with a size is typed by the bits that size and unit span. A cursor stands for the bitstring that remains from its position,
 and `is_binary(rest)` answers whether those bits are whole bytes.
 
 A binary literal in pattern position is a bitstring pattern with one literal

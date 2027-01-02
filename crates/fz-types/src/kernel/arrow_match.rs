@@ -15,8 +15,8 @@
 //! This is the authoritative calculator behind direct-call contract
 //! application. It is the home — per "Types is the calculator" — of the
 //! substitution/witness logic that previously lived hand-rolled in
-//! `contract.rs`. Six behaviors the boolean subsumption surface
-//! (`key_subsumes_with`) cannot express live here: the Known/Underconstrained/
+//! `contract.rs`. Six behaviors a yes-or-no subtype test
+//! cannot express live here: the Known/Underconstrained/
 //! Invalid trichotomy; union-on-rebind when one variable binds several
 //! witnesses; structural-mismatch -> Invalid for arrow arity; the same for
 //! map-key presence and tuple arity; the POLARITY of a variable's occurrences;
@@ -152,7 +152,8 @@
 //! read, not only the `[]`-shaped one — so nothing is left for a witness-shaped
 //! veto to do.
 
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::HashSet;
+use std::collections::BTreeMap;
 
 use super::descr::Descr;
 use super::{BindingSide, Sigma, Ty, TypeVarId, Types};
@@ -232,7 +233,7 @@ impl Types {
         &mut self,
         params: &[Ty],
         result: &Ty,
-        bounds: &HashMap<TypeVarId, Ty>,
+        bounds: &BTreeMap<TypeVarId, Ty>,
         args: &[Ty],
     ) -> ArrowMatch {
         if params.len() != args.len() {
@@ -246,8 +247,8 @@ impl Types {
     /// evidence. A clause variable still free after its bounds are closed has
     /// nothing ground in it and stays var-carrying.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn clause_domain_row(&mut self, params: &[Ty], bounds: &HashMap<TypeVarId, Ty>) -> Vec<Ty> {
-        let closed = self.close_bounds(bounds, &HashMap::default());
+    pub fn clause_domain_row(&mut self, params: &[Ty], bounds: &BTreeMap<TypeVarId, Ty>) -> Vec<Ty> {
+        let closed = self.close_bounds(bounds, &Sigma::default());
         params
             .iter()
             .map(|pattern| self.instantiate(pattern, &closed))
@@ -258,8 +259,8 @@ impl Types {
     /// ([`Types::clause_domain_envelope`]): a variable with a closed bound
     /// reads as that bound where it occurs covariantly, an unbounded one as
     /// `any`, and either as `none` under an arrow's parameter.
-    pub fn clause_domain_at_every_instantiation(&mut self, params: &[Ty], bounds: &HashMap<TypeVarId, Ty>) -> Vec<Ty> {
-        let closed = self.close_bounds(bounds, &HashMap::default());
+    pub fn clause_domain_at_every_instantiation(&mut self, params: &[Ty], bounds: &BTreeMap<TypeVarId, Ty>) -> Vec<Ty> {
+        let closed = self.close_bounds(bounds, &Sigma::default());
         params
             .iter()
             .map(|pattern| self.clause_domain_envelope(*pattern, &closed))
@@ -268,10 +269,15 @@ impl Types {
 
     /// Narrow `witness` to one column of [`Types::clause_domain_at_every_instantiation`]: the
     /// part of the witness the domain admits. A witness already inside the
-    /// domain, and a witness still carrying variables (evidence in flight),
-    /// are left as they are.
+    /// domain is left as it is. Variables leave the witness open, but
+    /// variables inside a function's arrow cannot change its arity.
     pub fn narrow_to_clause_domain(&mut self, witness: Ty, domain: Ty) -> Ty {
-        if self.has_vars(&witness) || self.is_subtype(&witness, &domain) {
+        if self.has_vars(&witness) {
+            if self.disjoint_callable_arities(&witness, &domain).is_some() {
+                return self.none();
+            }
+            witness
+        } else if self.is_subtype(&witness, &domain) {
             witness
         } else {
             self.intersect(witness, domain)
@@ -285,7 +291,7 @@ impl Types {
         &mut self,
         params: &[Ty],
         result: &Ty,
-        bounds: &HashMap<TypeVarId, Ty>,
+        bounds: &BTreeMap<TypeVarId, Ty>,
         args: &[Ty],
     ) -> ArrowMatch {
         let mut solution = MatchBounds::default();
@@ -322,24 +328,19 @@ impl Types {
         // fits and the row is Invalid. Only variables both bounds reached, over
         // OBSERVED lowers, are checked here; a declared bound is a separate
         // obligation, settled below against the same sigma (fz-kdt.184).
-        let mut checked_vars = solution.upper.keys().copied().collect::<Vec<_>>();
-        checked_vars.sort();
-        for var in checked_vars {
-            let Some(lower) = sigma.get(&var).copied() else {
+        for (var, upper) in &solution.upper {
+            let Some(lower) = sigma.get(var) else {
                 continue;
             };
-            let upper = solution.upper[&var];
-            if !self.is_subtype(&lower, &upper) {
+            if !self.is_subtype(lower, upper) {
                 return ArrowMatch::Invalid;
             }
         }
 
         let closed = self.close_bounds(bounds, &sigma);
-        let mut bound_vars = bounds.keys().copied().collect::<Vec<_>>();
-        bound_vars.sort();
-        for var in bound_vars {
-            let Some(actual) = sigma.get(&var) else {
-                if closed.contains_key(&var) {
+        for (var, bound) in bounds {
+            let Some(actual) = sigma.get(var) else {
+                if closed.contains_key(var) {
                     continue;
                 }
                 let clause = self.instantiated_clause(params, result, &sigma, &withheld);
@@ -348,7 +349,7 @@ impl Types {
                     result: clause.result,
                 };
             };
-            let bound = self.instantiate(&bounds[&var], &closed);
+            let bound = self.instantiate(bound, &closed);
             if !self.is_subtype(actual, &bound) {
                 return ArrowMatch::Invalid;
             }
@@ -543,13 +544,13 @@ impl Types {
             let elem = self.list_element_type(pattern);
             self.collect_lower_occurrences(&elem, side, seen, out);
         }
-        if let Some(payload) = self.resource_payload_type(pattern) {
+        if self.has_resource_shape(pattern) {
+            let payload = self.resource_payload_type(pattern);
             self.collect_lower_occurrences(&payload, side, seen, out);
         }
         for slot in self.map_known_slots(pattern) {
-            if let Some(field) = self.map_slot_ty(pattern, &slot) {
-                self.collect_lower_occurrences(&field, side, seen, out);
-            }
+            let field = self.map_slot_ty(pattern, &slot);
+            self.collect_lower_occurrences(&field, side, seen, out);
         }
         if let Some(clauses) = self.callable_clauses(pattern) {
             for clause in clauses {
@@ -773,19 +774,21 @@ impl Types {
         side: BindingSide,
         bounds: &mut MatchBounds,
     ) -> MatchWitness {
-        let Some(pattern_payload) = self.resource_payload_type(pattern) else {
+        if !self.has_resource_shape(pattern) {
             return MatchWitness::Unknown;
-        };
+        }
+        let pattern_payload = self.resource_payload_type(pattern);
         if !self.has_vars(&pattern_payload) {
             return MatchWitness::Unknown;
         }
-        let Some(witness_payload) = self.resource_payload_type(witness) else {
+        if !self.has_resource_shape(witness) {
             return if self.has_vars(witness) || self.witness_escapes_kind(pattern, witness, |d| d.resources.clear()) {
                 MatchWitness::Unknown
             } else {
                 MatchWitness::Invalid
             };
-        };
+        }
+        let witness_payload = self.resource_payload_type(witness);
         self.collect_match_subst(&pattern_payload, &witness_payload, side, bounds)
     }
 
@@ -799,9 +802,7 @@ impl Types {
         let witness_slots = self.map_known_slots(witness);
         let mut outcome = MatchWitness::Unknown;
         for slot in self.map_known_slots(pattern) {
-            let Some(pattern_field) = self.map_slot_ty(pattern, &slot) else {
-                continue;
-            };
+            let pattern_field = self.map_slot_ty(pattern, &slot);
             if !self.has_vars(&pattern_field) {
                 continue;
             }
@@ -811,9 +812,8 @@ impl Types {
                 }
                 continue;
             }
-            if let Some(witness_field) = self.map_slot_ty(witness, &slot) {
-                outcome = outcome.merge(self.collect_match_subst(&pattern_field, &witness_field, side, bounds));
-            }
+            let witness_field = self.map_slot_ty(witness, &slot);
+            outcome = outcome.merge(self.collect_match_subst(&pattern_field, &witness_field, side, bounds));
         }
         outcome
     }

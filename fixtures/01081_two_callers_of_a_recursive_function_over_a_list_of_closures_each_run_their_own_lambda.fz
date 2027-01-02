@@ -1,8 +1,7 @@
 #---
 # purpose: "Two callers of one recursive function over a list of closures each call a different lambda on the closure element"
-# kind: run
 # oracle: self
-# oracle.stamp: e19a029cba179de5
+# oracle.stamp: 4ad0c6f002cd856f
 #---
 defmodule M do
   def ml([], _), do: 0

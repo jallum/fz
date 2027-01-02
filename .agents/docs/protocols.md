@@ -31,13 +31,23 @@ defimpl Enumerable, for: List do
 end
 ```
 
-The `def` in a protocol body is still lexed as an identifier. The protocol
-body reader accepts that identifier in its callback slot and the ordinary
-quoted-surface extractor derives the callback name and arity. `defp` is not a
-protocol callback form; callback declarations also require at least one
-parameter and accept neither a body nor a guard. Implementation bodies use the
-same grouped `def` surface and `FunctionSource` publication path as module
-functions.
+A protocol body is a module body. `ScopeSession::publish_protocol`
+(`compiler2/source_publish.rs`) walks it as `publish` walks a module's, so an
+attribute's value is evaluated and checked, and aliases, imports, statements,
+types, a struct, private functions and macros mean there what they mean in a
+module. What it adds is the protocol: `t` and `t(a)` are declared before the
+walk, each unless the body declares its own, and a `def` is a callback
+(`ScopeForm::Callback`), which needs at least one parameter and accepts neither
+a body nor a guard. As in Elixir, a `@doc` no callback follows is no warning in
+a protocol. Fixtures `02625` and `02626`.
+
+An implementation body is a module body. `ScopeSession::publish_protocol_impl`
+(`compiler2/source_publish.rs`) walks it as `publish` walks a module's, so
+whatever a module may write, an implementation may: attributes, aliases,
+imports, macros, modules, private functions, `defoverridable`, statements. What
+it adds is the protocol. `@protocol` and `@for` are bound before the walk, and
+after it the public functions are keyed by the protocol's callbacks
+(`define_protocol_callbacks`). Fixtures `02620` and `02621`.
 
 `defprotocol Enumerable` publishes a first-class namespace at its lexical path
 (a root declaration publishes `Enumerable`, not `Enumerable.Enumerable`). It owns
@@ -56,10 +66,8 @@ An impl body's `@type`, `@typep` and `@opaque` declarations are declared in the
 impl module (`Proto.Target`), the way a module body's are: the impl's own `@spec`
 names them bare, another module names one `Enumerable.List.t()`, an unknown type
 in one is a `resolve/type-alias` error, and `%__MODULE__{}` in one is
-`resolve/not-a-struct` because the impl module has no struct.
-`publish_resolved_protocol_impl` (`compiler2/source_publish.rs`) reserves and notes
-them with `reserve_types` and `note_pending_types` before it builds the impl's
-namespace. Fixtures `02371` and `02372`.
+`resolve/not-a-struct` when the impl module has no `defstruct`. Fixtures `02371`
+and `02372`.
 
 The runtime library follows Elixir's split: `Enumerable` is the protocol; `Enum`
 is the convenience module users call. Low-level control tuples
@@ -195,7 +203,8 @@ Selection is lazy about impl code, and there is a single discovery path: the
 **provider index** (`ProtocolImplProviders(protocol)`). Scope time records every
 `defimpl` as a `(protocol, target) -> impl_module` entry — built-in impls
 co-located with the protocol's own source, and impls in a module the program
-never reaches by name alike. Before reading the dispatch's arms, the job reads
+never reaches by name, or in the body of another `defimpl` nothing has needed
+yet (fixture `02631`), alike. Before reading the dispatch's arms, the job reads
 that index and waits on `ModuleDefined(impl_module)` for every target the
 receiver overlaps by the same runtime-predicate-plus-intersection test, so the
 arm set it then reads is complete. The wait does not depend on whether some arm
@@ -203,7 +212,9 @@ already matches: a receiver typed `any` (a `Map.put` result, whose spec says
 `any`) could be a value of any implementing type, and each impl it could reach
 must be compiled for the runtime dispatch to find it. The impl is the unit of
 demand, not the arbitrarily-named module it sits inside, and its lexical host is
-never pulled. The index is read unconditionally, so a `defimpl` scoped later
+never pulled. The scan that records it reads the protocol's and target's names
+through the `alias`es and `require`s written above the `defimpl`, in order
+(`ScopeDirective::bind_module_names`). The index is read unconditionally, so a `defimpl` scoped later
 re-wakes the callsite. There is **no** receiver-type module-name scan: a protocol
 call always names the protocol, and that reference scopes its co-located
 `defimpl`s, so built-in impls ride in on the protocol. A
@@ -241,11 +252,15 @@ contract arrow's structural surface, where the marker is `any`
 
 ## Callback surface vs domain
 
-The two are checked in different places. The **callback surface** is checked at
-`defimpl` registration: every callback the protocol declares must appear in the
-impl body at the same `(name, arity)`, comparing each side's own indexed surface
-directly. One that doesn't warns under `protocol/missing-callback`, in Elixir's
-words, naming the arity the impl defines instead when the name exists at one. An
+The two are checked in different places. The **callback surface** is the public
+functions: every callback the protocol declares must be a `def` of the impl at
+the same `(name, arity)`. One that isn't warns under `protocol/missing-callback`,
+in Elixir's words, naming the arity the impl defines instead when the name exists
+at one. An impl whose body writes every definition out is checked when its
+`defimpl` is registered, against its indexed surface, so it is checked whether or
+not the program reaches it. An impl whose body holds a macro call or an unquote
+fragment says what it defines only once it is defined, and is checked then
+(fixture `02622`); one the program never reaches is not. An
 impl callback the protocol never declared passes silently; nothing checks for
 those. An impl's own `@spec` is never checked against the protocol's `@spec`:
 when both declare one for the same callback, fz does not compare their arrows,
@@ -264,13 +279,13 @@ not revised by `defimpl`.
 ## Where the facts live
 
 ```text
-jobs/source.rs       indexes defprotocol (define_protocol_surface ->
-                     define_protocol_callback)
+source_publish.rs    publish_protocol walks a defprotocol body; apply_callback
+                     records each callback (define_protocol_callback)
 source_publish.rs    register_protocol_impl (scope tier) hoists each defimpl to a
                      ModuleSourceKind::ProtocolImpl source for the module named Protocol.Target
                      (World::reference_protocol_impl_module), records the impl in
                      the provider index, and warns on a missing callback
-                     (warn_missing_protocol_callbacks, reading
+                     (declared_callbacks and warn_missing_callbacks, reading
                      World::protocol_callback_surface). The protocol may not be
                      indexed yet -- true whenever it lives in a different file, a
                      library protocol most of all -- so this waits on
@@ -281,7 +296,7 @@ source_publish.rs    register_protocol_impl (scope tier) hoists each defimpl to 
                      "module is not defined" diagnostic, at the defimpl's own span
                      (register_protocol_impl notes that reference expectation up
                      front); publish_protocol_impl_surface (define tier, run by
-                     DefineModule(impl_module)) lowers the callbacks and revises
+                     DefineModule(impl_module)) publishes the impl as a module and revises
                      the dispatch fact
 compiler2/protocol.rs  the ProtocolCallback / ProtocolImpl fact shapes + maps;
                      ProtocolDomainObligation, keyed by the protocol's ModuleName

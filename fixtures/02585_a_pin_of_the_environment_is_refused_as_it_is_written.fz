@@ -1,0 +1,15 @@
+#---
+# purpose: "__ENV__ is a value and no variable, so a pin of it is refused with the source as written, as in Elixir"
+# kind: run
+# expect: diagnostic
+#---
+defmodule Pins do
+  def here?(env) do
+    case env do
+      ^__ENV__ -> true
+      _ -> false
+    end
+  end
+end
+
+IO.inspect(Pins.here?(1))

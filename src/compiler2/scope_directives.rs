@@ -9,15 +9,39 @@ use crate::modules::identity::ModuleName;
 use crate::source::Span;
 
 use super::code::SourceOwner;
+use super::definition_time::is_evaluator_name;
 use super::drive::{FactKey, JobEffects, emit_job_diagnostic};
 use super::identity::{FunctionId, ModuleId};
 use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleInterfaceCallable};
 use super::namespace::{Namespace, NamespaceSymbol};
 use super::quoted_expander::DirectedScope;
-use super::quoted_surface::{AliasForm, CallableKind, ImportForm, ImportSelection, ScopeForm};
+use super::quoted_surface::{AliasBinding, AliasForm, CallableKind, ImportForm, ImportSelection, ScopeForm};
 use super::scope::ScopeSnapshot;
 use super::world::World;
 use fz_engine::FatalError;
+use fz_runtime::module_name::ALIAS_ATOM_ROOT;
+
+/// What a scope form stands in, which says what is loaded when it applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DirectivePlace {
+    /// Code a module's body runs while the module is being defined. Nothing the
+    /// module defines is loaded until it ends.
+    ModuleBody,
+    /// A function's or macro's body. A module nested above it is loaded.
+    FunctionBody,
+}
+
+impl DirectivePlace {
+    /// Where the body of `function` stands. An evaluator's body is code the
+    /// module's body runs.
+    pub(crate) fn of_body(world: &World, function: FunctionId) -> Self {
+        if is_evaluator_name(world.function_ref(function).name()) {
+            Self::ModuleBody
+        } else {
+            Self::FunctionBody
+        }
+    }
+}
 
 /// A scope form being applied to a namespace, with the world it reads and the
 /// place it stands: the module whose scope it is, and the source it came from.
@@ -26,6 +50,7 @@ pub(crate) struct ScopeDirective<'a, T: crate::telemetry::Telemetry> {
     pub telemetry: &'a T,
     pub current_module: ModuleId,
     pub source_owner: SourceOwner,
+    pub place: DirectivePlace,
     /// The facts the application depends on.
     pub reads: &'a mut Vec<FactKey>,
     /// The namespace the form applies to, and after `apply` the namespace it
@@ -39,23 +64,60 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     /// wait on.
     pub(crate) fn apply(&mut self, form: &ScopeForm) -> Result<Option<JobEffects>, FatalError> {
         match form {
-            ScopeForm::Alias(alias) => {
-                self.apply_alias(alias);
-                Ok(None)
-            }
+            ScopeForm::Alias(alias) => self.apply_alias(alias).map(|()| None),
             ScopeForm::Import(import) => self.apply_import(import),
             ScopeForm::Require(import) => self.apply_require(import),
             _ => unreachable!("only alias, import and require are scope directives"),
         }
     }
 
-    fn apply_alias(&mut self, alias: &AliasForm) {
+    /// Binds the module names an `alias` or `require` brings in, and nothing
+    /// that waits for the module itself. An `import` binds no module name.
+    pub(crate) fn bind_module_names(&mut self, form: &ScopeForm) -> Result<(), FatalError> {
+        match form {
+            ScopeForm::Alias(alias) => self.apply_alias(alias),
+            ScopeForm::Require(import) => {
+                let path = ModuleName::from_segments(import.path.clone());
+                let module = self.world.resolve_module_name(self.namespace, &path);
+                self.bind_required_names(import, module)
+            }
+            ScopeForm::Import(_) => Ok(()),
+            _ => unreachable!("only alias, import and require are scope directives"),
+        }
+    }
+
+    fn bind_required_names(&mut self, import: &ImportForm, module: ModuleId) -> Result<(), FatalError> {
+        self.bind_required_module_path(import, module);
+        if let Some(name) = &import.as_name {
+            self.refuse_renaming_the_root(name, import.span)?;
+            self.bind_module_name(name, module);
+        }
+        Ok(())
+    }
+
+    fn apply_alias(&mut self, alias: &AliasForm) -> Result<(), FatalError> {
         for binding in &alias.bindings {
-            let module = self
-                .world
-                .reference_module(ModuleName::from_segments(binding.path.clone()));
+            self.refuse_renaming_the_root(&binding.as_name, alias.span)?;
+            let module = aliased_module(self.world, binding);
             self.bind_module_name(&binding.as_name, module);
         }
+        Ok(())
+    }
+
+    /// `Elixir` is the root every module hangs from, so no scope gives that
+    /// name to a module.
+    fn refuse_renaming_the_root(&self, name: &str, span: Span) -> Result<(), FatalError> {
+        if name != ALIAS_ATOM_ROOT {
+            return Ok(());
+        }
+        Err(emit_job_diagnostic(
+            self.telemetry,
+            Diagnostic::error(
+                codes::RESOLVE_ALIAS_NAME,
+                format!("`{name}` is the root of every module, so it cannot be the name of an alias"),
+                span,
+            ),
+        ))
     }
 
     fn bind_module_name(&mut self, name: &str, module: ModuleId) {
@@ -66,20 +128,14 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
 
     fn apply_require(&mut self, import: &ImportForm) -> Result<Option<JobEffects>, FatalError> {
         let required_module = self.start(import)?;
-        self.bind_required_module_path(import, required_module);
-        if let Some(name) = &import.as_name {
-            self.bind_module_name(name, required_module);
-        }
+        self.bind_required_names(import, required_module)?;
         self.namespace = self.world.bind_required_module(self.namespace, required_module);
-        let macros = if self.world.module_interface_revision(required_module).is_some() {
-            self.reads.push(FactKey::ModuleInterface(required_module));
-            let callables = self.world.module_interface(required_module).callables().to_vec();
-            self.selected_macros(import, &callables)?
-        } else if let Some(ImportSelection::Listed(only)) = import.only.as_ref() {
-            self.referenced_macros(import, required_module, only)
-        } else {
+        if self.world.module_interface_revision(required_module).is_none() {
             return Ok(Some(self.wait_for_module_interface(required_module)));
-        };
+        }
+        self.reads.push(FactKey::ModuleInterface(required_module));
+        let callables = self.world.module_interface(required_module).callables().to_vec();
+        let macros = self.selected_macros(import, &callables)?;
         for function in macros {
             self.namespace = self.world.bind_required_macro(self.namespace, function);
         }
@@ -130,27 +186,6 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         }
     }
 
-    /// The macros an `only:` list names, as references to be resolved when the
-    /// module's interface is published.
-    fn referenced_macros(
-        &mut self,
-        import: &ImportForm,
-        module: ModuleId,
-        only: &[(String, usize)],
-    ) -> Vec<FunctionId> {
-        only.iter()
-            .map(|(name, arity)| {
-                self.world.reference_module_interface_callable(
-                    module,
-                    name.clone(),
-                    *arity,
-                    InterfaceCallableKind::Macro,
-                    Some(self.interface_requester(import.span)),
-                )
-            })
-            .collect()
-    }
-
     fn not_an_exported_macro(&self, import: &ImportForm, name: &str, arity: usize) -> FatalError {
         emit_job_diagnostic(
             self.telemetry,
@@ -172,13 +207,21 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     fn start(&mut self, import: &ImportForm) -> Result<ModuleId, FatalError> {
         let path = ModuleName::from_segments(import.path.clone());
         let module = self.world.resolve_module_name(self.namespace, &path);
-        self.refuse_module_defined_in_this_scope(import, module)?;
+        self.refuse_module_not_loaded_here(import, module)?;
         let requester = self.interface_requester(import.span);
         self.world.note_module_reference_expectation(module, requester);
         Ok(module)
     }
 
+    /// Makes the written path reach `module` through its first segment. A path
+    /// written from `Elixir` reaches it from any scope already.
     fn bind_required_module_path(&mut self, import: &ImportForm, module: ModuleId) {
+        if ModuleName::from_segments(import.path.clone())
+            .written_from_root()
+            .is_some()
+        {
+            return;
+        }
         let Some((first, rest)) = import.path.split_first() else {
             return;
         };
@@ -198,9 +241,8 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     /// `import M` brings in what `M` exports, `only:` and `except:` choosing,
     /// and replaces what an earlier import of `M` brought in. `except:` alone,
     /// where the scope already imports `M`, instead takes its names away from
-    /// what is imported. A module whose interface is not published yet can
-    /// still be imported by an `only:` list of names, which bind as references
-    /// to be resolved when it is.
+    /// what is imported. It waits for the interface whatever it selects, so the
+    /// names it binds are the same however often the scope is walked.
     fn apply_import(&mut self, import: &ImportForm) -> Result<Option<JobEffects>, FatalError> {
         let module = self.start(import)?;
         if let (None, Some(except)) = (&import.only, &import.except)
@@ -210,14 +252,24 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             return Ok(None);
         }
         self.namespace = self.world.replace_imports_of(self.namespace, module);
-        if self.world.module_interface_revision(module).is_some() {
-            self.reads.push(FactKey::ModuleInterface(module));
-            self.bind_interface_imports(import, module)?;
+        if let Some(ImportSelection::Listed(only)) = &import.only
+            && self.world.is_prelude(self.source_owner)
+        {
+            self.bind_expected_imports(import, module, only);
             return Ok(None);
         }
-        let Some(ImportSelection::Listed(only)) = import.only.as_ref() else {
+        if self.world.module_interface_revision(module).is_none() {
             return Ok(Some(self.wait_for_module_interface(module)));
-        };
+        }
+        self.reads.push(FactKey::ModuleInterface(module));
+        self.bind_interface_imports(import, module)?;
+        Ok(None)
+    }
+
+    /// Binds the prelude's import of `Kernel`. Every module is defined on top of
+    /// the prelude, `Kernel` too, so the prelude cannot wait for it: each name
+    /// is a reference `Kernel`'s interface is expected to answer.
+    fn bind_expected_imports(&mut self, import: &ImportForm, module: ModuleId, only: &[(String, usize)]) {
         for (name, arity) in only {
             let function = self.world.reference_module_interface_callable(
                 module,
@@ -226,16 +278,14 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
                 InterfaceCallableKind::Callable,
                 Some(self.interface_requester(import.span)),
             );
-            let reference = self.world.function_ref(function).clone();
             let callable = ModuleInterfaceCallable {
                 function,
-                reference,
+                reference: self.world.function_ref(function).clone(),
                 kind: InterfaceCallableKind::Callable,
                 variadic: false,
             };
             self.bind_imported(module, &callable);
         }
-        Ok(None)
     }
 
     /// Leaves the names of `except` out of the import of `module` the scope
@@ -324,28 +374,40 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             })
     }
 
-    /// A module is not loaded until the scope that defines it has finished,
-    /// so that scope cannot require or import it.
-    fn refuse_module_defined_in_this_scope(&self, import: &ImportForm, module: ModuleId) -> Result<(), FatalError> {
-        if !self
-            .world
-            .module_defined_within(module, self.current_module, self.source_owner)
-        {
+    /// A module is not loaded until its definition has ended, so neither the
+    /// module nor one defined inside it can require or import it, and the
+    /// scope that defines it cannot until then.
+    fn refuse_module_not_loaded_here(&self, import: &ImportForm, module: ModuleId) -> Result<(), FatalError> {
+        let name = self.world.diagnosed_module_name(module);
+        let refusal = if module == self.current_module {
+            format!("you are trying to use/import/require the module {name} which is currently being defined.")
+        } else if self.encloses_this_module(module) || self.defines_but_has_not_loaded(module, import.span) {
+            format!(
+                "module {name} is not loaded but was defined. This happens when you depend on a module in the same context in which it is defined. Try defining the module outside the context that uses it."
+            )
+        } else {
             return Ok(());
-        }
+        };
         Err(emit_job_diagnostic(
             self.telemetry,
-            Diagnostic::error(
-                codes::RESOLVE_MODULE_NOT_LOADED,
-                format!(
-                    "module {} is not loaded but was defined. This happens when you depend on a module in the same context in which it is defined. Try defining the module outside the context that uses it.",
-                    self.world
-                        .module_name(module)
-                        .expect("a module with a recorded source has a name")
-                ),
-                import.span,
-            ),
+            Diagnostic::error(codes::RESOLVE_MODULE_NOT_LOADED, refusal, import.span),
         ))
+    }
+
+    fn encloses_this_module(&self, module: ModuleId) -> bool {
+        self.world
+            .module_defined_within(self.current_module, module, self.source_owner)
+    }
+
+    fn defines_but_has_not_loaded(&self, module: ModuleId, position: Span) -> bool {
+        let loaded = match self.place {
+            DirectivePlace::ModuleBody => false,
+            DirectivePlace::FunctionBody => !self.world.module_is_written_after(module, position),
+        };
+        !loaded
+            && self
+                .world
+                .module_defined_within(module, self.current_module, self.source_owner)
     }
 
     fn interface_requester(&self, span: Span) -> InterfaceRequester {
@@ -372,13 +434,20 @@ fn is_of_kind(callable: &ModuleInterfaceCallable, kind: CallableKind) -> bool {
     }
 }
 
+/// The module an `alias` gives a name: the one its path spells from the root,
+/// with `Elixir` written or not.
+fn aliased_module(world: &mut World, binding: &AliasBinding) -> ModuleId {
+    let path = ModuleName::from_segments(binding.path.clone());
+    world.reference_module(path.written_from_root().unwrap_or(path))
+}
+
 /// The module an `alias`, `import` or `require` names: the one a body's
 /// statement is the value of. An alias group names the last of its members.
 pub(crate) fn directive_module(world: &mut World, namespace: Namespace, form: &ScopeForm) -> ModuleId {
     match form {
         ScopeForm::Alias(alias) => {
             let binding = alias.bindings.last().expect("an alias binds at least one name");
-            world.reference_module(ModuleName::from_segments(binding.path.clone()))
+            aliased_module(world, binding)
         }
         ScopeForm::Import(import) | ScopeForm::Require(import) => {
             world.resolve_module_name(namespace, &ModuleName::from_segments(import.path.clone()))

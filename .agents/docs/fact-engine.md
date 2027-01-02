@@ -225,14 +225,19 @@ per rung and publishes nothing on the way — a ladder built inside one job
 body, invisible to the scheduler, which sees only a job that blocked twice.
 Every ask a run can already name belongs in the same pass.
 
-`require_callee_prerequisites` (`jobs/semantic.rs`) is that shape: before a
+`require_callee` (`jobs/semantic.rs`) is that shape: before a
 call surface is refined, the callee's `FunctionContract` (when it declares
 one) and the facts its activation key is built from (`Recursive`,
 `InputDemand`) register in one pass, so a caller holding none of them blocks
 once instead of once per rung.
 
-A call to a function with clauses waits for its lowered body before it can
-publish an activation. The callee's analysis reads the body. The caller reads
+A named call can publish its activation before the callee's body is lowered.
+For example, the caller of `f(1)` can send the integer and wait for the return.
+The callee's analysis waits for its body. Lowering already needs the entry
+dispatch plan, so asking for both can start the planner before the definition
+is ready. A caller passing a constructed list needs the plan itself to see
+which cells the patterns inspect. It waits there, in the reached clause.
+The caller reads
 the return and watches the contract, including the absence of a contract. If
 an edit adds an argument restriction while the return stays the same, the
 caller must check its arguments again. When one closure value can name
@@ -246,7 +251,7 @@ the bodies it needs are ready.
 join, so content only grows between ground shifts. The one exception is
 knowledge: a publisher that learns it no longer feeds an activation withdraws
 its row (*Retraction and preservation*). Every other
-fact — `LoweredBody`, `CallSiteTargets`, and the rest — is
+fact — `LoweredBody`, for example — is
 **replacing**: a publisher's latest conclusion simply overwrites the fact's
 current content.
 
@@ -254,7 +259,8 @@ current content.
 about one root's program, rather than about one function. Any activation's
 analysis adds to them (`World::note_nameable_module`, `World::note_raisable`
 into the activation's own root), and the analysis lists the fact as changed when
-it added something, so every reader runs again. `World` holds each as a set
+it added something, so every reader runs again. `Raisable` adds a shape only
+when it changes what a handler reads, so a shape already covered is no news. `World` holds each as a set
 that only grows (`NameableModules` is ordered by name); nothing removes an entry. `Raisable` is described in
 [exceptions](exceptions.md).
 
@@ -267,9 +273,13 @@ a readable slot.
 
 ### Absence is bottom
 
-For a cumulative fact, absence and bottom are the same answer: the store
-maintains a join, a join has a bottom, and `World::activation_return` gates on
-revision presence and returns `None` for both. So a first claim that carries
+For a cumulative fact, a `Current` reader reads absence and bottom alike: the
+store maintains a join, a join has a bottom, and the empty join gives what an
+absent key gives. The two are still told apart where the answer is read: for a
+return the bottom is `PathResult::NO_PATH` (the join of no paths, a proof that
+nothing returns), and `World::activation_return` answers `None` while nothing
+is published and `NeverReturns(NoPath)` once a claim at bottom is. Neither
+holds a value, and neither is an unknown. So a first claim that carries
 no content — `analyze_activation` claiming `ReturnType` on a run none of
 whose reached paths saw an unknown, but whose body answers nothing (every
 path a dead end) — announces a publisher and moves nothing. It is minted at
@@ -283,10 +293,8 @@ an awaited callee (`reached_unknown`) claims nothing at all: an unknown
 absorbs the return, so neither a bottom claim nor a content one is made, and
 the previous claim, if any, simply stands (`jobs/semantic.rs::analyze_activation`).
 
-A REPLACING fact has no bottom to be at, so this never applies to one: whatever
-it says on arrival is content a reader can see and act on — `CallSiteTargets`'
-`Unresolved` IS a reader-visible answer, not the absence
-of one — and it appears at a fresh revision and wakes. The existence facts
+A replacing fact arrives with content at a fresh revision and wakes its
+readers. The existence facts
 (`Activation`, `Executable`) are the same: their readers are gated on presence.
 
 ### Ascent and ground shift
@@ -366,11 +374,7 @@ leave (`JobEffects::withdrawn_activations`). A rebased conclusion's rows replace
 rather than join. A (publisher, callee) pair withdrawn once and added back is
 never withdrawn again, so a callsite whose targets move back and forth cannot
 make a row come and go forever; `World` owns that record and each refusal is
-the event `fz.compiler2.activation_inputs.withdrawal_refused`. Its `CallSiteTargets` claims are on the other side of the line: the walk publishes
-an edge for EVERY callsite it reaches, unresolved and all
-(`CallSiteResolution`, [`semantic-fixpoint`](semantic-fixpoint.md)), so silence
-about one really is knowledge and nothing about that kind is preserved. A
-preserved claim is RE-LISTED, never re-published: its revision does not move, its stored
+the event `fz.compiler2.activation_inputs.withdrawal_refused`. A preserved claim is RE-LISTED, never re-published: its revision does not move, its stored
 value is untouched, and no `Current` reader wakes (a readiness flip on a
 re-listed key is representable and reaches only jobs parked on a `Settled`
 wait). One
@@ -403,8 +407,8 @@ that actually derived it.
 A job run may conclude more than one derivation. A `Derivation` is
 `(Job, DerivationKey)`: the job that ran, and which answer of that run this
 is. `DerivationKey::Job` is the run's own answer — the one its standing waits
-leave unfinished. Other keys (`Function(FunctionId)`, and, reserved for future
-publishers of the same shape, `Activation`/`Executable`) name an
+leave unfinished. Other keys (`Module(ModuleId)`, `Struct(ModuleId)`, `Function(FunctionId)`, and,
+reserved for future publishers of the same shape, `Activation`/`Executable`) name an
 answer the run reached on the way to its own conclusion. Reads, claims,
 dirtiness, rebase flag, and finality are all per derivation, not per job: two
 derivations of the same run can be clean and dirty at once. The agenda and
@@ -417,7 +421,25 @@ its own answer: `ScopeSession::define_source_function` records a
 reads accumulated up to that point (`ground_derivations` in `jobs/source.rs`
 splices in the reads the scope walk's own job had before the walk began, so an
 answer that read nothing downstream still stands on real ground rather than
-looking quiet by omission). When the walk later blocks on something further
+looking quiet by omission). Each module the walk itself indexes is a
+`Module(m)` answer in the same way (`ScopeSession::answer_indexed`): an
+implementation it registers, and a module written in a protocol or an
+implementation or made by a macro, which no file's indexing reaches. The
+answer holds `ModuleIndexed(m)`, `NameableModules` and, for an implementation,
+`ProtocolImplProviders(protocol)`. Code that runs further down the same body
+reads those facts settled, so it can call the module or go through the
+implementation while the body around it is still being defined (fixtures
+`02628`, `02629`). A module's answer leaves out what the values the body has
+computed came from (`ScopeSession::ground_of`): no module or implementation is
+named or written by such a value, and a value computed by calling a protocol
+reads `ProtocolImplProviders`, so an implementation standing on the values
+above it would wait on itself (fixture `02632`). A function's answer keeps
+them, since an attribute or an `unquote` can put one in it. A module's
+`defstruct` is its `Struct(m)` answer, holding `StructDefined(m)`. When the
+field list is written out, the walk publishes it with the names the body
+reserves, before any code runs, so a call of a protocol can use an
+implementation for the module's own struct (fixture `02633`). A field list that
+computes is published where the walk reaches it, on the values it read. When the walk later blocks on something further
 down — an item-macro expansion, say — `blocked_effects` carries every
 derivation reached so far out with the job's wait.
 `World::complete_job_with_external` always
@@ -477,11 +499,11 @@ caused it.
 
 One job may own more than one fact when both follow from its answer.
 `Job::AnalyzeActivation` walks one activation's dispatch-reachable clauses
-once and publishes `ActivationAnalyzed`, `ReturnType`, and a
-`CallSiteTargets` per callsite it names, all from that
-one walk. They stay distinct facts, not one value: a return type moving and a
-callsite's targets moving wake different readers. A callsite's `CallSiteSummary`
-is world data defined by the same walk; its readers wait for `ActivationAnalyzed` to settle. `World::demand_fact_producer`
+and publishes `ActivationAnalyzed` and `ReturnType`. The same walk stores
+each call's targets in its summary. Executable facts wait for the analysis
+to settle before reading those summaries. A type change in a summary
+requires no separate target revision.
+`World::demand_fact_producer`
 maps every one of those keys to the one job, exactly as `Activation`/
 `ActivationInputs` both map to `SeedActivation` when that job is their
 producer at all (see *One activation, one existence producer*).
@@ -563,7 +585,10 @@ jobs of one climb so that readers outside it hear one answer.
   The most recent entry reaches the remaining members first, preserving which
   path forms the group even when the search reenters it. A group that
   already holds a job of the path counts as one node, however far along the
-  path it sits: a wait on any member reaches every member. Membership is by run identity, so every
+  path it sits: a wait on any member reaches every member. A body keeps the
+  joins its questions add in its own `UseCollector` and commits them with its
+  reads and waits (`into_reads_waits`), so a walk that is given up forms no
+  group. Membership is by run identity, so every
   answer a job owns belongs to its group. Partner detection is asked through a
   shared reference, and joining takes one too, so the groups sit behind a
   `RefCell` in the scheduler.
@@ -779,10 +804,28 @@ handle for every memo keyed by it, and it leaves the work order
 nondeterministic while making only the ids look stable — hiding the defect
 instead of removing it.
 
-Two tests hold this. `compiling_the_same_root_twice_runs_the_same_jobs_in_the_same_order`
+The same rule holds inside one job, where job order says nothing: a loop that
+interns as it goes numbers types in the order it visits. Such a loop runs over a
+collection that keeps the program's own order:
+
+- an executable's callsites are an `IndexMap` in the order the body walk reached
+  them (`settled_callsites`, from `ActivationAnalysis::callsites`), and so is
+  what each choosing callsite reads (`callsite_dispatch_demands`);
+- the types a body's runtime demand is projected from are an `IndexSet` filled
+  from its values in id order, then from its key slots, callsites and reached
+  entries (`prepare_runtime_demand_type_inputs`);
+- a spec's variables are a `BTreeMap` by the id each gets at its first
+  occurrence, and its bounds, from `resolve_spec` to `ContractArrow::bounds`,
+  a `BTreeMap` by variable id;
+- a substitution, `Sigma`, is a `BTreeMap` by variable id: `merge_subst_union`
+  interns a type for each variable two arguments share.
+
+Three kinds of test hold this. `compiling_the_same_root_twice_runs_the_same_jobs_in_the_same_order`
 is the causal one and names the first swapped pair;
 `compiling_the_same_root_twice_publishes_byte_identical_backend_programs` is the
-end state. Both compile twice in ONE process, which is what exposes the hazard:
+end state. The `*_the_same_ids_on_every_compile` tests beside them compare the
+whole table of type ids over many compiles, one small program for each kind of
+loop above. All compile repeatedly in ONE process, which is what exposes the hazard:
 `RandomState` is seeded per `HashMap` instance, so the second compile's maps
 iterate differently from the first's.
 
@@ -833,7 +876,15 @@ while let Some(job) = pop_runnable():
 
 `World::pop_runnable` is the one way a job leaves the agenda. A job whose
 ground is gone (`jobs::has_lost_its_ground`, see Retirement) leaves it to
-retire, whatever it waits on or is gated by. A job whose last
+retire, whatever it waits on or is gated by. Every other job must pass its
+own gates. When the drain queues a job because an input moved and a wait
+cannot be met (`StartCause::DeadWait`), it has to run to discover which
+dependencies still apply. For example, an edited macro can drop the call
+whose return it was waiting for. Checking the old wait again would prevent
+that repair from ever taking effect. This retry counts as a revision wake
+and names the dead wait.
+
+For ordinary starts, a job whose last
 run read an answer at `Concluded` that is being derived again would find it
 missing and wait for it (`World::answer_use`), and so would a job whose
 standing `Concluded` wait no longer holds for it (`Scheduler::unheld_waits`:
@@ -860,7 +911,11 @@ one of its executables (`DeriveExecutableFacts`, `DeriveRuntimeDemand`,
 (`Job::lacks_its_claim`, `World::needs_a_claim`): it has no input types of its
 own, because its key leaves a slot to its cycle and no caller's evidence
 supplies it. A key that names its inputs is the truth by itself, and its
-executables stand without a caller. The completion goes through
+executables stand without a caller. Whoever needs the executable facts of an
+activation that waits for its claim asks for the claim before the analysis
+(`derive_executable_facts_gates`, `World::awaits_its_seed`), so a stale reader
+waits on the claim and does not ask the retired analysis to run again.
+The completion goes through
 `World::complete_job` like any other, with `JobEffects::retired` set.
 
 A retirement is a known answer, not a silence. The engine records it
@@ -914,7 +969,9 @@ can keep that observation until the product settles. A change to an observed
 revision invalidates the reader and its pending dependents. When a reader
 has both kinds of observation, invalidation takes precedence.
 
-When jobs and product requests run dry, the drive asks the work graph about
+When jobs and product requests run dry, the drive demands the primary
+traversal’s prerequisites before arbitrating. A demand may park a producer
+on a settled question without queuing any job. The drive asks the graph about
 the jobs' standing waits and the settled facts awaited by its traversals.
 Readiness movement is published on `work_graph.quiesced`. A terminal stall
 uses the traversals' fact waits to connect a waiting module definition through
@@ -932,7 +989,11 @@ subscriptions carry every later revision from there). `pop_runnable` demands
 again for a job it pops before that job's own gates have landed
 (`park_on_gates`), and the product pull's fact-wait loop demands its own
 waits the same way. There is no drain-time sweep left that walks standing
-demand on a timer; when the agenda drains, the drive serves queued requests and
+demand on a timer; when the agenda drains, the drive serves queued requests
+and demands the primary product's missing inputs before settling waits.
+A demand can register a gate even when it starts zero jobs. For example,
+`DeriveExecutableFacts` can park on `ActivationAnalyzed`. The drain must
+see that gate so that settling the analysis can wake its producer.
 `settle_quiescent_waits` only arbitrates facts that are already quiescent over quiesced ground — it starts
 nothing. Demanding a blocked job starts nothing either: its own standing waits
 wake it, and every wait it stands on demanded its producer when it was
@@ -1007,7 +1068,15 @@ With no recorded call, the report says ``module `M` is not available: it is
 still being defined``.
 
 **Errors are not facts.** A job returning `FatalError` aborts the whole drive;
-the diagnostic goes out through telemetry. A disjoint call spec found during
+the diagnostic goes out through telemetry. An edit moves one fact at a
+time, so in a kept compiler a job can hold one edition's text against another
+edition's definitions, and what it would refuse is in neither program. A job
+that refuses a program for what it read therefore waits until each of those
+facts is settled (`drive::unsettled_grounds`, `drive::refuse_when_settled`).
+A field its struct does not declare, and a type a `@type`, `@spec` or
+`@callback` names that cannot be resolved, are refused this way; other
+refusals abort from whatever the job has read.
+A disjoint call spec found during
 activation analysis is held by that job until the agenda settles. A rerun
 replaces its diagnostics and retiring the job withdraws them. The public
 `fz.compiler2.refusal.held` and `withdrawn` events identify
@@ -1170,7 +1239,6 @@ ProductKey =
   NativeProgram(root)
   BackendExecutable(E)
   AbiExecutable(E)
-  MaterializedExecutable(E)
   ExecutableEffects(E)
   CallableConstruction(position)
   StructSchema(module)
@@ -1188,13 +1256,19 @@ because its arrow received a different arena handle.
 `ExecutableFacts(E)` and `RuntimeDemand(E)` are direct facts.
 `DeriveExecutableFacts(E)`
 publishes its World-owned immutable value after settled reads of
-`ActivationAnalyzed(E.activation)`, `LoweredBody(E.function)`,
-`EntryDispatch(E.function)`. `DeriveRuntimeDemand(E)` waits for that fact's first settled value,
+`ActivationAnalyzed(E.activation)`, `ReturnType(E.activation)`,
+`LoweredBody(E.function)`, `EntryDispatch(E.function)`. `DeriveRuntimeDemand(E)` waits for that fact's first settled value,
 then subscribes to its Current content, its exact caller-owned input cell, and
 the `RuntimeDemandInputs(target)` sub-facts named by direct or first-class
-callable edges. `CallableConstructionTarget(owner, value, surface)` supplies an
-exact first-class target. Newly exposed local callables extend that finite
+callable edges. `CallableConstructionTargets(owner, value, surfaces)` supplies the
+exact first-class targets of every surface a callable is entered at, in one
+answer, however many surfaces there are. Newly exposed local callables extend that finite
 keyed read set until it stops growing; there is no function or executable scan.
+For a callable with a parameter no visible call typed, the formula also waits
+for `UnseenCaller(owner, value)`. `DeriveUnseenCaller` waits for the
+`ExecutableFacts` of each executable its walk enters. It reads `RuntimeDemand`,
+for the entries that hold a capture, and `ReturnReceivers` without waiting, so
+it never waits for the formula that asked it.
 
 When testing a parked job for a wake, the scheduler starts at the last unmet
 wait and wraps around the list before admitting the job. A readiness check
@@ -1295,7 +1369,10 @@ same question of its callees' `InputDemand` (see type-specialization.md). An una
 - The run waits first on the unanswered callees it sent demand to
   (`callees_in_answer_order`). When every unanswered callee's result feeds
   another unanswered callee, they are one fixpoint: each is sent the lower
-  bound, and the run waits on all of them while they climb.
+  bound, and the run waits on all of them while they climb. The caller folds
+  the requests it can send into one table. Only a cycle with withheld calls
+  needs a second pass to include those calls. With all answers in hand, the
+  caller skips the search for calls to withhold.
 - A waiting run's own answer joins the one standing
   (`World::extend_runtime_demand_inputs`), and only a concluding run replaces it
   (`World::conclude_runtime_demand_inputs`), the same rule its contributions
@@ -1304,22 +1381,19 @@ same question of its callees' `InputDemand` (see type-specialization.md). An una
 - A call to itself is answered within the run (`derive_up_before_down`), so it
   is not a read. The call reads what the run has asked of such calls so far:
   nothing before the first evaluation's answer, then the join of every answer.
-  The run stops at the first answer that asks nothing more, publishes what was
-  asked as its input demands, and sends down what that last evaluation
-  computed, so a caller hands over what the body was derived against. What was
-  asked is kept, not replaced by the newest answer, because an answer need not
-  contain the one before it: a reading of more than `TUPLE_LANE_BUDGET` lanes is
-  answered `Whole` (see pipeline.md), so asking for more can be answered with
-  less. In `eval({:add, a, b}), do: eval(a) + eval(b)`, asked for three fields
-  the body reads each operand's three fields too, and asked that, the two
-  operands together pass the budget and the answer is three fields again. What
-  was asked only climbs, and no climb of demands held within the budget is
-  endless. It spans the whole run: when the run's inputs grow (a callee's
-  answer is loaded, a construction target is resolved) and the derivation is
-  entered again, it starts from what was asked under the earlier inputs. It
-  starts empty in every run, since a run never reads its own executable's
-  standing answer (`CalleeAnswers::read`). `fz.compiler2.runtime_demand.walk`
-  counts the answers that left something out (`own_input_demands_kept`).
+  The run stops at the first answer that asks nothing more, and publishes and
+  sends down what that last evaluation computed. What was asked only climbs,
+  so the run ends. An answer need not contain the one before it: a reading of
+  more than `TUPLE_LANE_BUDGET` lanes is asked for `Whole` (see pipeline.md),
+  and a body asked for its argument whole may read only its fields. In
+  `f({p, q}, n), do: f({q, p}, n - 1)`, where another clause reads five fields
+  of the first half, the swap carries that reading to the second half; ten
+  lanes pass the budget, so the pair is asked for whole, and the next answer
+  asks only for the two halves. What was asked spans the whole run: when the
+  run's inputs grow (a callee's answer is loaded, a construction target is
+  resolved) and the derivation is entered again, it starts from what was asked
+  under the earlier inputs. It starts empty in every run, since a run never
+  reads its own executable's standing answer (`CalleeAnswers::read`).
 
 When different executable keys recur through each other, an unblocked member of an
 open group joins its standing input demand into its conclusion. The input-demand
@@ -1350,6 +1424,14 @@ other targets or settlement; their missing peers remain ordinary Current fact
 dependencies. Retention does not feed Whole demand back into member input
 contracts. Members execute only their demanded projections of the one retained
 environment.
+
+A retained capture is a value the closure holds, so it is asked for whole
+before the boundary rule reads it (`retained_capture_demand`), and a retained
+callable is a first-class one: it travels in a lane, built by a construction,
+even when no member calls it. In
+`fixtures/02498_a_closure_keeps_a_callable_it_captures_but_never_calls.fz`, `g`
+captures `sum` and only hands it to a function that ignores it; `g` still holds
+`sum`, so `sum` is constructed.
 
 A closure call's runtime demand names its callees exactly. Each target that has
 an activation is one `CallableTarget` in `CallableDemand.targets`: the surface it
@@ -1414,7 +1496,7 @@ Causality is never inferred from an aggregate or merely adjacent log lines.
 Some products depend on themselves through a call cycle, and the pull driver
 resolves that the same way for every producer that asks. Cyclic products use
 one shared pending-product graph. `ExecutableEffects(E)` is
-one ordinary formula over `MaterializedExecutable(E)` and the exact
+one ordinary formula over the settled World fact `MaterializedExecutable(E)` and the exact
 `ExecutableEffects(callee)` products named by its local call edges. A pending
 back-edge lets the generic group query identify the members; idempotent effect
 union gives every member the join of the group's local and settled external
@@ -1531,7 +1613,7 @@ structural fallback, so ordinary memo handoffs do not rescan payloads.
 When a producer reconstructs equal content, settlement retains the memo's
 existing allocation, so the direct pull result cannot replace it with an
 equal-but-distinct handle. `ProductMemo` is also the typed settled inventory:
-its materialized, ABI, and backend point queries and iterators project
+its ABI and backend point queries and iterators project
 the stored key/value pairs directly. `PullSession` carries no parallel artifact
 maps.
 
@@ -1575,7 +1657,14 @@ relations. Most sessions are root sessions, living for that root's lifetime
 in `Compiler2`; `ProductSessions` additionally keeps one program session,
 whose `PullSession` has no root and lives for the compiler's lifetime. The
 transport facts `TransportInputs(E)`, `TransportReturn(E)` and `TransportBody(E)` live in the
-World, not the memo. `MaterializedExecutable` embeds the
+World, not the memo. ABI and effects readers read the World fact
+`MaterializedExecutable(E)`. Its producer, `DeriveMaterializedExecutable(E)`,
+gates on settled `ExecutableFacts(E)` and `RuntimeDemand(E)`, then on the
+transport fact owning each position it selects. An equal publication keeps the
+existing body allocation. When nothing claims `E`'s activation, or its function
+is a lambda its owner no longer mints, the producer retires and releases the
+body. Each body embeds the
+
 positioned layout answers it consumed. A closure callee's carrier selects its
 physical invocation: `ValueRef` uses the public wrapper, while `Absent` permits
 one exact semantic target to refine directly. `AbiReadyExecutable` refines that
@@ -1587,7 +1676,7 @@ lowers one complete body and creates wrappers only for positioned owners whose
 callable facts with no construction, so lowering does not rejoin boundary
 publications to recover first-class eligibility. A delivered resume looks up its layout in
 the same return-endpoint index that lowering uses for calls. Its key pairs the
-local executable with the entry ID from before body pruning.
+local executable with the entry's ID.
 
 ### Absence, omission, and ABI width
 
@@ -1716,7 +1805,8 @@ The target formula claims empty own slots, making absence of incoming edges
 an authoritative readable answer. Callable construction reads that one settled
 fact directly and consumes its immutable, typed-sorted source slice. Its slot
 and shape prerequisites are named together. Equal publication retains the
-joined allocation and revision.
+joined allocation and revision. `ReturnReceivers(E)` is contributed, joined and
+withdrawn the same way.
 `RuntimeDemand(E)` is an ordinary replacing World fact. Its formula records
 current reads of exact direct and construction targets, then reads only those
 targets' `RuntimeDemandInputs(E)` sub-facts. The sub-fact projects the input
@@ -1825,9 +1915,10 @@ an atom from text (`fz_binary_to_atom`, behind `String.to_atom`), every module
 a value can name (`FactKey::NameableModules`). A macro root adds neither: it
 runs while its source is still being defined.
 Producing a `BackendExecutable` waits on `ModuleDefined` for each module in that set that can be defined, meaning one that has source or is
-a runtime module (`undefined_modules`). `StructDefined` is published
-together with `ModuleDefined`, so after that wait whether the module declares
-a struct is decided. A name nothing defines is not a struct and is never
+a runtime module (`undefined_modules`). `StructDefined` is published no later
+than `ModuleDefined`, so after that wait whether the module declares
+a struct is decided. A module whose `StructDefined` has settled is decided
+already and is not waited on, so code its own body runs can hold its struct. A name nothing defines is not a struct and is never
 waited on. Waiting on `StructDefined` itself would never end for a module
 without a struct. `RootBackendProduct` unions those sets across its exact
 reachable executable closure, reads each `StructDefined(module)` through

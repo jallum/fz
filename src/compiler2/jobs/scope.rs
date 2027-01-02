@@ -1,8 +1,8 @@
 //! The scoping rules of a function body, walked once: where each name is
-//! bound, and which binding each reference reaches. Lowering asks two
-//! questions of it: which names an expression reads from outside itself (what
-//! a nested block or lambda captures), which bindings nothing reads (the
-//! unused-variable warning), and which underscored names a match repeats.
+//! bound, and which binding each reference reaches. Lowering asks of it which
+//! names an expression reads from outside itself (what a nested block or lambda
+//! captures), and what to warn about: a binding nothing reads, an underscored
+//! name a match repeats, and an underscored name that is read.
 
 use crate::ast::{
     BitSize, CatchClause, Expr, FnClause, LambdaClause, MatchClause, Pattern, PatternBitSize, RescueClause, Spanned,
@@ -29,14 +29,18 @@ pub(super) struct ScopeWalk {
     bindings: Vec<Binding>,
     /// Each later occurrence of an underscored name in one match.
     repeated_underscored: Vec<(Var, Span)>,
-    free: HashSet<Var>,
+    /// Each read, at a place in the source, of a binding of an underscored
+    /// name.
+    underscored_reads: Vec<(Var, Span)>,
+    /// Each read of a name no binding here gives.
+    free: Vec<(Var, Span)>,
 }
 
 /// The names `expr` reads that it does not bind itself.
-pub(super) fn free_names(expr: &Expr) -> HashSet<Var> {
+pub(super) fn free_names(expr: &Spanned<Expr>) -> HashSet<Var> {
     let mut walk = ScopeWalk::default();
     walk.expr(expr);
-    walk.free
+    walk.free_names()
 }
 
 /// What `expr` does to the names around it when it runs as a statement of a
@@ -48,7 +52,7 @@ pub(crate) struct BlockNames {
     pub(crate) bound: Vec<Var>,
 }
 
-pub(crate) fn block_names(expr: &Expr) -> BlockNames {
+pub(crate) fn block_names(expr: &Spanned<Expr>) -> BlockNames {
     let mut walk = ScopeWalk::default();
     walk.expr(expr);
     let bound = walk
@@ -58,26 +62,32 @@ pub(crate) fn block_names(expr: &Expr) -> BlockNames {
         .filter(|(id, binding)| walk.scope.get(&binding.var) == Some(id))
         .map(|(_, binding)| binding.var.clone())
         .collect();
-    BlockNames { free: walk.free, bound }
+    BlockNames {
+        free: walk.free_names(),
+        bound,
+    }
 }
 
 /// The names a lambda's clauses read from the scope around the lambda.
 pub(super) fn lambda_free_names(clauses: &[LambdaClause]) -> HashSet<Var> {
     let mut walk = ScopeWalk::default();
     walk.lambda_clauses(clauses);
-    walk.free
+    walk.free_names()
 }
 
 /// The names a `receive` reads from the scope around it: its clauses and its
 /// `after`.
-pub(super) fn receive_free_names(clauses: &[MatchClause], after: Option<(&Expr, &Expr)>) -> HashSet<Var> {
+pub(super) fn receive_free_names(
+    clauses: &[MatchClause],
+    after: Option<(&Spanned<Expr>, &Spanned<Expr>)>,
+) -> HashSet<Var> {
     let mut walk = ScopeWalk::default();
     walk.match_clauses(clauses);
     if let Some((timeout, body)) = after {
         walk.expr(timeout);
         walk.expr(body);
     }
-    walk.free
+    walk.free_names()
 }
 
 /// The names a `try`'s `rescue` and `catch` clauses read from the scope
@@ -86,12 +96,13 @@ pub(super) fn handler_free_names(rescue: &[RescueClause], catch: &[CatchClause])
     let mut walk = ScopeWalk::default();
     walk.rescue_clauses(rescue);
     walk.catch_clauses(catch);
-    walk.free
+    walk.free_names()
 }
 
 /// Elixir's warnings about the variables of a function's clauses, clause by
-/// clause: every variable bound and never read, and every underscored name a
-/// match repeats. A name a macro wrote is not warned about.
+/// clause: every variable bound and never read, every underscored name a match
+/// repeats, and every read of an underscored name. A name a macro wrote is not
+/// warned about.
 pub(super) fn variable_diagnostics(clauses: &[FnClause]) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for clause in clauses {
@@ -108,6 +119,11 @@ pub(super) fn variable_diagnostics(clauses: &[FnClause]) -> Vec<Diagnostic> {
                 .iter()
                 .map(|(var, span)| repeated_underscored_diagnostic(var, *span)),
         );
+        diagnostics.extend(
+            walk.underscored_reads
+                .iter()
+                .map(|(var, span)| underscored_read_diagnostic(var, *span)),
+        );
     }
     diagnostics
 }
@@ -123,6 +139,24 @@ fn repeated_underscored_diagnostic(var: &Var, span: Span) -> Diagnostic {
         ),
         span,
     )
+}
+
+fn underscored_read_diagnostic(var: &Var, span: Span) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_UNDERSCORED_VARIABLE_READ,
+        format!(
+            "the underscored variable \"{}\" is used after being set. A leading underscore indicates that the value of \
+             the variable should be ignored. If this is intended please rename the variable to remove the underscore",
+            var.name
+        ),
+        span,
+    )
+}
+
+/// Whether the source, and not a macro, names a variable whose value is meant
+/// to be ignored.
+fn is_written_underscored(var: &Var) -> bool {
+    var.context.is_user() && var.name.starts_with('_')
 }
 
 fn is_warned(var: &Var) -> bool {
@@ -144,12 +178,31 @@ fn unused_variable_diagnostic(binding: &Binding) -> Diagnostic {
 }
 
 impl ScopeWalk {
-    fn reference(&mut self, var: &Var) {
+    fn free_names(self) -> HashSet<Var> {
+        self.free.into_iter().map(|(var, _)| var).collect()
+    }
+
+    fn reference(&mut self, var: &Var, span: Span) {
         match self.scope.get(var) {
-            Some(&binding) => self.bindings[binding].used = true,
-            None => {
-                self.free.insert(var.clone());
-            }
+            Some(&binding) => self.read(binding, span),
+            None => self.free.push((var.clone(), span)),
+        }
+    }
+
+    /// A name in a pattern's size: an earlier name of the same head, or else
+    /// one from before it.
+    fn reference_from_head(&mut self, var: &Var, before: &Var, span: Span, head: &HashMap<Var, BindingId>) {
+        match head.get(var) {
+            Some(&binding) => self.read(binding, span),
+            None => self.reference(before, span),
+        }
+    }
+
+    fn read(&mut self, binding: BindingId, span: Span) {
+        let binding = &mut self.bindings[binding];
+        binding.used = true;
+        if is_written_underscored(&binding.var) && !span.is_dummy() {
+            self.underscored_reads.push((binding.var.clone(), span));
         }
     }
 
@@ -175,7 +228,7 @@ impl ScopeWalk {
         match head.get(var) {
             Some(&binding) => {
                 self.bindings[binding].used = true;
-                if var.name.starts_with('_') && var.context.is_user() {
+                if is_written_underscored(var) {
                     self.repeated_underscored.push((var.clone(), span));
                 }
             }
@@ -195,7 +248,7 @@ impl ScopeWalk {
     fn pattern(&mut self, pattern: &Spanned<Pattern>, head: &mut HashMap<Var, BindingId>) {
         match &pattern.node {
             Pattern::Var(var) => self.bind(var, pattern.span, head),
-            Pattern::Pinned(var) => self.reference(var),
+            Pattern::Pinned(var) => self.reference(var, pattern.span),
             Pattern::Tuple(items) => {
                 for item in items {
                     self.pattern(item, head);
@@ -224,19 +277,20 @@ impl ScopeWalk {
             Pattern::Bitstring(fields) => {
                 for field in fields {
                     match &field.spec.size {
-                        Some(PatternBitSize::Var(var)) => match head.get(var) {
-                            Some(&binding) => self.bindings[binding].used = true,
-                            None => self.reference(var),
-                        },
-                        Some(PatternBitSize::Expr(expr)) => {
-                            for var in free_names(&expr.node) {
-                                match head.get(&var) {
-                                    Some(&binding) => self.bindings[binding].used = true,
-                                    None => self.reference(&var),
-                                }
+                        Some(PatternBitSize::Var(size)) => {
+                            self.reference_from_head(&size.node, &size.node, size.span, head)
+                        }
+                        Some(PatternBitSize::Expr { expr, pins }) => {
+                            let mut size = ScopeWalk::default();
+                            size.expr(expr);
+                            for (var, span) in &size.free {
+                                self.reference_from_head(var, pins.get(var).unwrap_or(var), *span, head);
                             }
                         }
-                        Some(PatternBitSize::ByteSizeOf(var)) => self.reference(var),
+                        Some(PatternBitSize::Pinned(size)) => self.reference(&size.node, size.span),
+                        // The segment's value is the pin this is the length of, and is
+                        // where it is read.
+                        Some(PatternBitSize::ByteSizeOf(_)) => {}
                         Some(PatternBitSize::Literal(_)) | None => {}
                     }
                     self.pattern(&field.value, head);
@@ -262,9 +316,9 @@ impl ScopeWalk {
         self.branch(|walk| {
             walk.bind_head(params);
             if let Some(guard) = guard {
-                walk.expr(&guard.node);
+                walk.expr(guard);
             }
-            walk.expr(&body.node);
+            walk.expr(body);
         });
     }
 
@@ -288,7 +342,7 @@ impl ScopeWalk {
                     walk.bind(&binding.node, binding.span, &mut head);
                     walk.scope.extend(head);
                 }
-                walk.expr(&clause.body.node);
+                walk.expr(&clause.body);
             });
         }
     }
@@ -301,12 +355,12 @@ impl ScopeWalk {
 
     fn exprs<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Spanned<Expr>>) {
         for expr in exprs {
-            self.expr(&expr.node);
+            self.expr(expr);
         }
     }
 
-    fn expr(&mut self, expr: &Expr) {
-        match expr {
+    fn expr(&mut self, expr: &Spanned<Expr>) {
+        match &expr.node {
             Expr::Int(_)
             | Expr::Float(_)
             | Expr::Binary(_)
@@ -319,72 +373,75 @@ impl ScopeWalk {
             // A quote's own text names quoted data, not a reference to
             // anything in the enclosing scope. Its `unquote` splices are
             // ordinary code, already decoded.
-            Expr::Quote(_, splices) => self.exprs(splices),
-            Expr::Capture(body) => self.expr(&body.node),
-            Expr::Var(var) => self.reference(var),
+            Expr::Quote(_, _, splices) => self.exprs(splices),
+            Expr::Capture(body) => self.expr(body),
+            Expr::Var(var) => self.reference(var, expr.span),
             Expr::List(items, tail) => self.exprs(items.iter().chain(tail.as_deref())),
             Expr::Tuple(items) => self.exprs(items),
             Expr::Bitstring(fields) => {
                 for field in fields {
-                    self.expr(&field.value.node);
+                    self.expr(&field.value);
                     match &field.spec.size {
-                        Some(BitSize::Var(var)) => self.reference(var),
-                        Some(BitSize::Expr(expr)) => self.expr(&expr.node),
+                        Some(BitSize::Var(size)) => self.reference(&size.node, size.span),
+                        Some(BitSize::Expr(expr)) => self.expr(expr),
                         Some(BitSize::Literal(_)) | None => {}
                     }
                 }
             }
             Expr::Map(entries) => self.exprs(entries.iter().flat_map(|(key, value)| [key, value])),
             Expr::MapUpdate(base, entries) => {
-                self.expr(&base.node);
+                self.expr(base);
                 self.exprs(entries.iter().flat_map(|(key, value)| [key, value]));
             }
             Expr::Struct { fields, .. } => self.exprs(fields.iter().map(|(_, value)| value)),
-            Expr::Field(base, _) => self.expr(&base.node),
+            Expr::Field(base, _) => self.expr(base),
             Expr::Index(base, key) => self.exprs([&**base, &**key]),
             Expr::Call(callee, args) => {
                 if !matches!(callee.node, Expr::Var(_)) {
-                    self.expr(&callee.node);
+                    self.expr(callee);
                 }
                 self.exprs(args);
             }
             Expr::ClosureCall(callee, args) => {
-                self.expr(&callee.node);
+                self.expr(callee);
                 self.exprs(args);
             }
             Expr::BinOp(_, left, right) => self.exprs([&**left, &**right]),
-            Expr::UnOp(_, expr) | Expr::Ascribe(expr, _) | Expr::Unquote(expr) => self.expr(&expr.node),
+            Expr::UnOp(_, expr) | Expr::Ascribe(expr, _) | Expr::Unquote(expr) => self.expr(expr),
             Expr::If(condition, then_expr, else_expr) => {
-                self.expr(&condition.node);
-                self.branch(|walk| walk.expr(&then_expr.node));
+                self.expr(condition);
+                self.branch(|walk| walk.expr(then_expr));
                 if let Some(else_expr) = else_expr {
-                    self.branch(|walk| walk.expr(&else_expr.node));
+                    self.branch(|walk| walk.expr(else_expr));
                 }
             }
             Expr::Case(subject, clauses) => {
                 if let Some(subject) = subject {
-                    self.expr(&subject.node);
+                    self.expr(subject);
                 }
                 self.match_clauses(clauses);
             }
             Expr::Cond(arms) => {
                 for (test, body) in arms {
-                    self.branch(|walk| walk.expr(&test.node));
-                    self.branch(|walk| walk.expr(&body.node));
+                    self.branch(|walk| walk.expr(test));
+                    self.branch(|walk| walk.expr(body));
                 }
             }
             Expr::With(bindings, body, else_clauses) => {
                 self.branch(|walk| {
                     for binding in bindings {
                         match binding {
-                            WithBinding::Bare(expr) => walk.expr(&expr.node),
-                            WithBinding::Match(pattern, expr) => {
-                                walk.expr(&expr.node);
+                            WithBinding::Bare(expr) => walk.expr(expr),
+                            WithBinding::Match { pattern, guard, expr } => {
+                                walk.expr(expr);
                                 walk.bind_head([pattern]);
+                                if let Some(guard) = guard {
+                                    walk.expr(guard);
+                                }
                             }
                         }
                     }
-                    walk.expr(&body.node);
+                    walk.expr(body);
                 });
                 self.match_clauses(else_clauses);
             }
@@ -396,12 +453,12 @@ impl ScopeWalk {
                 after,
                 form: _,
             } => {
-                self.branch(|walk| walk.expr(&body.node));
+                self.branch(|walk| walk.expr(body));
                 self.rescue_clauses(rescue);
                 self.catch_clauses(catch);
                 self.match_clauses(else_clauses);
                 if let Some(after) = after {
-                    self.branch(|walk| walk.expr(&after.node));
+                    self.branch(|walk| walk.expr(after));
                 }
             }
             Expr::Receive { clauses, after } => {
@@ -411,7 +468,7 @@ impl ScopeWalk {
                 }
             }
             Expr::Match(pattern, value) => {
-                self.expr(&value.node);
+                self.expr(value);
                 self.bind_head([pattern]);
             }
             Expr::Block(exprs) => self.exprs(exprs),

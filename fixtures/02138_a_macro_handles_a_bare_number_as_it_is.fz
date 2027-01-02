@@ -1,6 +1,5 @@
 #---
 # purpose: a macro returns a bare integer or float, takes one as its argument, passes quoted lists and tuples of numbers through, and has one answered by Macro.expand, each number handled as the number it is
-# kind: run
 #---
 defmodule M do
   defmacro five(), do: 5

@@ -461,7 +461,44 @@ impl Descr {
         if self.lists.len() > 1 {
             return Some(one_per_clause(&self.lists, |alternative| &mut alternative.lists));
         }
+        if self.maps.len() > 1 {
+            return Some(one_per_clause(&self.maps, |alternative| &mut alternative.maps));
+        }
         None
+    }
+
+    /// The tuples of `held` less `cuts`.
+    pub(super) fn of_tuple(held: TupleSig, cuts: Vec<TupleSig>) -> Self {
+        Self {
+            tuples: vec![Conj {
+                pos: vec![held],
+                neg: cuts,
+            }],
+            ..Self::unbranded()
+        }
+    }
+
+    /// The maps of `held` less `cuts`.
+    pub(super) fn of_map(held: MapSig, cuts: Vec<MapSig>) -> Self {
+        Self {
+            maps: vec![Conj {
+                pos: vec![held],
+                neg: cuts,
+            }],
+            ..Self::unbranded()
+        }
+    }
+
+    /// A type that is one tuple signature less others, as the two.
+    pub(super) fn cut_tuple(&self) -> Option<(&TupleSig, &[TupleSig])> {
+        let (held, cuts) = sole_cut_clause(&self.tuples)?;
+        (*self == Self::of_tuple(held.clone(), cuts.to_vec())).then_some((held, cuts))
+    }
+
+    /// A type that is one map signature less others, as the two.
+    pub(super) fn cut_map(&self) -> Option<(&MapSig, &[MapSig])> {
+        let (held, cuts) = sole_cut_clause(&self.maps)?;
+        (*self == Self::of_map(held.clone(), cuts.to_vec())).then_some((held, cuts))
     }
 
     /// A union of functions as one descriptor per function, or `None` for a
@@ -544,8 +581,8 @@ impl Descr {
             || !self.maps.is_empty()
     }
 
-    /// The one record this type is, with whatever it excludes: a map literal
-    /// is its fields less the maps that name a module.
+    /// The one record this type is, with whatever it excludes: an open map
+    /// known to be no struct is its fields less the maps that name a module.
     pub(super) fn sole_record(&self) -> Option<Record<'_>> {
         let maps_only = self.axis_free()
             && self.tuples.is_empty()
@@ -805,7 +842,7 @@ impl Descr {
         }
         cx.recursion.assume(
             Question::Empty(self),
-            || cx.parts_are_finished(self),
+            || cx.answer_lifetime(self),
             || self.is_empty_walked(cx),
         )
     }
@@ -837,7 +874,7 @@ impl Descr {
         }
         cx.recursion.assume(
             Question::Subtype(self, other),
-            || cx.parts_are_finished(self) && cx.parts_are_finished(other),
+            || cx.answer_lifetime(self).max(cx.answer_lifetime(other)),
             || self.is_subtype_walked(cx, other),
         )
     }
@@ -870,7 +907,7 @@ impl Descr {
         }
         cx.recursion.assume(
             Question::Disjoint(self, other),
-            || cx.parts_are_finished(self) && cx.parts_are_finished(other),
+            || cx.answer_lifetime(self).max(cx.answer_lifetime(other)),
             || self.is_disjoint_walked(cx, other),
         )
     }
@@ -886,10 +923,6 @@ impl Descr {
                 && clauses_disjoint(cx, &self.resources, &other.resources, resource_clause_empty)
                 && clauses_disjoint(cx, &self.funcs, &other.funcs, func_clause_empty)
                 && clauses_disjoint(cx, &self.maps, &other.maps, map_clause_empty)
-    }
-
-    pub(super) fn is_equiv(&self, cx: TyCtx<'_>, other: &Descr) -> bool {
-        self == other || (self.is_subtype(cx, other) && other.is_subtype(cx, self))
     }
 
     pub(super) fn has_known_runtime_kinds(&self) -> bool {
@@ -950,6 +983,16 @@ fn one_per_clause<T: Clone>(clauses: &[Conj<T>], axis: impl Fn(&mut Descr) -> &m
             alternative
         })
         .collect()
+}
+
+fn sole_cut_clause<T>(clauses: &[Conj<T>]) -> Option<(&T, &[T])> {
+    let [Conj { pos, neg }] = clauses else {
+        return None;
+    };
+    let [held] = pos.as_slice() else {
+        return None;
+    };
+    (!neg.is_empty()).then_some((held, neg.as_slice()))
 }
 
 fn single_positive<T>(clauses: &[Conj<T>]) -> Option<&T> {

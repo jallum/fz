@@ -1,6 +1,5 @@
 #---
 # purpose: "A defmodule that requires a module defined inside its own body is refused: the nested module is defined in the requiring context"
-# kind: run
 # expect: diagnostic
 # diagnostic.code: resolve/module-not-loaded
 #---

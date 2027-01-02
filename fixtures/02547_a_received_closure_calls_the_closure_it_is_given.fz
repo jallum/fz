@@ -1,0 +1,17 @@
+#---
+# purpose: "A closure taken from the mailbox is called with another closure, and calls it with a third"
+# kind: run
+# oracle: self
+# oracle.stamp: 7229938fa5583d5b
+#---
+defmodule Main do
+  def main() do
+    send(self(), fn h -> h.(fn x -> x + 1 end) end)
+
+    receive do
+      g -> IO.inspect(g.(fn f -> f.(1) + 10 end))
+    end
+  end
+end
+
+Main.main()

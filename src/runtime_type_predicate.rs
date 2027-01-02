@@ -107,8 +107,8 @@ fn axis_admits(
     scope: PositionScope,
 ) -> bool {
     match axis {
-        RuntimeTestAxis::Ints => matches!(value, RuntimeAnyValue::Int(int) if predicate.ints.contains(&int)),
-        RuntimeTestAxis::Floats => matches!(value, RuntimeAnyValue::Float(bits) if predicate.floats.contains(&bits)),
+        RuntimeTestAxis::Ints => predicate.ints && matches!(value, RuntimeAnyValue::Int(_)),
+        RuntimeTestAxis::Floats => predicate.floats && matches!(value, RuntimeAnyValue::Float(_)),
         RuntimeTestAxis::Atoms => match value {
             RuntimeAnyValue::Atom(atom_id) => mapped_membership(&predicate.atoms, atom_id, |name| {
                 reader
@@ -338,8 +338,8 @@ fn list_shape_of(value: RuntimeAnyValue) -> Option<ListShape> {
 ///   list inside a tuple position, walks too.
 ///
 /// The gap between the two readings is the one-sided filter's acceptance
-/// residue -- the head is exact on rejection and erasing on acceptance, and the
-/// tail is what no emitted test reads. That gap is what the
+/// residue -- the head is exact on rejection and erasing on acceptance, and a
+/// tail is read only where the clause names it exactly. That gap is what the
 /// [`surface_membership`] tripwire measures.
 ///
 /// COST. The `Lowered` reading is one load and one disjunction. The `Full`
@@ -364,16 +364,32 @@ fn matches_list_elements(
                 // alone.
                 return true;
             };
-            lists
-                .heads()
-                .iter()
-                .any(|question| admits_element(question, reader, head, scope))
+            lists.cells().iter().any(|cell| {
+                admits_element(&cell.head, reader, head, scope) && tail_admitted(cell, reader, value, scope)
+            })
         }
-        PositionScope::Full => lists
-            .heads()
-            .iter()
-            .any(|question| first_refused_element(question, reader, value).is_none()),
+        PositionScope::Full => lists.cells().iter().any(|cell| {
+            first_refused_element(&cell.head, reader, value).is_none() && tail_admitted(cell, reader, value, scope)
+        }),
     }
+}
+
+/// Whether a cons cell's tail passes the tail question its clause states. A
+/// clause that states none admits every tail, and so does a tail the
+/// representation's owner could not produce.
+fn tail_admitted(
+    cell: &ConsQuestion,
+    reader: &RuntimeValueReader<'_>,
+    value: RuntimeAnyValue,
+    scope: PositionScope,
+) -> bool {
+    let Some(question) = &cell.tail else {
+        return true;
+    };
+    let Some(tail) = (reader.list_tail)(value) else {
+        return true;
+    };
+    admits_element(question, reader, tail, scope)
 }
 
 /// Whether `question` admits `element` on any axis the element's kind reaches.
@@ -390,17 +406,16 @@ fn admits_element(
 
 /// The first element of this list `question` refuses, and where it sits.
 ///
-/// `None` is NO refusal this walk can name, which is always read as admitted:
-/// the question answered every element, or the spine ended, or the reader
-/// declined to open a cell, or the walk hit its limit. What the representation
-/// will not show, this layer does not judge.
+/// `None` is NO refusal this walk can name, which is read as admitted: the
+/// question answered every element, or the spine ended, or the reader declined
+/// to open a cell. What the representation will not show, this layer does not
+/// judge.
 ///
 /// The walk stops at anything that is not a cons cell -- the empty list and an
-/// improper tail alike -- because neither is an element. It terminates on two
-/// counts: a cons cell's tail is built before the cell is, so a spine the
-/// runtime builds cannot be cyclic, and [`ELEMENT_WALK_LIMIT`] bounds it
-/// anyway, because termination inside a dispatch test should be a fact of the
-/// code rather than a property of the heap it reads.
+/// improper tail alike -- because neither is an element. Every list is walked
+/// to its end: a cons cell's tail is built before the cell is, so a spine the
+/// runtime builds ends. A spine that returns to one of its own cells is a
+/// corrupt heap, found by [`SpineCycleCheck`] and reported as one.
 fn first_refused_element(
     question: &RuntimeTypePredicate,
     reader: &RuntimeValueReader<'_>,
@@ -408,27 +423,46 @@ fn first_refused_element(
 ) -> Option<(usize, RuntimeAnyValue)> {
     let mut cursor = list;
     let mut index = 0;
+    let mut cycle_check = SpineCycleCheck::from(list);
     while list_shape_of(cursor) == Some(ListShape::NonEmpty) {
-        if index == ELEMENT_WALK_LIMIT {
-            eprintln!(
-                "surface-membership walk limit: a spine longer than {ELEMENT_WALK_LIMIT} elements is not \
-                 judged, so this list counts as inside the question it was asked"
-            );
-            return None;
-        }
         let head = (reader.list_head)(cursor)?;
         if !admits_element(question, reader, head, PositionScope::Full) {
             return Some((index, head));
         }
         cursor = (reader.list_tail)(cursor)?;
         index += 1;
+        cycle_check.step(cursor, index);
     }
     None
 }
 
-/// The longest spine the `Full` reading walks. A list past it is not judged and
-/// says so on stderr, which only the tripwire's env gate can reach.
-const ELEMENT_WALK_LIMIT: usize = 1 << 16;
+/// Brent's cycle check over a list spine: one remembered cell, moved forward
+/// each time the walk's length reaches a power of two. A spine that returns to
+/// a cell it has already passed comes back to the remembered one within one
+/// such stretch; a spine that ends is never stopped.
+struct SpineCycleCheck {
+    remembered: Option<*mut u8>,
+}
+
+impl SpineCycleCheck {
+    fn from(list: RuntimeAnyValue) -> Self {
+        Self {
+            remembered: list.heap_addr(),
+        }
+    }
+
+    /// The walk stands on `cell`, `steps` cells from where it began.
+    fn step(&mut self, cell: RuntimeAnyValue, steps: usize) {
+        let here = cell.heap_addr();
+        assert!(
+            here.is_none() || here != self.remembered,
+            "a list spine that returns to its own cell: the heap is corrupt"
+        );
+        if steps.is_power_of_two() {
+            self.remembered = here;
+        }
+    }
+}
 
 fn matches_named_struct_axis(
     predicate: &RuntimeTypePredicate,
@@ -555,8 +589,7 @@ pub(crate) mod surface_membership {
     /// NOT thread ownership -- under `--test-threads=1` libtest runs every
     /// case serially on the main thread, so the thread-local persists between
     /// cases -- it is [`SurfaceMembershipCensus`]'s RAII save/restore: install
-    /// saves both cells and `Drop` restores them (the `dispatch_stress`
-    /// shape, for the same reason).
+    /// saves both cells and `Drop` restores them.
     pub(crate) fn mode() -> Mode {
         MODE.with(|mode| match mode.get() {
             Mode::Unread => {
@@ -689,9 +722,9 @@ pub(crate) mod surface_membership {
         }
         let (index, element) = predicate
             .lists
-            .heads()
+            .cells()
             .iter()
-            .filter_map(|question| first_refused_element(question, reader, value))
+            .filter_map(|cell| first_refused_element(&cell.head, reader, value))
             .max_by_key(|(index, _)| *index)?;
         Some(format!(
             "element {index} = {} is outside every clause the surface names",

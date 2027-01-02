@@ -3,17 +3,40 @@ use crate::diag::{Diagnostic, codes};
 use crate::source::Span;
 
 use super::quoted_surface::UngroupedClause;
+use super::source::{QuotedSourceCursor, QuotedSourceError};
+
+/// A definition of a name and arity already defined as `first_kind`. Elixir
+/// refuses it in these words, wherever in the module the two stand.
+pub(crate) fn defined_as_another_kind(later_kind: &str, name: &str, arity: usize, first_kind: &str) -> String {
+    format!("{later_kind} {name}/{arity} already defined as {first_kind}")
+}
+
+/// The earlier clause that leaves a later one nothing to match.
+pub(crate) struct CoveringClause {
+    pub(crate) line: u32,
+    /// It matches whatever it is given, and not only what the later one would.
+    pub(crate) always_matches: bool,
+}
 
 /// A clause the compiler proves can never run, because an earlier clause
-/// already matches everything that could reach it. Elixir raises the same
-/// warning in the same words (module/types/pattern.ex:1594).
-pub(crate) fn redundant_clause_diagnostic(clause_span: Span, always_matches_line: u32) -> Diagnostic {
-    Diagnostic::warning(
-        codes::TYPE_REDUNDANT_CLAUSE,
-        format!("this clause cannot match because a previous clause at line {always_matches_line} always matches"),
-        clause_span,
-    )
-    .with_label("unreachable")
+/// already matches everything that could reach it. Elixir has two warnings
+/// for it, and names `function`, the one the clause belongs to, only in the
+/// first.
+pub(crate) fn redundant_clause_diagnostic(
+    clause_span: Span,
+    covering: &CoveringClause,
+    function: Option<(&str, usize)>,
+) -> Diagnostic {
+    let line = covering.line;
+    let message = if covering.always_matches {
+        let owner = function.map_or_else(String::new, |(name, arity)| format!(" for {name}/{arity}"));
+        format!("this clause{owner} cannot match because a previous clause at line {line} always matches")
+    } else {
+        format!(
+            "this clause cannot match because a previous clause at line {line} matches the same pattern as this clause"
+        )
+    };
+    Diagnostic::warning(codes::TYPE_REDUNDANT_CLAUSE, message, clause_span).with_label("unreachable")
 }
 
 /// A module name defined a second time. Elixir warns in these words at the
@@ -56,6 +79,88 @@ pub(crate) fn undefined_attribute_diagnostic(span: Span, name: &str) -> Diagnost
         ),
         span,
     )
+}
+
+/// A `@doc` the module ends without a definition to take it, or a `@typedoc`
+/// without a type, and that no code read. `taker` is what was missing. Elixir
+/// warns in these words.
+pub(crate) fn unattached_doc_diagnostic(span: Span, attribute: &str, taker: &str) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_UNATTACHED_DOC,
+        format!("module attribute @{attribute} was set but no {taker} follows it"),
+        span,
+    )
+}
+
+/// A `@doc`, `@moduledoc` or `@typedoc` written over one that nothing took or
+/// read. Elixir warns in these words.
+pub(crate) fn redefined_doc_diagnostic(span: Span, attribute: &str, first_line: u32) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_REDEFINED_DOC,
+        format!("redefining @{attribute} attribute previously set at line {first_line}"),
+        span,
+    )
+}
+
+/// A `@doc` whose text a private definition takes. Elixir warns in these
+/// words.
+pub(crate) fn private_doc_diagnostic(span: Span, kind: &str, name: &str, arity: usize) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_PRIVATE_DOC,
+        format!(
+            "{kind} {name}/{arity} is private, @doc attribute is always discarded for private functions/macros/types"
+        ),
+        span,
+    )
+}
+
+/// A `@typedoc` whose text a private type takes. Elixir warns in these words.
+pub(crate) fn private_typedoc_diagnostic(span: Span, name: &str, arity: usize) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_PRIVATE_DOC,
+        format!("type {name}/{arity} is private, @typedoc's are always discarded for private types"),
+        span,
+    )
+}
+
+/// A variable on a line of a block that is not its last, where nothing can
+/// read it. Elixir warns in these words.
+pub(crate) fn variable_without_effect_diagnostic(span: Span, name: &str) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_NO_EFFECT,
+        format!(
+            "variable {name} in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)"
+        ),
+        span,
+    )
+}
+
+/// `@name` on a line of a block that is not its last. Elixir warns in these
+/// words.
+pub(crate) fn attribute_without_effect_diagnostic(span: Span, name: &str) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_NO_EFFECT,
+        format!(
+            "module attribute @{name} in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)"
+        ),
+        span,
+    )
+}
+
+/// A number or a string on a line of a block that is not its last, where
+/// nothing can read it. Elixir warns in these words.
+pub(crate) fn unused_literal_diagnostic(
+    span: Span,
+    literal: &QuotedSourceCursor,
+) -> Result<Diagnostic, QuotedSourceError> {
+    Ok(Diagnostic::warning(
+        codes::LOWER_UNUSED_LITERAL,
+        format!(
+            "code block contains unused literal {} (remove the literal or assign it to _ to avoid warnings)",
+            literal.inspect()?
+        ),
+        span,
+    ))
 }
 
 /// A `try` with an `else` and none of `rescue`, `catch` or `after`. Elixir

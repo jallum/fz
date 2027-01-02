@@ -1,6 +1,5 @@
 #---
 # purpose: a case arm is handed only the bindings its body reads; a name nothing reads, or only a guard reads, is not handed over
-# kind: run
 #---
 #
 # `pick` has four arms. The first binds a name nothing reads. The second binds

@@ -1,9 +1,14 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::*;
 use crate::compiler2::body::LoweredEntry;
+use crate::compiler2::{Job, JobCompletion};
+use crate::telemetry::ConfiguredTelemetry;
 
 fn dispatch_projection(world: &mut World, ty: Ty) -> RuntimeDemand {
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let mut builder = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(world, &mut builder, ty);
     builder.dispatch_demand(ty)
 }
@@ -30,7 +35,7 @@ fn a_callable_that_shares_its_position_with_an_integer_is_boxed() {
     let maybe_callable = world.types_mut().union(callable, int);
     let pair = world.types_mut().tuple(&[maybe_callable, callable]);
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let mut builder = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(&mut world, &mut builder, pair);
 
     let called = || RuntimeDemand::callable(CallableDemand::opaque());
@@ -63,7 +68,7 @@ fn a_field_reading_of_a_value_that_is_not_one_exact_tuple_reads_it_whole() {
     let pair_or_triple = world.types_mut().union(pair, triple);
     let maybe_pair = world.types_mut().union(pair, nil);
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let mut builder = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     let first_and_third = || {
         RuntimeDemand::tuple_fields(vec![
             RuntimeDemand::whole(),
@@ -164,9 +169,9 @@ fn preparing_a_callable_type_twice_yields_equal_inputs() {
     let callable = world.types_mut().arrow(&[int], int);
     let any = world.types_mut().any();
 
-    let mut cold = RuntimeDemandTypeBuilder::new(any);
+    let mut cold = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(&mut world, &mut cold, callable);
-    let mut warm = RuntimeDemandTypeBuilder::new(any);
+    let mut warm = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(&mut world, &mut warm, callable);
 
     assert_eq!(cold.inputs, warm.inputs);
@@ -184,7 +189,6 @@ fn a_calls_return_origin_is_derived_from_its_tail() {
         origin: ControlEntryOrigin::Clause,
         params: Vec::new(),
         captures: Vec::new(),
-        capture_owners: Vec::new(),
         physical_captures: Vec::new(),
         physical_params: Vec::new(),
         steps: Vec::new(),
@@ -240,7 +244,7 @@ fn a_recursive_tuple_type_is_projected_field_by_field() {
         vec![t.tuple(&[int, children])]
     })[0];
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let mut builder = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(&mut world, &mut builder, rose);
     let int = world.types_mut().int();
     let children = world.types_mut().list(rose);
@@ -266,4 +270,65 @@ fn ensuring_a_projection_makes_it_once() {
     assert!(world.types_missing_runtime_demand_projection(&[pair, int]).is_empty());
     project_missing_runtime_demand_types(&mut world, Vec::new());
     assert_eq!(world.runtime_demand_type_projections().len(), size);
+}
+
+/// Whether each call in `source` that chooses among several bodies reads its
+/// arguments to do it: calls to a named function, then calls through a value.
+fn argument_reads_of_choosing_calls(source: &str) -> [Vec<bool>; 2] {
+    let tel = ConfiguredTelemetry::new();
+    let projected = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&projected);
+    tel.attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, completion| {
+            if let Job::DeriveExecutableFacts(executable) = &completion.job {
+                seen.borrow_mut().push(executable.clone());
+            }
+        },
+    );
+    let mut world = World::new();
+    world.submit_code(Some("choosing_a_body.fz".to_string()), source.to_string());
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let mut sessions = crate::compiler2::pull::ProductSessions::default();
+    crate::compiler2::product_drive::drive_retained_root_backend_product(&mut world, &tel, &mut sessions, root, None)
+        .expect("the program should settle its backend product");
+
+    let mut reads = [Vec::new(), Vec::new()];
+    for executable in projected.borrow().iter() {
+        let Some(facts) = world.executable_facts(executable) else {
+            continue;
+        };
+        for (callsite, _) in facts.callsites().iter().filter(|(_, summary)| summary.is_decision()) {
+            let body = world.lowered_body(executable.activation.function);
+            let through_a_value = body.call_input_mode(*callsite) != Some(CallInputMode::Direct);
+            reads[usize::from(through_a_value)].push(facts.callsite_dispatch_demand.contains_key(callsite));
+        }
+    }
+    reads
+}
+
+/// The value a closure call calls says which body runs, so choosing among
+/// several asks nothing of the arguments. A call to a named function that has
+/// several bodies does ask.
+#[test]
+fn only_a_call_to_a_named_function_reads_its_arguments_to_choose_a_body() {
+    let [named, _] = argument_reads_of_choosing_calls(include_str!(
+        "../../fixtures/01121_a_stream_over_a_map_before_the_map_itself.fz"
+    ));
+    assert!(
+        named.contains(&true),
+        "a named call reads what its plan tests: {named:?}"
+    );
+
+    let [_, through_a_value] = argument_reads_of_choosing_calls(include_str!(
+        "../../fixtures/01429_closure_capture_requirement_projection.fz"
+    ));
+    assert!(
+        !through_a_value.is_empty(),
+        "a closure call here chooses among several bodies"
+    );
+    assert!(
+        !through_a_value.contains(&true),
+        "a closure call reads nothing to choose: {through_a_value:?}"
+    );
 }

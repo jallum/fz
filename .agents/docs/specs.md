@@ -53,7 +53,12 @@ Compiler2 owns the active contract path:
 - `list(T)` and `[T]` are the proper lists, and `nonempty_list(T)` is `list(T)`
   without the empty list. `maybe_improper_list(E, L)`,
   `nonempty_improper_list(E, L)` and `nonempty_maybe_improper_list(E, L)` are
-  Elixir's lists with a terminator; with no arguments each takes `any` for both.
+  Elixir's lists with a terminator. `maybe_improper_list()` and
+  `nonempty_maybe_improper_list()` default both arguments to `any`.
+  `non_empty_list(E, L)` keeps the written tail. The non-empty clause of
+  `:lists.reverse/2` uses it to preserve the given tail, including scalar
+  endings. The `Kernel.tl/1` and `tail_of/1` contracts use it to name the
+  remainder or the ending itself when the removed cell was the last one.
 - `none` is the bottom type, the type no value has, and `no_return` is the
   same type, Elixir's name for the result of a function that never returns.
   An extern that never returns writes `:: none` (the extern spelling table in
@@ -85,7 +90,7 @@ Compiler2 owns the active contract path:
   a type variable. A type Elixir lacks (`Atom.t`, `Integer.t`) stays unknown.
 - `@callback` and `@macrocallback` are read as a `@spec` is (`is_type_attribute_name`
   in `frontdoor.rs` keeps their payload as type tokens; `decode_spec_decl` reads
-  them into `Attribute::Callback`), and attach to no function: a callback `run/1`
+  them into `ScopeForm::CallbackSpec`), and attach to no function: a callback `run/1`
   and a `def run/1` in the same module are different things. Scoping a module body or a `defimpl` body
   notes each callback in its source's `SourceDeclarations::callbacks` with the
   namespace it was written in and the types and structs its positions name
@@ -169,7 +174,7 @@ Compiler2 owns the active contract path:
     function known only by its arity, `(none -> any)`, or only as a `fun`,
     gives `ap((a -> b), a)` no instantiation, yet the call stands. Such a clause counts as
     matched, publishes no result (the call's type is the callee body's observed
-    return, `any` at a provider boundary) and refines no argument. An extern
+    return) and refines no argument. An extern
     has no body behind its declaration, so for it a "no" to `match_arrow` still
     refuses. A declared `(integer -> integer)` function applied to `:atom`
     through `ap` therefore compiles and fails at run time.
@@ -183,8 +188,9 @@ Compiler2 owns the active contract path:
     arrow every instantiation's callable fits. `{binary, int} | {int, int}` into
     `pick({integer, a})` narrows
     to `{int, int}` and binds `a := int`. A column disjoint from the domain
-    refuses the clause. A witness that still carries type variables is evidence
-    in flight and passes unchanged.
+    refuses the clause. A witness that still carries type variables remains
+    open. When both the witness and the domain describe only functions,
+    their arities can prove them disjoint even with variables in their arrows.
   - `any` is the widest overlap: it means the call site does not know the
     argument's type, the way Elixir reads a `dynamic()` argument. It narrows to
     the domain, so `resource(t)` applied to a handle typed `any` answers on the
@@ -239,7 +245,9 @@ Compiler2 owns the active contract path:
   - A call with an uninhabited column cannot be made; it is never refused and
     answers nothing.
   - Result: the union, over the clauses that matched, of each clause's result
-    on its narrowed row. `(int | float, int)` against `+/2` takes `int` from the
+    on its narrowed row. An extern answers instead with that union over every
+    clause the row overlaps, admitted or not (`overlap_result`): no body can say
+    what the part it takes returns. `(int | float, int)` against `+/2` takes `int` from the
     `(int, int)` clause and `float` from the `(float, int)` clause and answers
     `int | float`; no separate coverage pass exists
     (`fixtures/01618_spec_polymorphic_clause_set_coverage.fz`).
@@ -299,11 +307,15 @@ Compiler2 owns the active contract path:
 - An extern activation's return evidence is its `FunctionContract` applied to
   the activation's row, set directly rather than refined against a body
   observation: an extern has no body to observe, so its declaration is the
-  only witness of what it returns. When the contract cannot answer for that
-  row (`Underconstrained`, or the row falls outside its domain and is not
-  itself a fatal violation) the evidence stays not-yet-known and the
-  activation waits, rather than seeding a placeholder that outlives its own
-  refinement (`compiler2/jobs/semantic.rs`; see
+  only witness of what it returns. A value outside the declared domain makes
+  the call raise, so a row that may fit in part returns what the declaration
+  says for the part that fits, and a row no part of which can fit never returns
+  (`NoReturnWhy::ContractRejects`). `libc::abs/1`, declared over integers, answers
+  `int` for `5 | :a` and never returns for `:a`; both are spec violations at
+  their call. Where the row may fit but the declaration names no result
+  (`Underconstrained`), the return is `Unknown(ExternWithoutContract)`, rather
+  than a placeholder that outlives its own
+  refinement (`extern_row_return`, `compiler2/jobs/semantic.rs`; see
   [`semantic-authorities`](semantic-authorities.md), "what does an activation
   return"). `LoweredExtern` carries only the physical wire ABI; the wire's
   param and result types are read from the same `FunctionContract` fact. An

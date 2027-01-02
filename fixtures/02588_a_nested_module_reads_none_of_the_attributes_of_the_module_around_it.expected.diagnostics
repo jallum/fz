@@ -1,0 +1,28 @@
+warning[lower/undefined-attribute]: undefined module attribute @size, please remove access to @size or explicitly set it before access
+  --> fixtures/02588_a_nested_module_reads_none_of_the_attributes_of_the_module_around_it.fz:6:21
+   |
+6 |     def size(), do: @size
+   |                     ^^^^^
+   |
+
+warning[lower/undefined-attribute]: undefined module attribute @only_outer, please remove access to @only_outer or explicitly set it before access
+  --> fixtures/02588_a_nested_module_reads_none_of_the_attributes_of_the_module_around_it.fz:7:16
+   |
+7 |     IO.inspect(@only_outer, label: "in the nested body")
+   |                ^^^^^^^^^^^
+   |
+
+warning[lower/undefined-attribute]: undefined module attribute @size, please remove access to @size or explicitly set it before access
+  --> fixtures/02588_a_nested_module_reads_none_of_the_attributes_of_the_module_around_it.fz:14:23
+   |
+14 |       def size(), do: @size
+   |                       ^^^^^
+   |
+
+warning[lower/undefined-attribute]: undefined module attribute @size, please remove access to @size or explicitly set it before access
+  --> fixtures/02588_a_nested_module_reads_none_of_the_attributes_of_the_module_around_it.fz:31:26
+   |
+31 |     def size(x), do: {x, @size}
+   |                          ^^^^^
+   |
+

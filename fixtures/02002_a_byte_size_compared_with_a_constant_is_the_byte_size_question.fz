@@ -1,13 +1,12 @@
 #---
 # purpose: "A guard `byte_size(b) == n` asks the value whether n bytes hold it: a partial last byte counts, and a value that is no bitstring falls to the next clause"
-# kind: run
 # root: main/0
 # assert.metric.semantic.executables: 3
 # assert.metric.semantic.activations: 3
 # assert.metric.semantic.callsites: 3
 # assert.metric.call_edges.count: 3
 # oracle: self
-# oracle.stamp: c120c841756d051b
+# oracle.stamp: 6c5546e130e07b29
 #---
 defmodule Main do
   def size(b) when byte_size(b) == 0, do: :empty

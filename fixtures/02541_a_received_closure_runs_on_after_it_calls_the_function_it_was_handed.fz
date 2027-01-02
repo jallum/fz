@@ -1,0 +1,21 @@
+#---
+# purpose: "A closure sent through the mailbox runs every step after its call of the function it is handed, and answers its own last value"
+# kind: run
+# oracle: self
+# oracle.stamp: f9b59263f83b340e
+#---
+defmodule Main do
+  def main() do
+    send(self(), fn f ->
+      y = f.(1)
+      IO.inspect({:after, y})
+      :done
+    end)
+
+    receive do
+      g -> IO.inspect(g.(fn x -> x + 1 end))
+    end
+  end
+end
+
+Main.main()

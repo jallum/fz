@@ -4,7 +4,7 @@
 //! generic traits and small shared data shapes that let compiler phases talk
 //! about types without depending on a particular representation.
 
-use crate::fast_hash::HashMap;
+use std::collections::BTreeMap;
 use std::hash::Hash;
 
 mod closure;
@@ -36,7 +36,7 @@ impl BuiltinOpaque {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Pid => "pid",
-            Self::Ref => "ref",
+            Self::Ref => "reference",
             Self::CPointer => "c_pointer",
             Self::Destination => "destination",
         }
@@ -50,8 +50,9 @@ impl std::fmt::Display for BuiltinOpaque {
 }
 
 /// Substitution map for `instantiate`: every `Var(id)` occurrence in the
-/// input `Ty` is replaced by `sigma[id]`.
-pub type Sigma<T> = HashMap<TypeVarId, T>;
+/// input `Ty` is replaced by `sigma[id]`. Ordered by variable id, because
+/// merging one substitution into another interns a type per shared variable.
+pub type Sigma<T> = BTreeMap<TypeVarId, T>;
 
 /// The physical form a value of a type travels in: the one answer to "given a
 /// type, what lane carries its values". An ABI lane and a struct field's read
@@ -141,19 +142,18 @@ pub trait Types {
     /// identity / visibility) and the underlying axes.
     fn mint_brand(&mut self, inner: Self::Ty, name: &str) -> Self::Ty;
 
-    /// Project `a`'s list-axis element type. Returns `any` if `a` has
-    /// no list axis or the list axis is unconstrained.
+    /// The type of every cell of `a`'s lists: `any` when the list axis is
+    /// unconstrained, `none` when no member of `a` is a non-empty list.
     fn list_element_type(&mut self, a: &Self::Ty) -> Self::Ty;
 
-    /// True iff `a` has a positive list axis. This keeps evidence-producing
-    /// callers from mistaking `list_element_type`'s runtime fallback for proof.
+    /// True iff `a` has a positive list axis.
     fn has_list_shape(&self, a: &Self::Ty) -> bool;
 
-    fn resource_payload_type(&mut self, a: &Self::Ty) -> Option<Self::Ty>;
+    /// What the resources of `a` carry: `none` when no member is a resource.
+    fn resource_payload_type(&mut self, a: &Self::Ty) -> Self::Ty;
 
     /// Project `a`'s tuple-axis components at `arity`. Returns a vector
-    /// of length `arity`; positions with no matching shape default to
-    /// `any`.
+    /// of length `arity`; a position no tuple of that arity has is `none`.
     fn tuple_projections(&mut self, a: &Self::Ty, arity: usize) -> Vec<Self::Ty>;
 
     /// Project field `index` across the feasible tuple clauses of `a`.
@@ -199,8 +199,6 @@ pub trait Types {
     // ---- predicates ----------------------------------------------------
 
     fn is_empty(&self, a: &Self::Ty) -> bool;
-    #[cfg(test)]
-    fn is_top(&self, a: &Self::Ty) -> bool;
     fn is_subtype(&self, a: &Self::Ty, b: &Self::Ty) -> bool;
     /// Brand-AWARE disjointness — the typing/dispatch/boundary question.
     /// NEVER use this to decide whether two runtime values can be equal or
@@ -218,9 +216,6 @@ pub trait Types {
     /// Count top-level named type vars across a spec key. Used by
     /// most-specific-wins dispatch ordering: fewer vars = more concrete.
     fn key_var_count(&self, key: &[Self::Ty]) -> usize;
-
-    /// Query-key subsumption with positional type-var binding for spec lookup.
-    fn key_subsumes_with(&self, query: &Self::Ty, key: &Self::Ty, sigma: &mut Sigma<Self::Ty>) -> bool;
 
     /// True iff `lhs` is strictly more specific than `rhs` positionwise:
     /// every element of `lhs` is a subtype of the corresponding element

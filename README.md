@@ -209,7 +209,7 @@ memory; they talk by passing messages.
 
 Three primitives carry the entire story:
 
-- `spawn(f)` — start a new process running `f`, return its pid
+- [`spawn(f)`](guides/processes.html#spawn) — start a new process running a zero-argument function and return its pid
 - `send(pid, msg)` — drop a message in someone's mailbox
 - `receive do … end` — pattern-match a message out of your own mailbox
 
@@ -422,16 +422,17 @@ sorted list is the input's cells, relinked:
 list_cons_allocs = 11     # the input list's cells, nothing more
 struct_allocs    = 0      # no {lo, hi} tuple ever hits the heap
 closure_allocs   = 0      # no closures
-continuation_allocs = 23  # native paths only: heap frames for the calls that return to a caller (1104 bytes)
+continuation_allocs = 23  # native paths only: frames for the calls that return to a caller (1104 bytes)
 ```
 
 A call that returns to its caller has to resume somewhere. Here that is
 the call to `partition` and the call to `qsort(hi, acc)`, once per pivot.
 On the BEAM that resume point is a stack frame; on the JIT and AOT paths
-it is a small frame on the process heap: 22 for the eleven pivots and
-one for `main`'s call, 23 over this run. A
-heap frame can't overflow a stack, and making room for more frames
-copies nothing: a full heap block is followed by a new, larger one
+it is a small frame in the process's continuation region, a stack of
+linked chunks beside its heap: 22 for the eleven pivots and
+one for `main`'s call, 23 over this run. Such a
+frame can't overflow a stack, and making room for more frames
+copies nothing: a full chunk is followed by another
 ([guides/memory.html](guides/memory.html)). The BEAM keeps a process's
 stack and heap in one block, so a deep recursion that outgrows it moves
 the whole block to a bigger one. A body-recursive `len` over ten million
@@ -535,6 +536,12 @@ The type system is set-theoretic — unions, intersections, negations —
 following the Castagna line that Elixir's own typer is built on. Keep
 the source language small and pleasant; teach the compiler to learn as
 much as it can from it.
+
+In `@type` and `@spec` declarations, `empty_list()` means `[]` and
+`reference()` names the type of values returned by `make_ref()`. Use
+`non_empty_list(integer(), [])` for a non-empty proper list of integers or
+`non_empty_list(integer(), :end)` for a non-empty list of integers ending
+in `:end`.
 
 ### Looking inside the compiler
 

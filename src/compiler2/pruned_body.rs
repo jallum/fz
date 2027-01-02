@@ -1,238 +1,214 @@
 //! An executable's body with every clause and entry its analysis proved
 //! unreachable removed.
 
-use std::cell::OnceCell;
-use std::fmt;
+use crate::compiler2::{EntryMap, FunctionId, ValueSet};
+use crate::dispatch_matrix::SubjectId;
+use crate::fast_hash::HashSet;
 
-use crate::fast_hash::{HashMap, HashSet};
-
-use super::body::{ControlDestination, ControlEntryId, LoweredBody, LoweredClause, LoweredEntry, LoweredTail};
+use super::body::{
+    ControlEntryId, EntryPlan, LoweredBody, LoweredClause, LoweredEntry, LoweredStep, LoweredTail, SubjectPath,
+    ValueId, plan_input_of, step_defined_values, step_used_values, tail_used_values,
+};
 use super::executable_facts::ExecutableFacts;
 
-pub(crate) struct PrunedLoweredBody {
-    pub(crate) body: LoweredBody,
-    pub(crate) original_entry_ids: Vec<ControlEntryId>,
+/// The body an artifact is made from: the clauses its executable can select
+/// and the entries those run.
+///
+/// An entry keeps the id lowering gave it, so a tail, a capture's owner and a
+/// transport position name an entry by one id before and after pruning. A
+/// dropped entry is not in `entries`: nothing can read it, lower it or count it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrunedBody {
+    pub(crate) clauses: Vec<LoweredClause>,
+    pub(crate) entries: EntryMap<LoweredEntry>,
+    pub(crate) generated: Vec<FunctionId>,
+    /// One past the largest value id the function's lowering allocated.
+    value_count: usize,
+    entry_plan: Option<EntryPlan>,
+}
+
+impl PrunedBody {
+    #[cfg(test)]
+    pub(crate) fn keeping_all(body: &LoweredBody) -> Self {
+        let LoweredBody::Clauses { clauses, entries, .. } = body;
+        let clauses = (0..clauses.len() as u32).collect::<Vec<_>>();
+        let entries = (0..entries.len() as u32)
+            .map(ControlEntryId::from_u32)
+            .collect::<Vec<_>>();
+        prune_lowered_body(body, &clauses, &entries)
+    }
+
+    pub(crate) fn value_count(&self) -> usize {
+        self.value_count
+    }
+
+    /// The parameter of `clause` that its head reads `subject` out of, and the
+    /// path to it.
+    pub(crate) fn clause_subject_origin(
+        &self,
+        clause: &LoweredClause,
+        subject: SubjectId,
+    ) -> (ValueId, SubjectPath<'_>) {
+        let plan = self
+            .entry_plan
+            .as_ref()
+            .expect("a clause is fed by its function's entry plan")
+            .plan();
+        let (ordinal, path) = plan_input_of(plan, subject);
+        (clause.params[ordinal], path)
+    }
+
+    /// Every value the body takes, holds, defines or reads.
+    pub(crate) fn values(&self) -> ValueSet {
+        let mut values = ValueSet::for_values(self.value_count);
+        for clause in &self.clauses {
+            values.extend(clause.params.iter().copied());
+        }
+        for entry in self.entries.values() {
+            values.extend(entry.params.iter().copied());
+            values.extend(entry.captures.iter().map(|capture| capture.value()));
+            values.extend(entry.physical_captures.iter().copied());
+            values.extend(entry.origin.input_value());
+            for step in &entry.steps {
+                values.extend(step_defined_values(step));
+                step_used_values(step, |value| {
+                    values.mark(value);
+                });
+                if let LoweredStep::List {
+                    retention: Some(retention),
+                    ..
+                } = step
+                {
+                    values.mark(retention.source);
+                }
+            }
+            let mut read = Vec::new();
+            tail_used_values(&entry.tail, &mut read);
+            values.extend(read);
+        }
+        values
+    }
 }
 
 /// The executable's body with every clause and entry its analysis proved
 /// unreachable removed. Every transport position an artifact asks for is a
 /// position of this body.
-fn prune_executable_body(facts: &ExecutableFacts) -> PrunedLoweredBody {
-    let analysis = facts.analysis();
-    let lowered = facts.body();
-    let (dispatch_outcomes, retained_entries) = if facts.extern_wire().is_some() {
-        // An extern has no clauses or entries to prune: `analysis` may still
-        // carry reachability evidence keyed to a body this executable does
-        // not have, and clause/entry ids from that evidence do not index
-        // into an empty body.
-        (Vec::new(), Vec::new())
-    } else {
-        let LoweredBody::Clauses { clauses, .. } = lowered;
-        let mut entries = analysis.reachable_entries.clone();
-        entries.extend(
-            analysis
-                .entry_reachability
-                .clauses()
-                .iter()
-                .map(|clause| clauses[*clause as usize].entry),
-        );
-        entries.sort_by_key(|entry| entry.as_u32());
-        entries.dedup();
-        (analysis.entry_reachability.clauses().to_vec(), entries)
+pub(super) fn prune_executable_body(facts: &ExecutableFacts) -> PrunedBody {
+    // An extern has no clauses or entries to prune: `analysis` may still
+    // carry reachability evidence keyed to a body this executable does not
+    // have, and clause ids from that evidence do not index into an empty body.
+    let dispatch_outcomes = match facts.extern_wire() {
+        Some(_) => &[][..],
+        None => facts.analysis().entry_reachability.clauses(),
     };
-    prune_lowered_body(lowered, &dispatch_outcomes, &retained_entries)
+    prune_lowered_body(facts.body(), dispatch_outcomes, facts.reached_entries())
 }
 
-fn prune_lowered_body(
-    body: &LoweredBody,
-    reachable_clauses: &[u32],
-    reachable_entries: &[ControlEntryId],
-) -> PrunedLoweredBody {
-    let value_count = body.value_count();
+/// Types `none` every input of an entry outside `reached` that has no type:
+/// control never enters it, so nothing arrives there. An input it shares
+/// with a reached entry, such as a capture, keeps the type it has there.
+pub(crate) fn type_unreached_inputs(
+    entries: &[LoweredEntry],
+    reached: &[ControlEntryId],
+    none: super::types::Ty,
+    value_types: &mut crate::compiler2::ValueMap<super::types::Ty>,
+) {
+    let reached = reached.iter().copied().collect::<HashSet<_>>();
+    let unreached = entries
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !reached.contains(&ControlEntryId::from_u32(*index as u32)))
+        .map(|(_, entry)| entry);
+    for entry in unreached {
+        let inputs = entry
+            .params
+            .iter()
+            .copied()
+            .chain(entry.captures.iter().map(|capture| capture.value()))
+            .chain(entry.origin.input_value());
+        for input in inputs {
+            value_types.entry(input).or_insert(none);
+        }
+    }
+}
+
+/// Keeps the clauses `reachable_clauses` names, the entries `reached` names,
+/// and every entry one of those still names without control arriving there.
+fn prune_lowered_body(body: &LoweredBody, reachable_clauses: &[u32], reached: &[ControlEntryId]) -> PrunedBody {
     let LoweredBody::Clauses {
         clauses,
         entries,
         generated,
         entry_plan,
+        value_count,
         ..
     } = body;
-    let reachable_entries = reachable_entries.iter().copied().collect::<HashSet<_>>();
-    let mut clauses = reachable_clauses
+    let reached = reached.iter().copied().collect::<HashSet<_>>();
+    let named = reached
         .iter()
-        .map(|clause_id| clauses[*clause_id as usize].clone())
-        .collect::<Vec<_>>();
-    let mut needed = HashMap::default();
-    let mut kept_ids = Vec::new();
-    for clause in &clauses {
-        collect_reachable_entries(entries, clause.entry, &reachable_entries, &mut kept_ids, &mut needed);
-    }
-    let mut kept = kept_ids
-        .iter()
-        .map(|entry_id| {
-            specialize_entry(
-                &entries[entry_id.as_u32() as usize],
-                reachable_entries.contains(entry_id),
-            )
-        })
-        .collect::<Vec<_>>();
-    reindex_entries(&mut clauses, &mut kept, &needed);
-    PrunedLoweredBody {
-        body: LoweredBody::clauses(clauses, kept, generated.clone(), value_count).with_entry_plan_of(entry_plan),
-        original_entry_ids: kept_ids,
+        .flat_map(|id| named_entries(&entries[id.as_u32() as usize].tail, &reached))
+        .collect::<HashSet<_>>();
+    PrunedBody {
+        clauses: reachable_clauses
+            .iter()
+            .map(|clause_id| clauses[*clause_id as usize].clone())
+            .collect(),
+        entries: entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (ControlEntryId::from_u32(index as u32), entry))
+            .filter(|(id, _)| reached.contains(id) || named.contains(id))
+            .map(|(id, entry)| (id, specialize_entry(entry, reached.contains(&id))))
+            .collect(),
+        generated: generated.clone(),
+        value_count: *value_count,
+        entry_plan: entry_plan.clone(),
     }
 }
 
-fn collect_reachable_entries(
-    entries: &[LoweredEntry],
-    entry_id: ControlEntryId,
-    reachable_entries: &HashSet<ControlEntryId>,
-    order: &mut Vec<ControlEntryId>,
-    out: &mut HashMap<ControlEntryId, ControlEntryId>,
-) {
-    if out.contains_key(&entry_id) {
-        return;
-    }
-    let next_id = ControlEntryId::from_u32(order.len() as u32);
-    order.push(entry_id);
-    out.insert(entry_id, next_id);
-    if !reachable_entries.contains(&entry_id) {
-        return;
-    }
-    let entry = &entries[entry_id.as_u32() as usize];
-    match &entry.tail {
+/// The entries `tail` names: those it branches to, and the one it delivers to.
+fn named_entries<'a>(
+    tail: &'a LoweredTail,
+    reached: &'a HashSet<ControlEntryId>,
+) -> impl Iterator<Item = ControlEntryId> + 'a {
+    assert!(
+        !matches!(tail, LoweredTail::Dispatch { dispatch, .. } if dispatch.targets().any(|id| !reached.contains(&id))),
+        "a dispatch names only entries its trimmed plan can reach: {tail:?}"
+    );
+    let delivered = match tail {
         LoweredTail::Value { dest, .. }
         | LoweredTail::DirectCall { dest, .. }
-        | LoweredTail::ClosureCall { dest, .. } => {
-            if let ControlDestination::Deliver(target) = dest {
-                collect_reachable_entries(entries, *target, reachable_entries, order, out);
-            }
+        | LoweredTail::ClosureCall { dest, .. } => dest.delivered(),
+        LoweredTail::Receive(receive) => receive.dest.delivered(),
+        LoweredTail::If { .. } | LoweredTail::Dispatch { .. } | LoweredTail::Try { .. } | LoweredTail::Unreachable => {
+            None
         }
-        LoweredTail::If {
-            then_entry, else_entry, ..
-        } => {
-            collect_reachable_entries(entries, *then_entry, reachable_entries, order, out);
-            collect_reachable_entries(entries, *else_entry, reachable_entries, order, out);
-        }
-        LoweredTail::Dispatch { dispatch, .. } => {
-            for target in dispatch.successors() {
-                collect_reachable_entries(entries, target, reachable_entries, order, out);
-            }
-        }
-        LoweredTail::Receive(receive) => {
-            if let ControlDestination::Deliver(target) = &receive.dest {
-                collect_reachable_entries(entries, *target, reachable_entries, order, out);
-            }
-            for clause in &receive.outcomes {
-                collect_reachable_entries(entries, clause.target, reachable_entries, order, out);
-            }
-            if let Some(after) = &receive.after {
-                collect_reachable_entries(entries, after.entry, reachable_entries, order, out);
-            }
-        }
-        LoweredTail::Try { body, handler, .. } => {
-            collect_reachable_entries(entries, *body, reachable_entries, order, out);
-            collect_reachable_entries(entries, *handler, reachable_entries, order, out);
-        }
-        LoweredTail::Unreachable => {}
+    };
+    (0..).map_while(|index| tail.branch(index)).chain(delivered)
+}
+
+/// The steps and tail `entry` runs: its own when control reaches it, and
+/// otherwise none and an unreachable tail, since nothing arrives there.
+pub(crate) fn as_run(entry: &LoweredEntry, reached: bool) -> (&[LoweredStep], &LoweredTail) {
+    const UNREACHED: &LoweredTail = &LoweredTail::Unreachable;
+    if reached {
+        (&entry.steps, &entry.tail)
+    } else {
+        (&[], UNREACHED)
     }
 }
 
 fn specialize_entry(entry: &LoweredEntry, is_reachable: bool) -> LoweredEntry {
-    if is_reachable {
-        return entry.clone();
-    }
+    let (steps, tail) = as_run(entry, is_reachable);
     LoweredEntry {
         span: entry.span,
         origin: entry.origin.clone(),
         params: entry.params.clone(),
         captures: entry.captures.clone(),
-        capture_owners: entry.capture_owners.clone(),
         physical_captures: entry.physical_captures.clone(),
         physical_params: entry.physical_params.clone(),
-        steps: Vec::new(),
-        tail: LoweredTail::Unreachable,
-    }
-}
-
-fn reindex_entries(
-    clauses: &mut [LoweredClause],
-    entries: &mut [LoweredEntry],
-    ids: &HashMap<ControlEntryId, ControlEntryId>,
-) {
-    for clause in clauses {
-        clause.entry = ids[&clause.entry];
-    }
-    for entry in entries {
-        for owner in &mut entry.capture_owners {
-            owner.entry = ids[&owner.entry];
-        }
-        match &mut entry.tail {
-            LoweredTail::Value { dest, .. }
-            | LoweredTail::DirectCall { dest, .. }
-            | LoweredTail::ClosureCall { dest, .. } => {
-                if let ControlDestination::Deliver(target) = dest {
-                    *target = ids[target];
-                }
-            }
-            LoweredTail::If {
-                then_entry, else_entry, ..
-            } => {
-                *then_entry = ids[then_entry];
-                *else_entry = ids[else_entry];
-            }
-            LoweredTail::Dispatch { dispatch, .. } => {
-                for target in dispatch.successors_mut() {
-                    *target = ids[target];
-                }
-            }
-            LoweredTail::Receive(receive) => {
-                if let ControlDestination::Deliver(target) = &mut receive.dest {
-                    *target = ids[target];
-                }
-                for clause in &mut receive.outcomes {
-                    clause.target = ids[&clause.target];
-                }
-                if let Some(after) = &mut receive.after {
-                    after.entry = ids[&after.entry];
-                }
-            }
-            LoweredTail::Try { body, handler, .. } => {
-                *body = ids[body];
-                *handler = ids[handler];
-            }
-            LoweredTail::Unreachable => {}
-        }
-    }
-}
-
-/// An executable's pruned body, derived the first time anyone asks and
-/// remembered with the facts it is a view of. Facts are immutable once
-/// published, so the view cannot go stale; it takes no part in what makes two
-/// facts equal.
-#[derive(Default)]
-pub(crate) struct PrunedBodyMemo(OnceCell<PrunedLoweredBody>);
-
-impl PrunedBodyMemo {
-    pub(super) fn of(&self, facts: &ExecutableFacts) -> &PrunedLoweredBody {
-        self.0.get_or_init(|| prune_executable_body(facts))
-    }
-}
-
-impl PartialEq for PrunedBodyMemo {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-impl Clone for PrunedBodyMemo {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
-impl fmt::Debug for PrunedBodyMemo {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PrunedBodyMemo")
+        steps: steps.to_vec(),
+        tail: tail.clone(),
     }
 }
 

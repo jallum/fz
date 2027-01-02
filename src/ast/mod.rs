@@ -1,6 +1,7 @@
 use crate::modules::identity::ModuleName;
 use crate::parser::lexer::{Tok, Token};
 use crate::source::Span;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModuleTarget {
@@ -393,11 +394,24 @@ pub enum Expr {
     /// eagerly, alongside it. Lowering (compiler2 jobs/body.rs) walks the
     /// cursor directly, taking the next decoded splice at each `unquote` and
     /// binding each call to its callable.
-    Quote(crate::compiler2::QuotedSourceCursor, Vec<Spanned<Expr>>),
+    Quote(QuoteForm, crate::compiler2::QuotedSourceCursor, Vec<Spanned<Expr>>),
     /// `unquote(<e>)`. Only meaningful inside a Quote; outside, evaluation
     /// errors. The macro expansion pass (.10.3) is also responsible for
     /// rejecting any leftover Unquote nodes after expansion completes.
     Unquote(Box<Spanned<Expr>>),
+}
+
+impl Expr {
+    /// The expressions a tuple, list or map literal is built from, in the order
+    /// they are written. `None` for any other expression.
+    pub fn aggregate_parts(&self) -> Option<Vec<&Spanned<Expr>>> {
+        match self {
+            Expr::Tuple(items) => Some(items.iter().collect()),
+            Expr::List(items, tail) => Some(items.iter().chain(tail.as_deref()).collect()),
+            Expr::Map(entries) => Some(entries.iter().flat_map(|(key, value)| [key, value]).collect()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -490,10 +504,9 @@ pub struct AfterClause {
 pub struct RescueClause {
     /// The variable the exception is bound to, when the head names one.
     pub binding: Option<Spanned<Var>>,
-    /// The exceptions the clause takes, by module name, each with the span
-    /// of the name as written. Empty takes every exception, the way a bare
-    /// variable does.
-    pub exceptions: Vec<Spanned<ModuleName>>,
+    /// The exceptions the clause takes, each with the span of the name as
+    /// written. Empty takes every exception, the way a bare variable does.
+    pub exceptions: Vec<Spanned<ModuleTarget>>,
     pub body: Spanned<Expr>,
     /// Span of the whole clause: `head -> body`.
     pub span: Span,
@@ -514,8 +527,12 @@ pub struct CatchClause {
 
 #[derive(Debug, Clone)]
 pub enum WithBinding {
-    /// pattern <- expr
-    Match(Spanned<Pattern>, Spanned<Expr>),
+    /// `pattern <- expr` or `pattern when guard <- expr`
+    Match {
+        pattern: Spanned<Pattern>,
+        guard: Option<Box<Spanned<Expr>>>,
+        expr: Spanned<Expr>,
+    },
     /// arbitrary expression in the with-chain (rare)
     Bare(Spanned<Expr>),
 }
@@ -615,6 +632,17 @@ impl<S> Default for BitFieldSpec<S> {
 
 pub use fz_runtime::bitstr::{BitType, Endian};
 
+/// What builds a piece of quoted code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuoteForm {
+    /// A `quote`. What it builds is a macro's to hand out: a node has no place
+    /// in the source, and each `unquote` is checked to be quoted code.
+    Quote,
+    /// A definition that holds an `unquote`, as the module body reads it. What
+    /// it builds is the definition as written, metadata and all.
+    Fragment,
+}
+
 /// What the program text says about a segment's size, without the value a
 /// run-time size reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -633,8 +661,7 @@ pub enum BitSizeKnowledge {
 /// alignment leaves it open. A segment of whole bytes is `Some(0)`.
 /// `source_is_binary` says whether the value an unsized `bits` segment holds is
 /// a binary. A `utf` segment is always whole bytes, and an unsized `binary` is
-/// whole bytes. Construction sums these remainders to type the value it builds;
-/// a match asks whether each field before a rest is `Some(0)`.
+/// whole bytes. `bits_past_whole_bytes` sums them.
 pub fn bit_remainder(ty: BitType, size: BitSizeKnowledge, unit: Option<u32>, source_is_binary: bool) -> Option<u64> {
     let unit = u64::from(unit.unwrap_or(ty.default_unit()));
     let default_bits = match ty {
@@ -655,6 +682,15 @@ pub fn bit_remainder(ty: BitType, size: BitSizeKnowledge, unit: Option<u32>, sou
     }
 }
 
+/// The bits a run of segments spans past a whole byte, given what each one
+/// spans (`bit_remainder`); `None` when any of them leaves it open. The one sum
+/// behind a construction's type, a match's subject and a running offset.
+pub fn bits_past_whole_bytes(remainders: impl IntoIterator<Item = Option<u64>>) -> Option<u64> {
+    remainders
+        .into_iter()
+        .try_fold(0, |total, bits| bits.map(|bits| (total + bits) % 8))
+}
+
 fn bit_remainder_of_binary(size: BitSizeKnowledge, unit: u64) -> Option<u64> {
     match size {
         BitSizeKnowledge::Absent | BitSizeKnowledge::ByteSizeOf => Some(0),
@@ -669,7 +705,7 @@ pub enum BitSize {
     /// `::8`, `::16`, `::size(42)` with a literal
     Literal(u32),
     /// `::size(n)` where n is an in-scope variable name
-    Var(Var),
+    Var(Spanned<Var>),
     /// `::size(n * 2 - 1)`: any other expression over names in scope.
     Expr(Box<Spanned<Expr>>),
 }
@@ -681,11 +717,19 @@ pub enum PatternBitSize {
     Literal(u32),
     /// `::size(n)` where n is a name bound before the pattern began or by an
     /// earlier field of it
-    Var(Var),
+    Var(Spanned<Var>),
+    /// `::size(^n)`: only the binding `n` had before the pattern began, even
+    /// when an earlier field of the same bitstring binds a variable `n`.
+    Pinned(Spanned<Var>),
     /// `::size(n * 2 - 1)`: any other expression over names in scope. Its names
     /// are earlier fields of the same bitstring or names bound before the
-    /// pattern began, and an expression that errors fails the match.
-    Expr(Box<Spanned<Expr>>),
+    /// pattern began, and an expression that errors fails the match. Each
+    /// `^name` written in it is a variable of its own, which `pins` maps to the
+    /// name whose binding from before the pattern began it reads.
+    Expr {
+        expr: Box<Spanned<Expr>>,
+        pins: BTreeMap<Var, Var>,
+    },
     /// A pinned `binary` segment with no size of its own: it is exactly as long
     /// as the binary the pinned variable holds, so `<<^p::binary, rest::binary>>`
     /// is `p` followed by the remainder. Only a pattern has one.
@@ -697,9 +741,61 @@ impl From<BitSize> for PatternBitSize {
         match size {
             BitSize::Literal(bits) => PatternBitSize::Literal(bits),
             BitSize::Var(name) => PatternBitSize::Var(name),
-            BitSize::Expr(expr) => PatternBitSize::Expr(expr),
+            BitSize::Expr(expr) => PatternBitSize::of_expr(*expr),
         }
     }
+}
+
+impl PatternBitSize {
+    /// The size a pattern's `size(expr)` names. A pin is a pattern's own
+    /// form, so it is taken out of the expression here and no reader of the
+    /// size ever meets a call to `^`.
+    fn of_expr(expr: Spanned<Expr>) -> Self {
+        if let Some(name) = pinned_variable(&expr.node) {
+            return PatternBitSize::Pinned(Spanned::new(name.clone(), expr.span));
+        }
+        let mut pins = BTreeMap::new();
+        let expr = Box::new(name_pins(expr, &mut pins));
+        PatternBitSize::Expr { expr, pins }
+    }
+}
+
+/// The variable `^name` pins, when `expr` is a pin.
+fn pinned_variable(expr: &Expr) -> Option<&Var> {
+    let Expr::Call(target, args) = expr else {
+        return None;
+    };
+    let [arg] = args.as_slice() else {
+        return None;
+    };
+    let pin = CallableName::for_call(&target.node, 1).is_some_and(|name| name.module.is_none() && name.name == "^");
+    match &arg.node {
+        Expr::Var(name) if pin => Some(name),
+        _ => None,
+    }
+}
+
+/// `expr` with each pin read as a variable minted for it, which `pins` maps to
+/// the name it pins. No pattern binds a minted variable, so `^n` and `n` in one
+/// size are two variables.
+fn name_pins(expr: Spanned<Expr>, pins: &mut BTreeMap<Var, Var>) -> Spanned<Expr> {
+    if let Some(name) = pinned_variable(&expr.node) {
+        let minted = Var {
+            name: name.name.clone(),
+            context: VarContext::minted("^", pins.len() as i64),
+        };
+        pins.insert(minted.clone(), name.clone());
+        return Spanned::new(Expr::Var(minted), expr.span);
+    }
+    let mut name_boxed = |inner: Box<Spanned<Expr>>| Box::new(name_pins(*inner, pins));
+    let node = match expr.node {
+        Expr::BinOp(op, left, right) => Expr::BinOp(op, name_boxed(left), name_boxed(right)),
+        Expr::UnOp(op, inner) => Expr::UnOp(op, name_boxed(inner)),
+        Expr::Ascribe(inner, ty) => Expr::Ascribe(name_boxed(inner), ty),
+        Expr::Call(target, args) => Expr::Call(target, args.into_iter().map(|arg| name_pins(arg, pins)).collect()),
+        other => other,
+    };
+    Spanned::new(node, expr.span)
 }
 
 impl From<BitFieldSpec> for BitFieldSpec<PatternBitSize> {
@@ -720,33 +816,19 @@ pub struct FnClause {
     pub guard: Option<Spanned<Expr>>,
     pub body: Spanned<Expr>,
     /// The `@spec`s written directly above this clause: the contract of this
-    /// clause alone. The function-wide set is `FunctionSurface::attrs`.
+    /// clause alone. The function-wide set is `FunctionSurface::specs`.
     pub specs: Vec<SpecDecl>,
     /// Span of the whole clause: from the `fn`/`defmacro` keyword through
     /// the body's last token.
     pub span: Span,
 }
 
-/// fz-ul4.31.2 — uniform attribute carrier on parsed function/module surfaces.
-#[derive(Debug, Clone)]
-pub enum Attribute {
-    /// `@type Name :: <type-expr>`. The body is stored as raw tokens and
-    /// resolved by compiler2 after the declaration namespace is known.
-    TypeAlias(TypeAliasDecl),
-    /// fz-ul4.31.4 — `@spec name(T1, T2) :: R` declaration attached
-    /// above a fn/defmacro. Per-parameter and result type-expression
-    /// bodies are stored as raw tokens and resolved by compiler2 against the
-    /// captured namespace.
-    Spec(SpecDecl),
-    /// `@callback name(T1) :: R` and `@macrocallback`: a signature the module
-    /// declares for its implementers, written as a `@spec` is and attached to
-    /// no function.
-    Callback(SpecDecl),
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpecDecl {
     pub name: String,
+    /// Which of its definition's items wrote it, and so which scope its type
+    /// names are read in.
+    pub item: usize,
     /// Per-parameter type-expression body tokens. `param_body_tokens.len()`
     /// gives the declared arity (used for parse-time arity-vs-fn checks).
     pub param_body_tokens: Vec<TypeExprBody>,
@@ -776,6 +858,8 @@ impl TypeExprBody {
 pub struct TypeAliasDecl {
     pub name: String,
     pub name_span: Span,
+    /// Whether `@typep` declares it.
+    pub is_private: bool,
     /// Formal type parameters from `@type name(t, u) :: ...`.
     /// Empty for monomorphic aliases.
     pub params: Vec<String>,

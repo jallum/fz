@@ -1,8 +1,7 @@
 #---
 # purpose: "Enum.map over a list of closures and Enum.map over a list mixing tagged closures with tagged values each keep every element"
-# kind: run
 # oracle: self
-# oracle.stamp: 8ddb9bcd8cfc65c5
+# oracle.stamp: e69e35b8ee3c2a8f
 #---
 defmodule Main do
   def main() do

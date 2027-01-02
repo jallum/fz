@@ -143,9 +143,11 @@ INDEX     CodeIndexed, ModuleIndexed
 SURFACE   CodeScoped, ModuleDefined, FunctionSource, FunctionDefined,
           TypeDefined, ProtocolDispatch, FunctionContract, LoweredBody,
           EntryDispatch, …
-	SEMANTIC  Activation, Executable, ReturnType, CallSiteTargets,
+	SEMANTIC  Activation, Executable, ReturnType,
 	          ActivationAnalyzed
-	PRODUCT   MaterializedExecutable(E) → AbiExecutable(E) → BackendExecutable(E),
+	EXECUTABLE ExecutableFacts(E), RuntimeDemand(E), TransportInputs(E),
+	          TransportReturn(E), TransportBody(E), MaterializedExecutable(E)
+	PRODUCT   AbiExecutable(E) → BackendExecutable(E),
 	          RootBackendProduct(root)
 ```
 
@@ -185,14 +187,15 @@ accretes at the semantic tier the same way any reached function does.
 A name in type position first checks a single table before anything else runs:
 `resolve.rs`'s `CONSTRUCTORS`, a `&[ConstructorEntry]` mapping a builtin name to
 its arity and its `Types`-minting function. This is the one authoritative
-source for every builtin type-constructor name — scalars (`integer`, `boolean`,
-`atom`, `binary`, `bitstring`, `map`, `tuple`, …) and the two parametric constructors (`list`, `resource`)
-alike — and `classify_name` (`resolve.rs`) tries it before checking bound type
-variables or the `TypeDefined` namespace. There is no separate nullary-only
-table and no inline special-casing for parametric names: `list`/`list(T)` and
-`resource`/`resource(T)` are ordinary registry entries with `Arity::Range(0,
-1)`, resolved through the identical `find_constructor` lookup and arity check
-every scalar goes through.
+source for every builtin type constructor. `classify_name` (`resolve.rs`)
+tries it before checking bound type variables or the `TypeDefined` namespace.
+Nullary names such as `integer()` and parameterized names such as `list(T)`
+use the same registry lookup and arity check.
+
+`empty_list()` and `[]` both resolve through `Types::empty_list`.
+`reference()` resolves through `Types::reference`.
+`non_empty_list(E, T)` takes exactly two arguments and passes them to
+`Types::cons`. The written tail determines whether the list can end in `[]`.
 
 A structural spelling (`[T]`, `%{k => v}`, `{T, U}`) is a distinct
 `TypeExpr` variant handled directly in `resolve_ty`, not a registry lookup —

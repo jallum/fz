@@ -4,10 +4,11 @@ use crate::types::ClosureTarget;
 use std::borrow::Cow;
 use std::ops::ControlFlow;
 
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
-use super::sigs::{ArrowSig, ClosureLit, ConsSig, ListSig, ResourceSig, TupleSig};
-use super::split::{Coordinate, Pieces, clause_pieces, inhabited_pieces};
+use super::sigs::{ArrowSig, ClosureLit, ListSig, ResourceSig, TupleSig};
+use super::split::{Coordinate, Pieces, clause_pieces, inhabited_pieces, summary_tails};
 use super::{Coord, Ty, TyCtx};
 use std::rc::Rc;
 
@@ -59,10 +60,92 @@ impl<C: Coordinate> Pieces<C> for FirstPiece {
 /// of a list-clause intersection ("unknown is not none"): before any sig is
 /// folded the coordinate is unconstrained -- a distinct state from proven
 /// empty. `Empty` absorbs everything folded after it.
+#[derive(Clone)]
 enum Evidence {
     Unconstrained,
     Empty,
-    Inhabited(Coord),
+    /// The meet of `types`, a sorted set of interned types.
+    Inhabited {
+        met: Met,
+        types: Vec<Factor>,
+    },
+}
+
+/// The meet of a set of factors: the type itself when the set is one type,
+/// else the meet `Meets` keeps for the set.
+#[derive(Clone)]
+pub(super) enum Met {
+    One(Ty),
+    Kept(Rc<Descr>),
+}
+
+/// One factor of a meet: an interned type, or what follows the first cell of
+/// a summary cell, which is a function of its elements and terminator.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(test, derive(Debug))]
+pub(super) enum Factor {
+    Type(Ty),
+    SummaryTails { elem: Ty, last: Ty },
+}
+
+impl Factor {
+    /// What follows a cell's first cell.
+    pub(super) fn tails_of(cell: ConsSig) -> Self {
+        match cell.tail() {
+            Some(tail) => Self::Type(tail),
+            None => Self::SummaryTails {
+                elem: cell.elem(),
+                last: cell.last(),
+            },
+        }
+    }
+
+    fn descr(self, cx: TyCtx<'_>) -> Cow<'_, Descr> {
+        match self {
+            Self::Type(ty) => Cow::Borrowed(cx.descr(&ty)),
+            Self::SummaryTails { elem, last } => Cow::Owned(summary_tails(cx, elem, last)),
+        }
+    }
+
+    fn types(self) -> impl Iterator<Item = Ty> {
+        let (first, second) = match self {
+            Self::Type(ty) => (ty, None),
+            Self::SummaryTails { elem, last } => (elem, Some(last)),
+        };
+        std::iter::once(first).chain(second)
+    }
+}
+
+impl Met {
+    /// The meet of `factors`, built once for each set of them.
+    pub(super) fn of(cx: TyCtx<'_>, mut factors: Vec<Factor>) -> Self {
+        factors.sort_unstable();
+        factors.dedup();
+        if let [Factor::Type(ty)] = factors.as_slice() {
+            return Self::One(*ty);
+        }
+        Self::Kept(cx.meets.met(cx, &factors, || {
+            factors
+                .iter()
+                .map(|factor| factor.descr(cx))
+                .reduce(|met, factor| Cow::Owned(met.intersect(&factor)))
+                .map_or_else(Descr::any, Cow::into_owned)
+        }))
+    }
+
+    pub(super) fn descr<'s>(&'s self, cx: TyCtx<'s>) -> &'s Descr {
+        match self {
+            Self::One(ty) => cx.descr(ty),
+            Self::Kept(d) => d,
+        }
+    }
+
+    fn coord(&self) -> Coord {
+        match self {
+            Self::One(ty) => Coord::Interned(*ty),
+            Self::Kept(d) => Coord::Shared(Rc::clone(d)),
+        }
+    }
 }
 
 impl Evidence {
@@ -70,26 +153,112 @@ impl Evidence {
     /// transition is a plain set intersection, so inhabited evidence degrades
     /// to `Empty` only on a genuine set fact.
     fn meet(self, cx: TyCtx<'_>, ty: Ty) -> Self {
-        let next = match self {
-            Self::Empty => return Self::Empty,
-            Self::Unconstrained => Coord::Interned(ty),
-            Self::Inhabited(prev) => Coord::Built(Box::new(prev.descr(cx).intersect(cx.descr(&ty)))),
-        };
-        if next.descr(cx).is_empty(cx) {
+        match self {
+            Self::Empty => Self::Empty,
+            Self::Unconstrained => Self::inhabited(cx, Met::One(ty), vec![Factor::Type(ty)]),
+            Self::Inhabited { met, mut types } => {
+                let Err(at) = types.binary_search(&Factor::Type(ty)) else {
+                    return Self::Inhabited { met, types };
+                };
+                types.insert(at, Factor::Type(ty));
+                let met = cx.meets.met(cx, &types, || met.descr(cx).intersect(cx.descr(&ty)));
+                Self::inhabited(cx, Met::Kept(met), types)
+            }
+        }
+    }
+
+    /// The meet of two coordinates' evidence: the meet of the union of their
+    /// sets.
+    fn meet_with(&self, cx: TyCtx<'_>, other: &Self) -> Self {
+        match (self, other) {
+            (Self::Empty, _) | (_, Self::Empty) => Self::Empty,
+            (Self::Unconstrained, Self::Unconstrained) => Self::Unconstrained,
+            (Self::Unconstrained, known) | (known, Self::Unconstrained) => known.clone(),
+            (
+                Self::Inhabited { met, types },
+                Self::Inhabited {
+                    met: theirs,
+                    types: their_types,
+                },
+            ) => {
+                let mut union: Vec<Factor> = types.iter().chain(their_types).copied().collect();
+                union.sort_unstable();
+                union.dedup();
+                let met = cx.meets.met(cx, &union, || met.descr(cx).intersect(theirs.descr(cx)));
+                Self::inhabited(cx, Met::Kept(met), union)
+            }
+        }
+    }
+
+    fn inhabited(cx: TyCtx<'_>, met: Met, types: Vec<Factor>) -> Self {
+        if met.descr(cx).is_empty(cx) {
             Self::Empty
         } else {
-            Self::Inhabited(next)
+            Self::Inhabited { met, types }
         }
     }
 
     /// The coordinate's descriptor, `top` when nothing constrained it, and
     /// `None` meaning ONLY "proven empty".
-    fn fragment(self, top: impl FnOnce() -> Descr) -> Option<Coord> {
+    fn fragment(&self, top: impl FnOnce() -> Descr) -> Option<Coord> {
         match self {
             Self::Unconstrained => Some(Coord::Built(Box::new(top()))),
             Self::Empty => None,
-            Self::Inhabited(d) => Some(d),
+            Self::Inhabited { met, .. } => Some(met.coord()),
         }
+    }
+}
+
+/// The meets of sets of factors that list clauses' positive cells ask for.
+/// A meet is a function of its set, so each is built once and kept for as
+/// long as what its types denote stays the same (`TyCtx::types_lifetime`):
+/// for good when every type is finished, until the settle ends when one is a
+/// node being settled, and not at all while a cluster is being committed.
+#[derive(Default)]
+pub(super) struct Meets {
+    lasting: super::RefCell<super::HashMap<Vec<Factor>, Rc<Descr>>>,
+    settling: super::RefCell<super::HashMap<Vec<Factor>, Rc<Descr>>>,
+    /// How many meets were built to be kept, and for which sets.
+    #[cfg(test)]
+    pub(super) builds: std::cell::Cell<usize>,
+    #[cfg(test)]
+    pub(super) sets_built: super::RefCell<super::HashSet<Vec<Factor>>>,
+}
+
+impl Meets {
+    fn met(&self, cx: TyCtx<'_>, types: &[Factor], build: impl FnOnce() -> Descr) -> Rc<Descr> {
+        let table = match cx.types_lifetime(types.iter().flat_map(|factor| factor.types())) {
+            super::recursive::AnswerLifetime::Lasting => &self.lasting,
+            super::recursive::AnswerLifetime::Settle => &self.settling,
+            super::recursive::AnswerLifetime::Commit | super::recursive::AnswerLifetime::Root => {
+                return Rc::new(build());
+            }
+        };
+        if let Some(met) = table.borrow().get(types) {
+            return Rc::clone(met);
+        }
+        #[cfg(test)]
+        self.count_build(types);
+        let met = Rc::new(build());
+        table.borrow_mut().insert(types.to_vec(), Rc::clone(&met));
+        met
+    }
+
+    #[cfg(test)]
+    fn count_build(&self, types: &[Factor]) {
+        self.builds.set(self.builds.get() + 1);
+        self.sets_built.borrow_mut().insert(types.to_vec());
+    }
+
+    /// The node ids of a settle are being taken back: forget their meets.
+    pub(super) fn end_settle(&mut self) {
+        self.settling.get_mut().clear();
+    }
+
+    /// How many meets over a settle's nodes are held.
+    #[cfg(test)]
+    pub(super) fn settling_held(&self) -> usize {
+        self.settling.borrow().len()
     }
 }
 
@@ -151,7 +320,7 @@ pub(super) fn clause_holds_empty(c: &Conj<ListSig>) -> bool {
 /// meet of their heads, of their elements and of their terminators.
 struct Fragment<'a> {
     /// `None` when the first cell ranges over all of `elem`.
-    head: Option<Cow<'a, Descr>>,
+    head: Option<Coord>,
     elem: Coord,
     last: Cow<'a, Descr>,
 }
@@ -159,7 +328,9 @@ struct Fragment<'a> {
 impl Fragment<'_> {
     /// The set the first cell ranges over.
     fn head_or_elem<'s>(&'s self, cx: TyCtx<'s>) -> &'s Descr {
-        self.head.as_deref().unwrap_or_else(|| self.elem.descr(cx))
+        self.head
+            .as_ref()
+            .map_or_else(|| self.elem.descr(cx), |head| head.descr(cx))
     }
 }
 
@@ -171,13 +342,13 @@ fn positive_fragment<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>) -> Option<Fragment<'a
     let mut last = Evidence::Unconstrained;
     for p in &c.pos {
         let cons = p.cons?;
-        if cons.head != cons.elem {
-            head = head.meet(cx, cons.head);
+        if cons.head() != cons.elem() {
+            head = head.meet(cx, cons.head());
         }
-        elem = elem.meet(cx, cons.elem);
-        last = last.meet(cx, cons.last);
+        elem = elem.meet(cx, cons.elem());
+        last = last.meet(cx, cons.last());
     }
-    let elem = elem.fragment(Descr::any)?;
+    let elem_met = elem.fragment(Descr::any)?;
     let last = last.fragment(Descr::any_terminator)?.into_cow(cx);
     let head = match head {
         Evidence::Unconstrained => None,
@@ -185,21 +356,22 @@ fn positive_fragment<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>) -> Option<Fragment<'a
         // meet with them would only restate it -- and would read a type
         // variable in both as two atoms with nothing in common.
         narrowed if c.pos.len() == 1 => {
-            let head = narrowed.fragment(Descr::any)?.into_cow(cx);
-            if head.is_empty(cx) {
+            let head = narrowed.fragment(Descr::any)?;
+            if head.descr(cx).is_empty(cx) {
                 return None;
             }
             Some(head)
         }
         narrowed => {
-            let met: Cow<'a, Descr> = Cow::Owned(narrowed.fragment(Descr::any)?.descr(cx).intersect(elem.descr(cx)));
-            if met.is_empty(cx) {
-                return None;
-            }
-            (!elem.descr(cx).diff(&met).is_empty(cx)).then_some(met)
+            let met = narrowed.meet_with(cx, &elem).fragment(Descr::any)?;
+            (!elem_met.descr(cx).diff(met.descr(cx)).is_empty(cx)).then_some(met)
         }
     };
-    Some(Fragment { head, elem, last })
+    Some(Fragment {
+        head,
+        elem: elem_met,
+        last,
+    })
 }
 
 /// Raw differences are pure in their operands once both ids are permanent.
@@ -247,11 +419,11 @@ enum CutReach {
 }
 
 fn cut_reach(cx: TyCtx<'_>, fragment: &Fragment<'_>, cut: ConsSig) -> CutReach {
-    if !cx.element_differences.is_empty(cx, &fragment.elem, cut.elem) {
+    if !cx.element_differences.is_empty(cx, &fragment.elem, cut.elem()) {
         return CutReach::Smaller;
     }
-    let covers_head = (fragment.head.is_none() && cut.head == cut.elem)
-        || fragment.head_or_elem(cx).diff(cx.descr(&cut.head)).is_empty(cx);
+    let covers_head = (fragment.head.is_none() && cut.head() == cut.elem())
+        || fragment.head_or_elem(cx).diff(cx.descr(&cut.head())).is_empty(cx);
     if covers_head {
         CutReach::Covers
     } else {
@@ -278,8 +450,8 @@ fn surviving_terminators<'f>(
     let mut rectangles: Vec<[&Descr; 2]> = Vec::new();
     for (cut, reach) in cuts {
         match reach {
-            CutReach::Covers => last = Cow::Owned(last.diff(cx.descr(&cut.last))),
-            CutReach::Rectangle => rectangles.push([cx.descr(&cut.head), cx.descr(&cut.last)]),
+            CutReach::Covers => last = Cow::Owned(last.diff(cx.descr(&cut.last()))),
+            CutReach::Rectangle => rectangles.push([cx.descr(&cut.head()), cx.descr(&cut.last())]),
             CutReach::Smaller => {}
         }
     }
@@ -325,11 +497,11 @@ pub(crate) fn list_denotation(cx: TyCtx<'_>, c: &Conj<ListSig>) -> Option<ListDe
         if matches!(reach, CutReach::Covers) {
             continue;
         }
-        let cut_elem = fragment.elem.descr(cx).intersect(cx.descr(&n.elem));
+        let cut_elem = fragment.elem.descr(cx).intersect(cx.descr(&n.elem()));
         if cut_elem.is_empty(cx) {
             continue;
         }
-        let cut_last = fragment.last.intersect(cx.descr(&n.last));
+        let cut_last = fragment.last.intersect(cx.descr(&n.last()));
         if cut_last.is_empty(cx) {
             continue;
         }
@@ -349,7 +521,7 @@ pub(crate) fn list_denotation(cx: TyCtx<'_>, c: &Conj<ListSig>) -> Option<ListDe
     Some(ListDenotation {
         holds_empty,
         non_empty: Some(NonEmptyLists {
-            head: head.map(Cow::into_owned),
+            head: head.map(|head| head.into_cow(cx).into_owned()),
             elem: elem.into_cow(cx).into_owned(),
             last: last.into_owned(),
             minus,
@@ -371,18 +543,18 @@ fn absorb_whole_cuts(cx: TyCtx<'_>, fragment: &mut Fragment<'_>, cuts: &[(ConsSi
         for (cut, _) in cuts {
             match cut_reach(cx, fragment, *cut) {
                 CutReach::Covers => {
-                    let rest = fragment.last.diff(cx.descr(&cut.last));
+                    let rest = fragment.last.diff(cx.descr(&cut.last()));
                     if !fragment.last.is_subtype(cx, &rest) {
                         fragment.last = Cow::Owned(rest);
                         moved = true;
                     }
                 }
                 CutReach::Rectangle
-                    if fragment.last.diff(cx.descr(&cut.last)).is_empty(cx)
-                        && !fragment.head_or_elem(cx).is_disjoint(cx, cx.descr(&cut.head)) =>
+                    if fragment.last.diff(cx.descr(&cut.last())).is_empty(cx)
+                        && !fragment.head_or_elem(cx).is_disjoint(cx, cx.descr(&cut.head())) =>
                 {
-                    let rest = fragment.head_or_elem(cx).diff(cx.descr(&cut.head));
-                    fragment.head = Some(Cow::Owned(rest));
+                    let rest = fragment.head_or_elem(cx).diff(cx.descr(&cut.head()));
+                    fragment.head = Some(Coord::Built(Box::new(rest)));
                     moved = true;
                 }
                 CutReach::Rectangle | CutReach::Smaller => {}
@@ -397,10 +569,10 @@ fn absorb_whole_cuts(cx: TyCtx<'_>, fragment: &mut Fragment<'_>, cuts: &[(ConsSi
 /// The first cells a subtraction takes out of the fragment: `Some(None)` when
 /// it takes them from all of `cut_elem`, and `None` when it takes none.
 fn cut_head(cx: TyCtx<'_>, fragment: &Fragment<'_>, cut: ConsSig, cut_elem: &Descr) -> Option<Option<Descr>> {
-    if fragment.head.is_none() && cut.head == cut.elem {
+    if fragment.head.is_none() && cut.head() == cut.elem() {
         return Some(None);
     }
-    let met = fragment.head_or_elem(cx).intersect(cx.descr(&cut.head));
+    let met = fragment.head_or_elem(cx).intersect(cx.descr(&cut.head()));
     if met.is_empty(cx) {
         return None;
     }
@@ -437,7 +609,7 @@ fn two_exact_cells(c: &Conj<ListSig>) -> Option<(ConsSig, ConsSig)> {
         return None;
     }
     let (a, b) = (a.cons?, b.cons?);
-    (a.tail.is_some() && b.tail.is_some()).then_some((a, b))
+    (a.tail().is_some() && b.tail().is_some()).then_some((a, b))
 }
 
 pub(crate) fn list_clause_empty(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
@@ -446,7 +618,7 @@ pub(crate) fn list_clause_empty(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
     }
     if c.has_exact_tail() {
         if let Some((a, b)) = two_exact_cells(c) {
-            return cx.descr(&a.head).is_disjoint(cx, cx.descr(&b.head))
+            return cx.descr(&a.head()).is_disjoint(cx, cx.descr(&b.head()))
                 || super::split::cell_tails(cx, a).is_disjoint(cx, &super::split::cell_tails(cx, b));
         }
         return super::split::list_clause_pieces(cx, c, &mut FirstPiece).is_continue();

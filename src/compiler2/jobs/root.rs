@@ -21,7 +21,7 @@ pub(super) fn seed_root_gates(world: &mut World, root_id: RootId) -> Vec<FactKey
     }
     let mut uses = UseCollector::new(Job::SeedRoot(root_id));
     world.require_activation_key_facts(root_id, function, &root.input, &mut uses);
-    let (_, waits) = uses.into_reads_waits();
+    let (_, waits) = uses.into_reads_waits(world);
     waits.into_iter().map(|wait| wait.into_fact()).collect()
 }
 
@@ -74,7 +74,7 @@ pub(super) fn seed_root(
     }
     let mut key_uses = UseCollector::new(Job::SeedRoot(root_id));
     world.require_activation_key_facts(root_id, root.function, &root.input, &mut key_uses);
-    let (key_reads, _) = key_uses.into_reads_waits();
+    let (key_reads, _) = key_uses.into_reads_waits(world);
     reads.extend(key_reads.into_iter().map(|read| read.into_fact()));
 
     let entry_activation = world.activation_key(root_id, root.function, &root.input);
@@ -136,16 +136,12 @@ pub(super) fn seed_root(
 ///
 /// `AnalyzeActivation` is not pushed as a follow-up: this job is itself only
 /// ever demanded by `World::demand_fact_producer`'s `Activation`/
-/// `ActivationInputs`, `ActivationAnalyzed`/`ReturnType`/`CallSiteTargets`
+/// `ActivationInputs`, `ActivationAnalyzed`/`ReturnType`
 /// arms, and every one of those arms that
 /// reaches here also demands `AnalyzeActivation` for this same activation in
 /// the very same call -- co-demanded, not chained through a push. First-run
 /// demand is genuinely pulled by whichever fact wait triggered the seed.
-pub(super) fn seed_activation(
-    world: &mut World,
-    _tel: &impl crate::telemetry::Telemetry,
-    activation: &ActivationKey,
-) -> Result<JobEffects, FatalError> {
+pub(super) fn seed_activation(world: &mut World, activation: &ActivationKey) -> Result<JobEffects, FatalError> {
     Ok(JobEffects {
         outputs: vec![
             FactKey::Activation(activation.clone()),

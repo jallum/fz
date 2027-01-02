@@ -1,0 +1,42 @@
+#---
+# purpose: "the name in %name{} may be an unquote, a macro call or an attribute: it names the module the expression expands to, in a literal and in a pattern"
+# oracle: self
+# oracle.stamp: 7d357dad8512c1e2
+#---
+defmodule P do
+  defstruct x: 1
+end
+
+defmodule G do
+  defmacro build(m, x), do: quote(do: %unquote(m){x: unquote(x)})
+  defmacro known(), do: quote(do: %unquote(P){x: 8})
+  defmacro name(), do: P
+  defmacro show(m), do: quote(do: IO.inspect %unquote(m){x: 9})
+
+  defmacro x_of(m, v) do
+    quote do
+      case unquote(v) do
+        %unquote(m){x: x} -> x
+        _ -> :no
+      end
+    end
+  end
+end
+
+defmodule T do
+  require G
+  @p P
+
+  def built(), do: {G.build(P, 5), G.known()}
+  def matched(), do: {G.x_of(P, %P{}), G.x_of(P, 1)}
+  def shown(), do: G.show(P)
+  def called(), do: %G.name(){x: 3}
+  def attribute(), do: %@p{x: 4}
+  def read(%@p{x: x}), do: x
+end
+
+IO.inspect(T.built())
+IO.inspect(T.matched())
+IO.inspect(T.called())
+IO.inspect({T.attribute(), T.read(T.attribute())})
+T.shown()

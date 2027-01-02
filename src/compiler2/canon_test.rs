@@ -213,7 +213,7 @@ fn canon_is_faithful_over_the_full_arena_of_both_target_fixtures() {
 /// where the literal is minted, the key's addressed variables (`a2_p0`) once a
 /// key arrow holds it, and a contract's instantiation where a contract met it.
 /// Each view is its own id. Interning every literal at its own variables loses
-/// the contract instantiations that `callable_value_clauses` and contract
+/// the contract instantiations that `callable_clauses` and contract
 /// application read; letting literal inclusion compare surfaces separates the
 /// minted and the addressed views of one value, which then cannot flow between
 /// a body and its key (fixture 01143 and the distiller fail on every path). A
@@ -242,11 +242,11 @@ fn duplicate_ceiling(number: u32) -> usize {
     }
 }
 
-/// The measured display hole, pinned directly: the lattice distinguishes three
-/// list forms and `Types::display` renders two of them identically as `[T]`.
-/// A canonical form that inherited that would report two different types equal.
+/// The lattice distinguishes three list forms -- `[]`, a list that may be
+/// empty, and one that may not -- and so does the canonical form: one that
+/// conflated them would report two different types equal.
 #[test]
-fn canon_distinguishes_the_three_list_forms_display_conflates() {
+fn canon_distinguishes_the_three_list_forms() {
     let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
     let (empty, possibly_empty, non_empty) = {
         let types = compiler.types_mut_for_test();
@@ -258,11 +258,6 @@ fn canon_distinguishes_the_three_list_forms_display_conflates() {
     let labels = |fn_id| function_label(world, FunctionId::from_closure_target(fn_id));
     let mut canon = TyCanon::new(&labels);
 
-    assert_eq!(
-        types.display(&possibly_empty),
-        types.display(&non_empty),
-        "the display hole this test guards against must still be present"
-    );
     let rendered: Vec<String> = [empty, possibly_empty, non_empty]
         .iter()
         .map(|ty| canon.render(types, *ty).to_string())
@@ -448,7 +443,11 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
         ),
         (
             562, // mailbox_closure_each
-            36,
+            // `Enum.each([], double)` hands its lambda to `:lists.foldl` over
+            // an empty list, whose trimmed `case` wins only the `[]` arm: no
+            // walk enters the `[h | t]` entry and no run reaches it, so nothing
+            // calls the lambda and no `each_step` stands behind it.
+            34,
         ),
         (
             563, // mailbox_closure_reduce
@@ -462,8 +461,10 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
             // reachable `==` clauses emit: `fz_op_eq_ii`, `fz_op_eq_fi` and
             // the `any`/`any` `fz_op_eq`. `spawn` hands its closure to the
             // runtime as it is, so no wrapper lambda or handler specialization
-            // stands beside each spawned closure.
-            27,
+            // stands beside each spawned closure. A dispatch join merges rows
+            // that differ in one input, so `fz_op_eq/2`'s `binary` and other-term
+            // rows over an `int` reach it as one.
+            26,
         ),
         (
             571, // enum_predicate_search
@@ -597,81 +598,13 @@ fn sibling_specializations_are_ordered_by_canonical_inputs_not_interning_order()
     }
 }
 
-/// The four lenses the fz-kdt.106 review measured schedule confluence on:
-/// `00571_enum_predicate_search`, `00420_enum_take_drop_split`,
-/// `00183_enum_take_list_range` and `00567_fz_f98_range_map_converges`.
-const LENSES: [u32; 4] = [571, 420, 183, 567];
-
-/// fz-kdt.106: the schedule may not decide what gets specialized.
-///
-/// `ACTIVATION_INPUT_ROW_BUDGET` is the ONE place where a correlated-input row
-/// set stops being a function of what the callers published: past the budget
-/// the antichain widens to its column-wise join, and which side of the cliff a
-/// row set lands on is a function of how many rungs of ascent history happened
-/// to have arrived — which is the agenda's business, not the program's. On
-/// `enum_predicate_search` at base that is exactly what happened: FIFO
-/// accumulated ten rows (seven of them one caller's ladder) and collapsed to a
-/// single wide row, minting fourteen specializations keyed on
-/// `int | :false | :ok | :true` that LIFO's lucky eight-row set never mints.
-///
-/// With the ladders absorbed the budget stops firing on real programs, and a
-/// row set that never collapses is a function of its publishers alone. Zero
-/// collapses is therefore the schedule-confluence claim, asserted on the
-/// production path through the event the compile emits.
-///
-/// Each lens is driven to its NATIVE program, the door the rest of this gate
-/// drives. The earlier BACKEND door reports identically — measured at base,
-/// `enum_predicate_search` 28 and `00420_enum_take_drop_split` 30 either way —
-/// because the collapses all happen in the analysis both doors share; the
-/// choice is a matter of matching the gate, not of coverage. RED at base on
-/// two of the four at those counts. The byte-for-byte half is
-/// `the_backend_plan_is_the_same_whichever_order_the_agenda_pops_jobs`, which
-/// compiles each lens under both orders.
-/// `enum_predicate_search` has ONE dispatch whose two distinguishable arms could swap
-/// with the schedule that settled them, 28 lines apart; it is closed by seating the arm
-/// whose surface COVERS its sibling's ahead of it, whichever order the two arrived in
-/// (`callsite_dispatch::specificity_order`). Its executable COUNT is
-/// schedule-independent too (204 under both), which is what this gate pins.
-///
-/// `enum_map_family` is schedule-stable: the callable-flow construction wrapper has one
-/// canonical typed activation edge order. TWO corpus fixtures still move and are not this
-/// gate's business:
-/// `00277_enum_tier0_fixture` (fz-kdt.107's dispatch-twin class plus a structural free-var
-/// tie whose fallback to `TypeVarId` mint order is itself schedule-visible, fz-kdt.161) and
-/// `dead_closure_capture_empty_list` (fz-kdt.120's return-precision residue).
-///
-/// The budget itself STAYS — it is what makes termination a theorem rather
-/// than a property of lucky inputs. A collapse after this change would be
-/// genuine correlation width, and worth the ticket it would earn.
-#[test]
-fn correlated_input_rows_never_reach_the_widening_budget_on_the_lenses() {
-    for number in LENSES {
-        let drive = Drive::fixture(number);
-        let capture = crate::telemetry::Capture::new();
-        capture.install(drive.telemetry(), &["fz", "compiler2", "activation_inputs"]);
-        let settled = drive.dump_stage(DumpStage::Native);
-        let name = settled.fixture_path().to_string();
-
-        let collapses = capture
-            .find(&["fz", "compiler2", "activation_inputs", "budget_collapsed"])
-            .iter()
-            .map(|event| match event.measurements.get("collapses") {
-                Some(crate::telemetry::Value::U64(collapses)) => *collapses,
-                other => panic!("{name}: a budget-collapse event must carry a count: {other:?}"),
-            })
-            .sum::<u64>();
-        assert_eq!(
-            collapses, 0,
-            "{name}: a correlated-input row set widened past its budget, so what the compile \
-             specializes is a function of the agenda and not of the program",
-        );
-    }
-}
-
-/// Fixtures whose backend plan once moved with the agenda's order, and the
-/// four lenses above: the smallest module-value call whose callees are
-/// prepared together, ten calls past the input-row budget, the unnameable
-/// module list of an undefined `message/1`, and the schedule-stable programs.
+/// Fixtures whose backend plan once moved with the agenda's order: the
+/// smallest module-value call whose callees are prepared together, ten calls
+/// that hand one activation ten rows, the four programs the fz-kdt.106 review
+/// measured schedule confluence on (`00571_enum_predicate_search`,
+/// `00420_enum_take_drop_split`, `00183_enum_take_list_range`,
+/// `00567_fz_f98_range_map_converges`), the unnameable module list of an
+/// undefined `message/1`, and the schedule-stable programs.
 /// Each is compiled under fifo, lifo and every seed in `AGENDA_SEEDS`.
 const ORDER_FREE_PLANS: [u32; 9] = [1297, 1298, 571, 420, 183, 567, 1574, 795, 796];
 

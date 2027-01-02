@@ -297,9 +297,9 @@ impl<'a> TyCanon<'a> {
                 c,
                 |this, cx, sig| {
                     if let Some(cons) = sig.cons
-                        && let Some(tail) = cons.tail
+                        && let Some(tail) = cons.tail()
                     {
-                        let cell = format!("cons({}, {})", this.body(cx, cons.head), this.body(cx, tail));
+                        let cell = format!("cons({}, {})", this.body(cx, cons.head()), this.body(cx, tail));
                         return if sig.empty {
                             format!("empty_list() | {cell}")
                         } else {
@@ -330,11 +330,11 @@ impl<'a> TyCanon<'a> {
         };
         let (elem, last, first) = match c.pos.as_slice() {
             [ListSig { cons: Some(only), .. }] if c.neg.is_empty() => (
-                self.body(cx, only.elem).to_string(),
-                self.terminator_suffix(cx, cx.descr(&only.last), Some(only.last)),
-                match only.head == only.elem {
+                self.body(cx, only.elem()).to_string(),
+                self.terminator_suffix(cx, cx.descr(&only.last()), Some(only.last())),
+                match only.head() == only.elem() {
                     true => String::new(),
-                    false => format!("; head {}", self.body(cx, only.head)),
+                    false => format!("; head {}", self.body(cx, only.head())),
                 },
             ),
             _ => (

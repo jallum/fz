@@ -155,7 +155,7 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
     }
     if d.lists.iter().flat_map(|clause| &clause.pos).any(|sig| {
         sig.cons
-            .is_some_and(|cons| cons.tail.is_some() || cons.head != cons.elem)
+            .is_some_and(|cons| cons.tail().is_some() || cons.head() != cons.elem())
     }) {
         bits |= HAS_FORGETTABLE_LIST_HEAD;
     }
@@ -226,7 +226,7 @@ fn spine_bits(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> u16 {
             bits &= BOUNDED_SPINE;
         }
         if let Some(cons) = sig.cons {
-            let Some(tail) = cons.tail else { return 0 };
+            let Some(tail) = cons.tail() else { return 0 };
             bits &= child_attrs(tail).0;
             if sig.empty {
                 bits &= FINITE_SPINE | BOUNDED_SPINE;

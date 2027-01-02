@@ -17,13 +17,14 @@
 //! The answer is per executable, because the executable's key decides which
 //! clauses the body keeps.
 
-use super::super::artifact::{BorrowedParams, MaterializedExecutable};
+use super::super::artifact::MaterializedExecutable;
 use super::super::body::{
-    ControlEntryId, LoweredBody, LoweredClause, LoweredEntry, LoweredStep, LoweredTail, SubjectOriginRoot,
-    SubjectOwner, ValueId, ValueRole, outcome_argument_subjects, step_used_values, tail_used_values,
+    ControlEntryId, LoweredClause, LoweredStep, LoweredTail, ValueId, ValueRole, step_used_values, tail_used_values,
 };
 use super::super::identity::ExecutableKey;
-use crate::fast_hash::HashMap;
+use super::super::param_set::ParamSet;
+use super::super::pruned_body::PrunedBody;
+use crate::fast_hash::{HashMap, HashSet};
 
 /// The parameters of `materialized` that are only read. `callee_borrowed`
 /// answers whether a callee's parameter is borrowed; a parameter handed to a
@@ -31,9 +32,9 @@ use crate::fast_hash::HashMap;
 pub(crate) fn borrowed_params(
     materialized: &MaterializedExecutable,
     callee_borrowed: impl Fn(&ExecutableKey, usize) -> bool,
-) -> BorrowedParams {
+) -> ParamSet {
     let Some(uses) = param_uses(materialized) else {
-        return BorrowedParams::ALL;
+        return ParamSet::ALL;
     };
     uses.iter()
         .enumerate()
@@ -41,7 +42,7 @@ pub(crate) fn borrowed_params(
             ParamUse::Escapes => false,
             ParamUse::Reads { passes } => passes.iter().all(|(callee, at)| callee_borrowed(callee, *at)),
         })
-        .fold(BorrowedParams::default(), |mask, (position, _)| mask.with(position))
+        .fold(ParamSet::default(), |mask, (position, _)| mask.with(position))
 }
 
 /// What the body alone shows of one parameter.
@@ -61,21 +62,22 @@ fn param_uses(materialized: &MaterializedExecutable) -> Option<Vec<ParamUse>> {
     if materialized.extern_wire.is_some() {
         return None;
     }
-    let LoweredBody::Clauses { clauses, entries, .. } = &materialized.body;
+    let body = &materialized.body;
+    let clauses = &body.clauses;
     let arity = clauses.iter().map(|clause| clause.params.len()).max().unwrap_or(0);
     let mut walk = ParamWalk {
         uses: vec![ParamUse::Reads { passes: Vec::new() }; arity],
         position_of: HashMap::default(),
     };
-    for (index, clause) in clauses.iter().enumerate() {
+    for clause in clauses {
         for (position, value) in clause.params.iter().enumerate() {
             walk.position_of.insert(*value, position);
         }
-        walk.head_bindings(&materialized.body, index as u32, clause);
+        walk.head_bindings(body, clause);
     }
-    let diverging = diverging_entries(materialized, entries);
-    for (index, entry) in entries.iter().enumerate() {
-        if diverging[index] {
+    let diverging = diverging_entries(materialized);
+    for (id, entry) in &body.entries {
+        if diverging.contains(&id) {
             continue;
         }
         entry.steps.iter().for_each(|step| walk.step(step));
@@ -87,28 +89,36 @@ fn param_uses(materialized: &MaterializedExecutable) -> Option<Vec<ParamUse>> {
 /// The entries whose every path ends in a raise or a call that never returns:
 /// their result is `none`, so control never leaves them for the caller's
 /// continuation, and what they do with a parameter is not an escape.
-fn diverging_entries(materialized: &MaterializedExecutable, entries: &[LoweredEntry]) -> Vec<bool> {
-    let mut diverges = vec![false; entries.len()];
+fn diverging_entries(materialized: &MaterializedExecutable) -> HashSet<ControlEntryId> {
+    let mut diverges = HashSet::default();
     loop {
-        let grown = (0..entries.len())
-            .filter(|index| !diverges[*index] && tail_diverges(materialized, &entries[*index].tail, &diverges))
+        let grown = materialized
+            .body
+            .entries
+            .iter()
+            .filter(|(id, entry)| !diverges.contains(id) && tail_diverges(materialized, &entry.tail, &diverges))
+            .map(|(id, _)| id)
             .collect::<Vec<_>>();
         if grown.is_empty() {
             return diverges;
         }
-        grown.into_iter().for_each(|index| diverges[index] = true);
+        diverges.extend(grown);
     }
 }
 
-fn tail_diverges(materialized: &MaterializedExecutable, tail: &LoweredTail, diverges: &[bool]) -> bool {
-    let entry_diverges = |entry: &ControlEntryId| diverges[entry.as_u32() as usize];
+fn tail_diverges(
+    materialized: &MaterializedExecutable,
+    tail: &LoweredTail,
+    diverges: &HashSet<ControlEntryId>,
+) -> bool {
+    let entry_diverges = |entry: &ControlEntryId| diverges.contains(entry);
     match tail {
         LoweredTail::Unreachable => true,
         LoweredTail::If {
             then_entry, else_entry, ..
         } => entry_diverges(then_entry) && entry_diverges(else_entry),
         LoweredTail::Try { body, handler, .. } => entry_diverges(body) && entry_diverges(handler),
-        LoweredTail::Dispatch { dispatch, .. } => dispatch.successors().all(|entry| entry_diverges(&entry)),
+        LoweredTail::Dispatch { dispatch, .. } => dispatch.targets().all(|entry| entry_diverges(&entry)),
         LoweredTail::DirectCall { callsite, .. } | LoweredTail::ClosureCall { callsite, .. } => materialized
             .call_edges
             .get(callsite)
@@ -139,12 +149,9 @@ impl ParamWalk {
     /// parameter's. A binding of a part is a value derived from the parameter,
     /// which this analysis does not follow: that parameter escapes. A head
     /// that only tests a parameter binds nothing and leaves it as it was.
-    fn head_bindings(&mut self, body: &LoweredBody, clause_index: u32, clause: &LoweredClause) {
+    fn head_bindings(&mut self, body: &PrunedBody, clause: &LoweredClause) {
         for argument in clause.arguments.iter() {
-            let (root, path) = body.dispatch_subject_origin(SubjectOwner::Clause(clause_index), argument.subject);
-            let SubjectOriginRoot::Value(root) = root else {
-                unreachable!("a clause's head reads the function's parameters")
-            };
+            let (root, path) = body.clause_subject_origin(clause, argument.subject);
             let Some(position) = self.position_of.get(&root).copied() else {
                 continue;
             };
@@ -184,7 +191,7 @@ impl ParamWalk {
                 bindings,
                 dispatch,
             } => {
-                let binds_a_part = outcome_argument_subjects(&dispatch.outcomes).next().is_some();
+                let binds_a_part = dispatch.argument_subjects().next().is_some();
                 for input in inputs {
                     if binds_a_part || dispatch.map_base.is_some() {
                         self.escape(input);

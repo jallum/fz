@@ -1,8 +1,7 @@
 #---
 # purpose: a struct, a tuple of 8200 fields built at run time and a literal tuple of 8200 fields keep their fields through a collection and a send and back
-# kind: run
 # oracle: self
-# oracle.stamp: b1a5598731a59009
+# oracle.stamp: 76992c588d7813b3
 #---
 #
 # A struct's header holds its field count, wide enough for any struct that can

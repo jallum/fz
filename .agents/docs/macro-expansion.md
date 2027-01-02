@@ -130,34 +130,41 @@ macro's expansion (`macro.run_discarded`) is discarded with what it printed and 
 once the wait ends, so a side effect before a wait still happens once.
 
 A module-body item that is not a definition is such an expression too: a
-`ScopeForm::Statement` (a literal) or an item call that is bound to no macro
+`ScopeForm::Statement` (an atom, a list) or an item call that is bound to no macro
 (`IO.puts("hi")`, `{a, b} = pair`, `Enum.each(...)`) goes to
 `ScopeSession::apply_statement`, which runs it with `Evaluation::Run`: the
-evaluator's value is `nil`, so what the expression evaluates to need not be
-code. Fixtures `02390` and `02391` hold the running.
+evaluator gives the expression's value to `_` and answers `nil`, so what the
+expression evaluates to need not be code. A number, a string, a variable or an
+attribute read (`@a`) is a `ScopeForm::Bare`. A literal has nothing to run; a
+variable runs, so that one nothing binds is an error, and an attribute runs, so
+that one never set warns.
+Fixtures `02390` and `02391` hold the running.
 
 A variable a body expression binds is a variable of the body code after it,
 as in Elixir. `apply_statement` reads the names of the statement
 (`definition_time::names_of`, from the scope walk `jobs::block_names`: the
 names it reads and the names it leaves bound) and, when the statement binds
 any, evaluates it with `Evaluation::Bind`, whose macro value is
-`Macro.escape` of the list of those variables. `ScopeSession::body_bindings`
-keeps each name with that quoted value, a later binding of a name replacing
-the earlier. Every later `evaluate_at_definition` (a statement, an attribute
+`Kernel.Utils.body_values` of the list of those variables.
+`ScopeSession::body_bindings` keeps each variable (an `ast::Var`: its name and
+its context) with that quoted value, a later binding of a variable replacing
+the earlier. A variable a macro's `quote` binds is therefore read by the rest of
+that expansion, and by neither the caller nor another expansion. Every later `evaluate_at_definition` (a statement, an attribute
 value, a `defstruct` field list, a documentation attribute, an `unquote`
 fragment) prepends `name = <value>` to its evaluator's body for each body
 variable its expression reads, and only those. A body variable is not a
 variable of a `def` body, which stays `lower/unbound` as in Elixir. A value
-that `Macro.escape` cannot write as code (an anonymous function) cannot be
-carried and refuses the module with `Macro.escape`'s words; a remote capture
-`&Mod.fun/n` can. The value travels as code, not as an argument, because a
+that `Macro.escape` cannot write as code (an anonymous function, a pid) is
+carried as code that raises `Macro.escape`'s error, so it refuses the module
+where an expression reads the variable, and not when nothing does (Elixir
+carries the value itself); a remote capture `&Mod.fun/n` can be carried. The value travels as code, not as an argument, because a
 macro's result is validated and stamped as quoted syntax and a later
 evaluator is another program. The run-once entry of an evaluator is therefore
 keyed on its expression and on the binding values it carries
 (`World::definition_time_evaluator`), so an edited callee of a body variable
 reaches the attributes computed from it.
 A nested `defmodule` does not see the enclosing body's variables (Elixir does): its session starts with no bindings.
-Fixture `02392` holds the carrying.
+Fixtures `02392` and `02577` hold the carrying.
 
 A macro of the module being defined is not callable from a definition-time
 expression (a body statement, an attribute value, an `unquote` fragment): the
@@ -172,16 +179,29 @@ A `def`, `defp`, `defmacro` or `defmacrop` clause with an `unquote` outside any
 `quote` is a fragment (`ScopeForm::Fragment`, built by `build_fragment_form`),
 as in Elixir: the `unquote` runs in the module body and its value is spliced
 in as quoted code, in the name, a parameter or the body. The walk evaluates it
-with the definition-time evaluator (`definition_time::Evaluation::Quote`, the
-one `defstruct` defaults use), whose body is `quote do <the clause> end`, so a
-quote's own `unquote` does the splicing. The evaluator runs with the module as
+with the definition-time evaluator (`definition_time::Evaluation::Fragment`),
+whose body is one call the source cannot spell (`FRAGMENT_HEAD`) around the
+clause. It decodes to the same `Expr::Quote` a `quote` does, so the same walk
+does the splicing, with `QuoteForm::Fragment` in place of `QuoteForm::Quote`:
+
+- A `quote` builds a macro's code. Its variables take the quote's context, its
+  calls record what the scope imports, its nodes lose their places in the
+  source, and each `unquote` is checked to be quoted code.
+- A fragment is the definition as written, as with Elixir's
+  `Macro.escape(clause, unquote: true)`. Its variables stay the source's own,
+  so `var!(x)` in a macro reaches a parameter `x`, and the warnings about them
+  are given, each where its variable stands. Nothing is recorded.
+
+The evaluator runs with the module as
 walked so far and the body variables its `unquote`s read. `apply_fragment` reads the result
 as a written clause and publishes it like one, and a result that is not
 quoted code is refused with `macro/invalid-quoted-expr`. A fragment whose name
 is a literal (`unquote(:true)`) reserves it with the body's other names
 (`FragmentHead`); a computed name is bound once the fragment has run. Any atom
 spelled as a word names a function this way, `true` and `:"a b"` included.
-Fixture `01932` holds fragments in a name, a pattern, a body and a macro.
+Fixture `01932` holds fragments in a name, a pattern, a body and a macro,
+`02581` and `02582` whose variables a fragment's are, and `02583` the check a
+`quote` in a module body makes.
 
 An `unquote` inside a `quote` in a function body is expanded like any other
 expression, so `@name` reads and macro calls in it resolve; an `unquote` in a
@@ -293,10 +313,12 @@ differently because one is constant and one varies per call.
 
 `__ENV__` is projected where it is read. `FunctionSourceExpander` answers
 `QuotedExpansionCtx::environment_splice` for `__ENV__` with the env of the
-scope at that position (`project_env_value(scope, Definition)`, cached per
-`Namespace`), so an `alias` earlier in the body shows in `__ENV__.aliases` and
+scope at that position and the place the name is written (`env_at`, cached per
+`Namespace` and `CallSite`), so an `alias` earlier in the body shows in
+`__ENV__.aliases`, `__ENV__.line` is the line of the name and
 `__ENV__.function` is the definition itself. `__MODULE__` is the module's atom
-the same way. The env is a `%Macro.Env{}` (below). (`decode_expr` decodes a raw
+the same way, and `__DIR__` is the directory of the file the name is written in
+(`CallSite::directory`). Fixture `02578` holds `__DIR__`. The env is a `%Macro.Env{}` (below). (`decode_expr` decodes a raw
 map value as a map literal, so the spliced env map decodes as source.) Neither
 is bound in the namespace.
 
@@ -350,7 +372,7 @@ defaults only to raise an exception of that struct. The `Macro.Env` module (`lib
 | --- | --- |
 | `module`, `function` | the scope's module (its atom, as `__MODULE__`; `nil` outside a module) and function (`{name, arity}` or `nil`) |
 | `context` | the expansion context: `nil`, `:match` or `:guard` |
-| `file`, `line` | where the macro call is written (`__CALLER__`) or the definition is (`__ENV__`); `"nofile"` and `0` with no source position (`CallSite::locate`) |
+| `file`, `line` | where the macro call (`__CALLER__`) or the name (`__ENV__`) is written, the file by the name its source was submitted with, which the CLI makes its absolute path (messages show `SourceMap::display_name`, relative to the working directory); `"nofile"` and `0` with no source position (`CallSite::locate`) |
 | `aliases` | `[{Short, Full}]` for each module the namespace binds under a name that is not its own, in the order written |
 | `functions`, `macros` | `[{Module, [{name, arity}]}]` for each callable the namespace binds that another module owns, modules and pairs sorted |
 | `requires` | the modules the namespace `require`s, macros or not, plus those it imports from, sorted |
@@ -536,6 +558,20 @@ atom; `alias A.{B, C}` is the last module's atom. The clause head, guard
 included, expands in the scope the def was written in, so a body import never
 reaches it.
 
+`walk_body_statements`, which both a body's block and a macro result standing
+as a statement go through, also warns, in Elixir's words, about a line that is
+not the last and does nothing: `lower/unused-literal` for a number or a string,
+`lower/no-effect` for a variable or an attribute read. `warn_without_effect`
+judges the statement as it was written, so a macro call that answers one of
+these does not warn. A variable must also still be one after expansion, which
+`__MODULE__` is not. `read_surface` reads a module body's own literal, variable
+or attribute read as `ScopeForm::Bare`, which `apply_bare` warns about unless it
+is the last item. Fixtures `02572` to `02575` and `02579` hold these.
+
+A quoted literal carries no position, so the warning points at its block, at
+the module, or at the call when a macro built the block. Two equal literals in
+one block therefore give one warning, where Elixir gives two.
+
 - Lowering reads only the definition's scope, so a call resolved through a
   body `import`, or an `imports:` entry (see
   [quoted-source.md](quoted-source.md)) naming a function lowering's plain-name
@@ -567,9 +603,8 @@ either holds a required-macro entry for it or holds any binding from its module
 (`World::macro_callable_remotely`). Both live in the lexical namespace, so a
 `require` or `import` covers its own scope and no sibling.
 
-- `require Helpers` binds a required-macro entry per selected exported macro. An
-  exact `only:` list can reserve those identities before the provider interface
-  is ready; `except:` removes the denied ones. A required-macro entry binds no
+- `require Helpers` binds a required-macro entry per selected exported macro:
+  the ones `only:` lists, or all but the ones `except:` denies. A required-macro entry binds no
   name: name lookups never meet it.
 - `import Helpers` in any shape (`only:`, `except:`, neither) binds callables of
   `Helpers`, and any such binding makes every macro of `Helpers` callable by
@@ -710,8 +745,8 @@ a node's metadata is always part of a constant.
     - `define_args`: the `Macro.Env` argument of `Fz.Compiler.define(source,
       env)`, which fz carries inside the AST (the same argument
       `is_compiler_define_call` exempts from the compile-time check);
-    - `quotes_unquote_fragment`: the quote a definition-time evaluator runs
-      (see "Unquote Fragments"), judged by the lexical owner's source name.
+    - `QuoteForm::Fragment`: a definition that holds an `unquote` (see "Unquote
+      Fragments"). A `quote` the source writes in a module body is checked.
       Elixir never calls `unquote/1` for a fragment, and the expander refuses an
       invalid fragment value with `macro/invalid-quoted-expr`.
   - binds an atom-headed call to its callable through
@@ -929,7 +964,7 @@ One subtle but important lifetime rule lives here:
   at long shared-binary payloads nested inside the source graph
 
 That rule is what keeps forwarded whole-module source fragments with long
-`@doc` payloads readable after macro execution.
+strings readable after macro execution.
 
 That same-heap transport is the central data contract:
 

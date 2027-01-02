@@ -104,35 +104,34 @@ fn building_a_macro_that_calls_a_helper_runs_one_product_drive() {
         .into_iter()
         .find(|e| e["metadata"]["canon"] == "m/0")
         .expect("the program compiles m/0")["metadata"]["function_id"];
-    let evaluations = named(&events, &["pull", "product", "evaluated"])
-        .into_iter()
-        .filter(|e| {
-            let p = &e["metadata"]["product"];
-            p["kind"] == "materialized_executable" && &p["function_id"] == macro_id
-        })
-        .collect::<Vec<_>>();
-    let first = evaluations.first().expect("the macro needs a materialized body");
-    let next = evaluations.get(1).expect("the waiting macro body resumes");
-    let position = |event: &serde_json::Value| events.iter().position(|e| std::ptr::eq(e, event)).unwrap();
-    let entry = &first["metadata"]["product"];
     assert!(
-        first["metadata"]["outcome"]["wait_kinds"]
-            .as_array()
-            .unwrap()
+        named(&events, &["pull", "product", "requested"])
             .iter()
-            .any(|k| k == "ReturnType")
+            .all(|event| event["metadata"]["product"]["kind"] != "materialized_executable"),
+        "materialization is demanded through the fact engine"
     );
+    let (position, job) = events
+        .iter()
+        .enumerate()
+        .find_map(|(index, event)| {
+            let job = &event["metadata"]["completion"];
+            (job["kind"] == "DeriveMaterializedExecutable" && &job["function_id"] == macro_id).then_some((index, job))
+        })
+        .expect("the macro needs a materialized body");
     assert!(
-        events[position(first) + 1..position(next)]
+        named(&events[..position], &["work_graph", "quiesced"])
             .iter()
-            .any(|e| e["metadata"]["step"]["movements"]
-                .as_array()
-                .is_some_and(|moves| moves.iter().any(|m| m["kind"] == "ReturnType"
-                    && m["root_id"] == entry["root_id"]
-                    && &m["function_id"] == macro_id
-                    && m["arrow"] == entry["arrow"]
-                    && m["settled"] == true))),
-        "the macro body was requested again before its return settled"
+            .flat_map(|event| event["metadata"]["step"]["wakes"].as_array().unwrap())
+            .any(|wake| {
+                let woken = &wake["job"];
+                wake["cause"]["kind"] == "ActivationAnalyzed"
+                    && wake["cause"]["use"] == "settled"
+                    && woken["kind"] == "DeriveExecutableFacts"
+                    && ["root_id", "function_id", "arrow", "need"]
+                        .iter()
+                        .all(|field| woken[*field] == job[*field])
+            }),
+        "settling the macro's analysis must wake its facts producer before its body is derived"
     );
     assert!(Command::new(&*executable).status().unwrap().success());
 }

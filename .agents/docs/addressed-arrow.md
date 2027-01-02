@@ -100,7 +100,8 @@ signatures build byte-identical arrows.
 
 `TypeVarId` carries its KIND in its top bit, with no out-of-band lookup. Bit 31
 SET means a structural address (minted by `address_id`); bit 31 CLEAR means a
-free var — a closure-surface var (`closure_var_id`, `fn_id*64+pos`), a resolver
+free var — a closure-surface var (`closure_var_id`: each function owns one slot
+per argument it can take, `MAX_ARITY` = 255, then one for its return), a resolver
 encounter var, or a typedef param. The two kinds densely overlap the low range
 otherwise (`closure_var_id(0,0) == 0 ==` the first address), so the tag is what
 lets display render `a0`/`r0` for addresses and `αN` for free vars without
@@ -118,7 +119,7 @@ and equality are untouched: alpha-equivalent arrows still fold to one identity,
 first-occurrence ids as raw material, then addresses the whole spec scope in one
 pass: `address_arrow_with_env(&params, result)` returns the canonical arrow plus
 an `original-id -> address-id` map. Names and bounds re-key through that map —
-the `when`-clause bounds become an address-keyed `HashMap<TypeVarId, Ty>` — so
+the `when`-clause bounds become an address-keyed `BTreeMap<TypeVarId, Ty>` — so
 nothing escapes un-addressed. Source contracts (`ContractArrow`) are therefore
 *born* canonical: two alpha-equivalent specs intern byte-identical.
 
@@ -240,9 +241,8 @@ position at a time and merging it in — lowers by union, uppers by meet. A
 position's WITNESS is its ARGUMENT: what the call actually supplied there, never
 the pattern restated. An uninhabited argument is a row no call can supply and is
 `Invalid`; ground disjointness is the structural gate's job, at the end of the
-walk. Five behaviors live here that the boolean subsumption surface
-(`key_subsumes_with`) cannot express, and are the reason contract matching is
-this calculator rather than that one:
+walk. Five behaviors live here that a yes-or-no subtype test cannot express, and
+are the reason contract matching is a calculator of its own:
 
 1. the `Known`/`Underconstrained`/`Invalid` trichotomy, not a bool;
 2. union-on-rebind (`merge_subst_union`) — a variable binding several witnesses
@@ -445,7 +445,7 @@ comparison of normalized forms.
   activation churn — alpha-equivalent signatures are one object.
 - **Cross-scope is the calculator.** When a generic caller threads its *own*
   `a1` into a callee's slot, the namespaces differ; compatibility is consistent-Σ
-  subsumption (`key_subsumes_with` / `match_arrow`), exactly as hard as it
+  subsumption (`match_arrow`), exactly as hard as it
   truly is.
 
 Names (`a`, `t`) and bounds (`when a: number`) are an ephemeral resolution

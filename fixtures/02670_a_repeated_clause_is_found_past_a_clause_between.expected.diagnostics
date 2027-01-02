@@ -1,0 +1,21 @@
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 7 matches the same pattern as this clause
+  --> fixtures/02670_a_repeated_clause_is_found_past_a_clause_between.fz:4:3
+   |
+4 |   def tagged({:a, 1}), do: :third
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unreachable
+   |
+
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 12 matches the same pattern as this clause
+  --> fixtures/02670_a_repeated_clause_is_found_past_a_clause_between.fz:9:3
+   |
+9 |   def named("a"), do: :third
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^ unreachable
+   |
+
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 19 matches the same pattern as this clause
+  --> fixtures/02670_a_repeated_clause_is_found_past_a_clause_between.fz:16:7
+   |
+16 |       1 -> :third
+   |       ^^^^^^^^^^^ unreachable
+   |
+

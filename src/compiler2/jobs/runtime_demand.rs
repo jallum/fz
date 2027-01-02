@@ -8,20 +8,22 @@ use super::super::body::{
     CallArg, CallInputMode, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DeliveredValueSource,
     DirectCallee, LoweredBody, LoweredEntry, LoweredStep, LoweredTail, SubjectOwner, ValueId,
 };
-use super::super::callsite_dispatch::dispatch_stress;
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, settled_uses};
-use super::super::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed, walk_entries};
+use super::super::entry_walk::{EnterResult, Entered, EntriesWalked, EntryWalk, ResumeResult, Resumed, walk_entries};
 use super::super::executable_facts::{
     ExecutableFacts, LocalCallableProducer, RuntimeDemandFacts, project_missing_runtime_demand_types,
 };
 #[cfg(test)]
 use super::super::executable_facts::{TransportOrigin, collect_value_origins};
-use super::super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
-use super::super::incoming_inputs::{IncomingInputRole, IncomingInputSource, IncomingInputSources, InputSlot};
+use super::super::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId};
+use super::super::incoming_inputs::{
+    IncomingInputRole, IncomingInputSource, IncomingInputSources, InputSlot, ReturnReceiver, ReturnReceivers,
+};
+use super::super::pruned_body::as_run;
 use super::super::semantic::{
-    CallSiteSummary, CallableConstructionTargetKey, CallableDemand, CallableFlowEdge, CallableFlowFact,
-    CallableSurface, CallableTarget, ExecutableRuntimeDemand, RuntimeDemand, ShapeDemand, TargetDemandContribution,
-    callee_check, ground_dispatch_surfaces,
+    CallableConstructionKey, CallableConstructionTargetsKey, CallableDemand, CallableFlowEdge, CallableFlowFact,
+    CallableSurface, CallableTarget, ExecutableRuntimeDemand, RuntimeDemand, SettledCallSite, ShapeDemand,
+    TargetDemandContribution, UnseenCaller, callee_check, ground_dispatch_surfaces,
 };
 use super::super::types::{Ty, Types};
 use super::super::world::World;
@@ -83,7 +85,7 @@ pub(crate) struct RuntimeDemandFormulaSnapshot {
     member: ExecutableKey,
     pub(crate) own_return_demand: RuntimeDemand,
     pub(crate) target_inputs: HashMap<ExecutableKey, Vec<RuntimeDemand>>,
-    construction_targets: HashMap<(ValueId, CallableSurface), ExecutableKey>,
+    construction_targets: HashMap<ValueId, Vec<(CallableSurface, ExecutableKey)>>,
 }
 
 struct RuntimeDemandFormulaInput<'a> {
@@ -97,10 +99,10 @@ struct DerivedExecutableDemand {
     demand: ExecutableRuntimeDemand,
     call_return_demands: HashMap<CallSiteId, RuntimeDemand>,
     callable_flows: CallableFlowBuilder,
-    /// How many (entry, outgoing demand) pairs the walk visited.
-    entries_walked: u64,
-    /// How many demands the answers of the visited entries hold.
+    entries_walked: EntriesWalked,
+    /// How many demands the recorded answers hold: those of the entries with more than one way in.
     demands_held: u64,
+    demands_merged: u64,
 }
 
 /// One walk's memo: an entry reached again with the same outgoing demand
@@ -119,12 +121,12 @@ struct EntryDemandWalkTable {
     /// What each walked entry reads of its parameters. A decision that hands
     /// an arm its parameters reads the subjects behind them this much.
     parameters: ValueMap<RuntimeDemand>,
-    /// How many entries this walk actually visited, as opposed to answered
-    /// from the memo. [`emit_runtime_demand_walk`] reports it.
-    entries_walked: u64,
     /// How many demands on values outside their entry the recorded answers
-    /// hold, summed. [`emit_runtime_demand_walk`] reports it.
+    /// hold, summed. Only an entry with more than one way in records one: an
+    /// entry with a single way in is entered once, so no one would read it.
+    /// [`emit_runtime_demand_walk`] reports it.
     demands_held: u64,
+    demands_merged: u64,
 }
 
 impl EntryDemandWalkTable {
@@ -132,8 +134,8 @@ impl EntryDemandWalkTable {
         Self {
             answers: HashMap::default(),
             parameters: ValueMap::for_values(value_count),
-            entries_walked: 0,
             demands_held: 0,
+            demands_merged: 0,
         }
     }
 
@@ -144,7 +146,6 @@ impl EntryDemandWalkTable {
     fn record(&mut self, key: (ControlEntryId, RuntimeDemand), answer: LiveDemands) {
         self.demands_held += answer.len() as u64;
         self.answers.insert(key, answer);
-        self.entries_walked += 1;
     }
 
     fn note_parameter(&mut self, parameter: ValueId, demand: RuntimeDemand) {
@@ -166,8 +167,24 @@ struct CallableFlowPlan {
     direct_edges: Vec<CallableFlowEdge>,
     first_class_surfaces: BTreeSet<CallableSurface>,
     first_class_edges: Vec<CallableFlowEdge>,
+    /// Whether a parameter no visible call types depends on who else may call
+    /// the callable.
+    asks_unseen_caller: bool,
     opaque: bool,
     escape: bool,
+}
+
+impl CallableFlowPlan {
+    fn edges(&self) -> impl Iterator<Item = &CallableFlowEdge> {
+        self.direct_edges.iter().chain(&self.first_class_edges)
+    }
+
+    /// Whether what the callable's targets ask for reaches this body. It does
+    /// through the callable's captures and no other way, so a callable that
+    /// captures nothing leaves nothing to walk again for.
+    fn hears_its_targets(&self) -> bool {
+        !self.producer.captures.is_empty()
+    }
 }
 
 /// The one fact `derive_runtime_demand_fact` cannot conclude without: the
@@ -258,52 +275,57 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     let mut loaded_target_demands = ordered_peers.into_iter().collect::<HashSet<_>>();
     let mut callable_target_reads = HashSet::default();
     let mut runtime_demand_evaluations = 0;
-    let mut own_input_demands_kept = 0;
     let (mut derived, plans, unresolved_construction_targets) = loop {
-        let derived = derive_up_before_down(
-            world.types(),
-            &mut input,
-            calls_itself,
-            &mut runtime_demand_evaluations,
-            &mut own_input_demands_kept,
-        );
+        let derived = derive_up_before_down(world.types(), &mut input, calls_itself, &mut runtime_demand_evaluations);
         let (plans, requested, unresolved) =
             plan_callable_flows(world, &input, &derived.callable_flows, &derived.demand);
         callable_target_reads.extend(requested);
         let mut input_grew = false;
-        for plan in &plans {
-            for edge in &plan.first_class_edges {
-                let target = (plan.value, edge.surface.clone());
-                match input
-                    .current
-                    .construction_targets
-                    .insert(target, edge.resolution.clone())
-                {
-                    None => input_grew = true,
-                    Some(previous) => assert_eq!(
-                        previous, edge.resolution,
-                        "one construction value and surface must resolve to one exact target"
-                    ),
-                }
+        // Within this run, a callable's surfaces turn on the targets of the
+        // callables that capture it, each built after it, and on what this
+        // executable asks of itself, which only widens. So the targets settle
+        // from the last callable built to the first. That argument says nothing
+        // across runs. What a caller names adds surfaces, and the surface set is
+        // the construction-targets fact's key, but the body each surface enters
+        // is always that fact's answer for the set, never a body the caller
+        // names.
+        for plan in plans.iter().filter(|plan| plan.hears_its_targets()) {
+            let targets = plan
+                .first_class_edges
+                .iter()
+                .map(|edge| (edge.surface.clone(), edge.resolution.clone()))
+                .collect::<Vec<_>>();
+            let standing = input.current.construction_targets.entry(plan.value).or_default();
+            if *standing != targets {
+                *standing = targets;
+                input_grew = true;
             }
         }
         let mut exact_targets = plans
             .iter()
-            .flat_map(|plan| plan.direct_edges.iter().chain(&plan.first_class_edges))
+            .flat_map(CallableFlowPlan::edges)
             .map(|edge| edge.resolution.clone())
             .collect::<Vec<_>>();
         exact_targets.sort_by(|left, right| left.semantic_cmp(right, world.types()));
         exact_targets.dedup();
+        let heard = plans
+            .iter()
+            .filter(|plan| plan.hears_its_targets())
+            .flat_map(CallableFlowPlan::edges)
+            .map(|edge| edge.resolution.clone())
+            .collect::<HashSet<_>>();
+        if !calls_itself && heard.contains(executable) {
+            calls_itself = true;
+            input_grew = true;
+        }
         for target in exact_targets {
-            if !loaded_target_demands.insert(target.clone()) {
+            if target == *executable || !loaded_target_demands.insert(target.clone()) {
                 continue;
             }
-            if target == *executable {
-                calls_itself = true;
-                input_grew = true;
-            } else if let Some(demands) = answers.read(world, &mut uses, executable, &target) {
+            let hears = heard.contains(&target);
+            if let Some(demands) = answers.read(world, &mut uses, executable, &target) {
                 input.current.target_inputs.insert(target, demands);
-                input_grew = true;
+                input_grew |= hears;
             }
         }
         if input_grew {
@@ -313,34 +335,43 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     };
     let derived_entries_walked = derived.entries_walked;
     let derived_demands_held = derived.demands_held;
-    let returns_awaiting_answers = callsite_returns_reaching(&input.facts, &answers.unanswered);
-    let return_contributions =
-        call_return_demand_contributions(&input.facts, &derived.call_return_demands, &HashSet::default());
-    let provisional_returns =
-        call_return_demand_contributions(&input.facts, &derived.call_return_demands, &returns_awaiting_answers);
-    #[cfg(test)]
-    let observed_return_contributions = return_contributions.clone();
     for key in &callable_target_reads {
-        let fact = FactKey::CallableConstructionTarget(key.clone());
+        let fact = FactKey::CallableConstructionTargets(key.clone());
         uses.read(fact.clone());
         if unresolved_construction_targets.contains(key) {
             uses.wait(fact);
         }
     }
-    let (reads, waits) = uses.into_reads_waits();
+    for plan in plans.iter().filter(|plan| plan.asks_unseen_caller) {
+        let asked = CallableConstructionKey {
+            owner: executable.clone(),
+            value: plan.value,
+        };
+        let fact = FactKey::UnseenCaller(asked.clone());
+        uses.read(fact.clone());
+        if world.unseen_caller(&asked).is_none() {
+            uses.wait(fact);
+        }
+    }
+    let (reads, waits) = uses.into_reads_waits(world);
     let waits = waits.into_iter().collect::<Vec<_>>();
     finish_callable_flows(plans, &mut derived.demand);
-    let retained_returns = derived
-        .demand
-        .callable_flows
-        .values()
-        .flat_map(|flow| &flow.first_class_edges)
-        .map(|edge| edge.resolution.clone())
-        .collect::<Vec<_>>();
-    let first_sends = target_return_demand_contributions(provisional_returns, retained_returns.iter().cloned());
-    let lower_bound_sends =
-        target_return_demand_contributions(return_contributions.clone(), retained_returns.iter().cloned());
-    let contributions = target_return_demand_contributions(return_contributions, retained_returns);
+    let mut return_requests = 0;
+    #[cfg(test)]
+    let mut observed_return_contributions = Vec::new();
+    let withheld = callsite_returns_reaching(&input.facts, &answers.unanswered);
+    let (waits, contributions) = callees_in_answer_order(waits, &answers.unanswered, &withheld, |withheld| {
+        let observed = call_return_demand_contributions(&input.facts, &derived.call_return_demands, withheld);
+        #[cfg(test)]
+        observed_return_contributions.clone_from(&observed);
+        let retained = derived
+            .demand
+            .callable_flows
+            .values()
+            .flat_map(|flow| &flow.first_class_edges)
+            .map(|edge| edge.resolution.clone());
+        target_return_demand_contributions(&mut return_requests, observed, retained)
+    });
     derived.demand.ground_callable_surfaces(world.types());
     #[cfg(test)]
     assert_eq!(
@@ -370,8 +401,6 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         }
     });
     let mut demand = derived.demand;
-    let (waits, provisional_contributions) =
-        callees_in_answer_order(waits, &answers.unanswered, first_sends, lower_bound_sends);
     let blocked = !waits.is_empty();
     assert!(
         blocked || answers.unanswered.is_empty(),
@@ -379,13 +408,17 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         answers.unanswered
     );
     let mut incoming = HashMap::default();
+    let mut receivers = HashMap::default();
     if has_owner {
         collect_callsite_input_sources(world, executable, &facts, &mut incoming);
+        collect_call_result_receivers(executable, &facts, &mut receivers);
         if !blocked {
             collect_callable_capture_input_sources(executable, &demand, &mut incoming);
+            collect_callable_return_receivers(executable, &demand, &mut receivers);
         }
     }
     if !blocked {
+        receivers.entry(executable.clone()).or_default();
         for semantic_index in 0..executable.input_len(world.types()) {
             incoming
                 .entry(InputSlot {
@@ -399,16 +432,24 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         .into_iter()
         .map(|(slot, sources)| (slot, IncomingInputSources::new(sources, world.types())))
         .collect();
-    let runtime_demand_input_contributions = match (has_owner, blocked) {
-        (false, _) => Vec::new(),
-        (true, true) => provisional_contributions.into_iter().collect(),
-        (true, false) => contributions.into_iter().collect(),
+    let return_receiver_contributions = receivers
+        .into_iter()
+        .map(|(callee, receivers)| (callee, ReturnReceivers::new(receivers, world.types())))
+        .collect();
+    let runtime_demand_input_contributions = if has_owner {
+        contributions.into_iter().collect::<Vec<_>>()
+    } else {
+        Vec::new()
     };
-    let send_reads = send_reads_by_callee(
-        &input.facts,
-        &reads,
-        runtime_demand_input_contributions.iter().map(|(callee, _)| callee),
-    );
+    let send_reads = if blocked || runtime_demand_input_contributions.is_empty() {
+        HashMap::default()
+    } else {
+        send_reads_by_callee(
+            &input.facts,
+            &reads,
+            runtime_demand_input_contributions.iter().map(|(callee, _)| callee),
+        )
+    };
     let standing_demands_kept = group.is_some()
         && !blocked
         && world
@@ -419,8 +460,9 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         executable.activation.function,
         derived_entries_walked,
         derived_demands_held,
+        derived.demands_merged,
         input.facts.sources_inspected.get(),
-        own_input_demands_kept,
+        return_requests,
         standing_demands_kept,
     );
     let inputs_changed = if blocked {
@@ -454,6 +496,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         waits,
         runtime_demand_input_contributions,
         incoming_input_contributions,
+        return_receiver_contributions,
         ..JobEffects::default()
     })
 }
@@ -503,18 +546,13 @@ impl CalleeAnswers {
 /// Derives the executable's answers, its own input demands first. A call to
 /// itself reads what this run has asked of such calls so far: nothing before
 /// the first answer, and after it the join of every answer. The run stops at
-/// the first answer that asks nothing more. What it sends down is what that
-/// last evaluation computed, and the input demands it publishes are what was
-/// asked, so a caller hands over exactly what the body was derived against.
+/// the first answer that asks nothing more, and what it sends down and
+/// publishes is what that last evaluation computed.
 ///
-/// What was asked is kept, not replaced by the newest answer, because an
-/// answer need not contain the one before it. A reading of more lanes than
-/// [`crate::compiler2::semantic::TUPLE_LANE_BUDGET`] is answered `Whole`, so
-/// asking a call to itself for more can be answered with less, and two
-/// answers can then follow each other without end. What was asked only
-/// climbs, and demands held within the budget have no endless climb.
-/// `own_input_demands_kept` counts the answers that left out something
-/// already asked.
+/// What was asked only climbs, so the run ends. An answer need not contain
+/// the one before it: a reading of more lanes than
+/// [`crate::compiler2::semantic::TUPLE_LANE_BUDGET`] is asked for `Whole`, and
+/// a body asked for its argument whole may read only the argument's fields.
 ///
 /// What was asked lives in `input` and so spans the whole run. When the
 /// run's inputs grow -- a callee's answer is loaded, a construction target is
@@ -525,25 +563,16 @@ fn derive_up_before_down(
     input: &mut RuntimeDemandFormulaInput<'_>,
     calls_itself: bool,
     evaluations: &mut u64,
-    own_input_demands_kept: &mut u64,
 ) -> DerivedExecutableDemand {
     loop {
         *evaluations += 1;
-        let mut derived = derive_executable_runtime_demand(types, input);
+        let derived = derive_executable_runtime_demand(types, input);
         if !calls_itself {
             return derived;
         }
-        let answered = &mut derived.demand.input_demands;
         let first_answer = !input.current.target_inputs.contains_key(input.member);
         let asked = input.current.target_inputs.entry(input.member.clone()).or_default();
-        let settled = !ask_more(asked, answered) && !first_answer;
-        if asked != answered {
-            *own_input_demands_kept += 1;
-            if settled {
-                answered.clone_from(asked);
-            }
-        }
-        if settled {
+        if !ask_more(asked, &derived.demand.input_demands) && !first_answer {
             return derived;
         }
     }
@@ -671,23 +700,26 @@ fn consumers_behind(
 /// fixpoint, so each is sent the lower bound and the run waits on all of them
 /// while they climb.
 fn callees_in_answer_order(
-    waits: Vec<FactUse<FactKey>>,
+    mut waits: Vec<FactUse<FactKey>>,
     unanswered: &HashSet<ExecutableKey>,
-    first_sends: HashMap<ExecutableKey, TargetDemandContribution>,
-    lower_bound_sends: HashMap<ExecutableKey, TargetDemandContribution>,
+    withheld: &HashSet<CallSiteId>,
+    mut requests: impl FnMut(&HashSet<CallSiteId>) -> HashMap<ExecutableKey, TargetDemandContribution>,
 ) -> (Vec<FactUse<FactKey>>, HashMap<ExecutableKey, TargetDemandContribution>) {
-    let waits_on_first = waits
-        .iter()
-        .filter(|wait| match wait.fact() {
-            FactKey::RuntimeDemandInputs(callee) if unanswered.contains(callee) => first_sends.contains_key(callee),
-            _ => true,
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    if unanswered.is_empty() || !waits_on_first.is_empty() {
-        (waits_on_first, first_sends)
+    let first = requests(withheld);
+    if unanswered.is_empty() {
+        return (waits, first);
+    }
+    let can_answer = |wait: &FactUse<FactKey>| match wait.fact() {
+        FactKey::RuntimeDemandInputs(callee) if unanswered.contains(callee) => first.contains_key(callee),
+        _ => true,
+    };
+    if waits.iter().any(can_answer) {
+        waits.retain(can_answer);
+        (waits, first)
+    } else if withheld.is_empty() {
+        (waits, first)
     } else {
-        (waits, lower_bound_sends)
+        (waits, requests(&HashSet::default()))
     }
 }
 
@@ -699,6 +731,9 @@ fn callsite_returns_reaching(
     unanswered: &HashSet<ExecutableKey>,
 ) -> HashSet<CallSiteId> {
     let mut awaiting = HashSet::default();
+    if unanswered.is_empty() {
+        return awaiting;
+    }
     for (callsite, summary) in facts.callsites {
         let need = facts
             .callsite_needs
@@ -715,16 +750,16 @@ fn callsite_returns_reaching(
     awaiting
 }
 
-/// Whether `callee` is already waiting, directly or through others, on
-/// `caller`'s answer. Then the two are one fixpoint: neither answer can come
-/// first, so the caller reads the callee's missing answer as bottom and
-/// climbs instead of waiting for it.
+/// A target receives the join of its calls' requests and the needs of
+/// every first-class reference retained by the caller.
 fn target_return_demand_contributions(
+    return_requests: &mut u64,
     observed: impl IntoIterator<Item = (ExecutableKey, RuntimeDemand)>,
     retained: impl IntoIterator<Item = ExecutableKey>,
 ) -> HashMap<ExecutableKey, TargetDemandContribution> {
     let mut contributions = HashMap::<ExecutableKey, TargetDemandContribution>::default();
     let mut join = |target: ExecutableKey, demand: RuntimeDemand| {
+        *return_requests += 1;
         let contribution = contributions.entry(target).or_default();
         match &mut contribution.return_demand {
             Some(current) => current.join_assign(&demand),
@@ -739,18 +774,6 @@ fn target_return_demand_contributions(
         join(target, demand);
     }
     contributions
-}
-
-fn trivial_value_clause_ids(body: &LoweredBody, reachable: &[u32]) -> Vec<u32> {
-    let LoweredBody::Clauses { clauses, entries, .. } = body;
-    (0..clauses.len() as u32)
-        .filter(|clause_id| !reachable.contains(clause_id))
-        .filter(|clause_id| {
-            let clause = &clauses[*clause_id as usize];
-            let entry = &entries[clause.entry.as_u32() as usize];
-            entry.steps.is_empty() && matches!(entry.tail, LoweredTail::Value { .. })
-        })
-        .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -878,34 +901,21 @@ impl RuntimeDemandFormulaSnapshot {
     }
 }
 
+/// The edge of a callable entered at `surface` to the body `activation` keys.
 fn construction_flow_edge(
-    world: &World,
-    input: &RuntimeDemandFormulaInput<'_>,
-    key: &CallableConstructionTargetKey,
-    producer: &LocalCallableProducer,
+    capture_len: usize,
     surface: &CallableSurface,
-) -> Option<CallableFlowEdge> {
-    let facts = &input.facts;
-    assert!(
-        producer
-            .captures
-            .iter()
-            .all(|capture| facts.value_types.contains_key(capture)),
-        "settled callable producer has no capture types: {producer:?}"
-    );
-    let capture_len = producer.captures.len();
-    let resolution = world.callable_construction_target(key)?.clone();
-    let resolution = ExecutableKey {
-        activation: resolution.activation,
-        need: ExecutableNeed::Value,
-    };
-    let input_len = capture_len + surface.inputs.len();
-    Some(CallableFlowEdge {
+    activation: &ActivationKey,
+) -> CallableFlowEdge {
+    CallableFlowEdge {
         surface: surface.clone(),
-        resolution,
+        resolution: ExecutableKey {
+            activation: activation.clone(),
+            need: ExecutableNeed::Value,
+        },
         capture_semantic_inputs: (0..capture_len).collect(),
-        surface_semantic_inputs: (capture_len..input_len).collect(),
-    })
+        surface_semantic_inputs: (capture_len..capture_len + surface.inputs.len()).collect(),
+    }
 }
 
 fn collect_callsite_input_sources(
@@ -979,6 +989,51 @@ fn collect_callable_capture_input_sources(
                         },
                     });
             }
+        }
+    }
+}
+
+/// Each call this executable makes gets what its targets return.
+fn collect_call_result_receivers(
+    executable: &ExecutableKey,
+    facts: &ExecutableFacts,
+    receivers: &mut HashMap<ExecutableKey, HashSet<ReturnReceiver>>,
+) {
+    for (callsite, summary) in &facts.callsites {
+        let Some(result) = facts.body.call_result(*callsite) else {
+            continue;
+        };
+        let need = facts
+            .callsite_needs
+            .get(callsite)
+            .copied()
+            .unwrap_or(ExecutableNeed::Value);
+        for callee in local_call_targets(summary, need) {
+            receivers.entry(callee).or_default().insert(ReturnReceiver {
+                executable: executable.clone(),
+                value: result,
+            });
+        }
+    }
+}
+
+/// Whoever calls a callable this executable builds gets what its entries
+/// return. A call that names its target records itself; these are the entries
+/// a call reaches only through the callable.
+fn collect_callable_return_receivers(
+    executable: &ExecutableKey,
+    demand: &ExecutableRuntimeDemand,
+    receivers: &mut HashMap<ExecutableKey, HashSet<ReturnReceiver>>,
+) {
+    for (value, flow) in &demand.callable_flows {
+        for edge in &flow.first_class_edges {
+            receivers
+                .entry(edge.resolution.clone())
+                .or_default()
+                .insert(ReturnReceiver {
+                    executable: executable.clone(),
+                    value,
+                });
         }
     }
 }
@@ -1068,8 +1123,8 @@ fn plan_callable_flows(
     demand: &ExecutableRuntimeDemand,
 ) -> (
     Vec<CallableFlowPlan>,
-    HashSet<CallableConstructionTargetKey>,
-    HashSet<CallableConstructionTargetKey>,
+    HashSet<CallableConstructionTargetsKey>,
+    HashSet<CallableConstructionTargetsKey>,
 ) {
     let executable = input.member;
     let facts = &input.facts;
@@ -1095,41 +1150,65 @@ fn plan_callable_flows(
                 .into_iter()
                 .map(|edge| edge.surface),
         );
-        let producer_surfaces = callable_value_type_demand(facts, value)
-            .map(|demand| demand.callable.unnamed)
-            .unwrap_or_default();
         let producer_arity = world.function_arity(producer.function);
         // A call of n arguments raises at the call when the callable takes another
-        // number, so such a surface never reaches this producer, nor takes part
-        // in grounding the surfaces that do.
+        // number, so such a surface never reaches this producer, nor stands
+        // in for the surfaces that do.
         let takes_producer_arity = |surface: &&CallableSurface| surface.inputs.len() == producer_arity;
         named_surfaces.retain(|surface| takes_producer_arity(&surface));
-        let first_class_surfaces = ground_dispatch_surfaces(
-            types,
-            &named_surfaces,
-            producer_surfaces
+        let asks_unseen_caller = named_surfaces
+            .iter()
+            .any(|surface| types.key_has_open_vars(&surface.inputs));
+        if asks_unseen_caller {
+            let asked = CallableConstructionKey {
+                owner: executable.clone(),
+                value,
+            };
+            let any = facts.demand_types.any;
+            named_surfaces = match world.unseen_caller(&asked) {
+                Some(UnseenCaller::OnlyInView(calls)) if calls.is_empty() => named_surfaces,
+                Some(UnseenCaller::OnlyInView(calls)) => named_surfaces
+                    .iter()
+                    .filter(|surface| !types.key_has_open_vars(&surface.inputs))
+                    .chain(calls.iter().filter(takes_producer_arity))
+                    .map(|surface| entered_at(types, any, surface))
+                    .collect(),
+                Some(UnseenCaller::MayEnter) => named_surfaces
+                    .iter()
+                    .map(|surface| entered_at(types, any, surface))
+                    .collect(),
+                // The surfaces left out come back with the answer.
+                None => named_surfaces
+                    .into_iter()
+                    .filter(|surface| !types.key_has_open_vars(&surface.inputs))
+                    .collect(),
+            };
+        }
+        let mut first_class_surfaces = ground_dispatch_surfaces(types, named_surfaces);
+        let capture_len = producer.captures.len();
+        let first_class_edges = if first_class_surfaces.is_empty() {
+            Vec::new()
+        } else {
+            let key = CallableConstructionTargetsKey::new(
+                types,
+                executable.clone(),
+                value,
+                first_class_surfaces.iter().cloned(),
+            );
+            let targets = world.callable_construction_targets(&key);
+            if targets.is_none() {
+                unresolved.insert(key.clone());
+            }
+            requested.insert(key);
+            targets
+                .unwrap_or_default()
                 .iter()
-                .chain(&direct_surfaces)
-                .filter(takes_producer_arity),
-        );
-        let mut ordered = first_class_surfaces.iter().collect::<Vec<_>>();
-        ordered.sort_by(|a, b| types.cmp_activation_tys(&a.inputs, &b.inputs));
-        let first_class_edges = ordered
-            .into_iter()
-            .filter_map(|surface| {
-                let key = CallableConstructionTargetKey {
-                    owner: executable.clone(),
-                    value,
-                    surface: surface.clone(),
-                };
-                requested.insert(key.clone());
-                let edge = construction_flow_edge(world, input, &key, producer, surface);
-                if edge.is_none() {
-                    unresolved.insert(key);
-                }
-                edge
-            })
-            .collect();
+                .map(|target| construction_flow_edge(capture_len, &target.surface, &target.resolution.activation))
+                .collect()
+        };
+        if !first_class_edges.is_empty() {
+            first_class_surfaces = first_class_edges.iter().map(|edge| edge.surface.clone()).collect();
+        }
         plans.push(CallableFlowPlan {
             value,
             producer: producer.clone(),
@@ -1137,11 +1216,34 @@ fn plan_callable_flows(
             direct_edges,
             first_class_surfaces,
             first_class_edges,
+            asks_unseen_caller,
             opaque: value_demand.callable.opaque,
             escape: value_demand.callable.escape,
         });
     }
     (plans, requested, unresolved)
+}
+
+/// Whether a version of a function built at `inputs`, its captures and then
+/// `arity` arguments, takes a closure holding `captures`.
+pub(super) fn takes_captures(types: &Types, captures: &[Ty], inputs: &[Ty], arity: usize) -> bool {
+    inputs.len() == captures.len() + arity
+        && inputs
+            .iter()
+            .zip(captures)
+            .all(|(input, capture)| types.is_subtype(capture, input))
+}
+
+/// `surface` with a type for every parameter. One still open is one whose
+/// caller may pass anything, so it is `any`.
+fn entered_at(types: &Types, any: Ty, surface: &CallableSurface) -> CallableSurface {
+    CallableSurface {
+        inputs: surface
+            .inputs
+            .iter()
+            .map(|&input| if types.has_open_vars(&input) { any } else { input })
+            .collect(),
+    }
 }
 
 /// The edges from the callable `value` builds to the targets it can reach.
@@ -1169,12 +1271,12 @@ fn callable_flow_edges_for_targets(
         .iter()
         .filter(|target| target.activation.root == executable.activation.root && target.activation.function == function)
         .filter(|target| {
-            target.activation_inputs.len() == captures_len + target.surface.inputs.len()
-                && target
-                    .activation_inputs
-                    .iter()
-                    .zip(capture_tys.iter())
-                    .all(|(target, capture)| types.is_subtype(capture, target))
+            takes_captures(
+                types,
+                capture_tys,
+                &target.activation_inputs,
+                target.surface.inputs.len(),
+            )
         })
         .map(|target| CallableFlowEdge {
             surface: target.surface.clone(),
@@ -1196,7 +1298,7 @@ fn callable_flow_edges_for_targets(
     edges
 }
 
-fn local_call_targets(summary: &CallSiteSummary, need: ExecutableNeed) -> impl Iterator<Item = ExecutableKey> + '_ {
+fn local_call_targets(summary: &SettledCallSite, need: ExecutableNeed) -> impl Iterator<Item = ExecutableKey> + '_ {
     summary
         .targets
         .iter()
@@ -1233,25 +1335,27 @@ fn read_input_demands_against(facts: &RuntimeDemandFacts<'_>, input_demands: &mu
 /// body contains rather than with the number of paths that reach them.
 /// `demands_held` counts the demands those entries' answers hold: what each
 /// asks of values outside itself.
+/// `demands_merged` counts individual demands combined from incoming maps.
 /// `sources_inspected` counts the steps and tails examined to find where a
 /// value comes from or whether it is called: one per value asked.
-/// `own_input_demands_kept` counts the evaluations whose answer for the
-/// executable's own inputs left out something the run had already asked of
-/// its calls to itself.
+/// `return_requests` counts requests folded into per-callee return demands,
+/// including repeated requests for the same target.
 fn emit_runtime_demand_walk(
     tel: &impl Telemetry,
     function: FunctionId,
-    entries_walked: u64,
+    entries_walked: EntriesWalked,
     demands_held: u64,
+    demands_merged: u64,
     sources_inspected: u64,
-    own_input_demands_kept: u64,
+    return_requests: u64,
     standing_demands_kept: bool,
 ) {
     let mut measurements = crate::measurements! {
-        entries_walked: entries_walked,
+        entries_walked: entries_walked.count(),
         demands_held: demands_held,
+        demands_merged: demands_merged,
         sources_inspected: sources_inspected,
-        own_input_demands_kept: own_input_demands_kept,
+        return_requests: return_requests,
     };
     if standing_demands_kept {
         measurements.0.push(("standing_demands_kept", 1_u64.into()));
@@ -1298,31 +1402,21 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
             demand: out,
             call_return_demands,
             callable_flows: CallableFlowBuilder::for_values(value_count),
-            entries_walked: 0,
+            entries_walked: EntriesWalked::default(),
             demands_held: 0,
+            demands_merged: 0,
         };
     }
     let LoweredBody::Clauses { clauses, entries, .. } = &facts.body;
 
-    // Live-demand propagation is the authoritative "what must be
-    // Codegen lowers every structural clause regardless of
-    // the settled entry reachability, so a clause the type-level reachability
-    // analysis under-approximates as dead (e.g. a recursive base case whose
-    // list slot is over-narrowed) can still reach native lowering and crash
-    // when its return value was never marked live. Widen the walked clause
-    // set by the trivial delta `trivial_value_clause_ids` identifies.
-    let walked_clauses = facts
-        .reachable_clauses
-        .iter()
-        .copied()
-        .chain(trivial_value_clause_ids(facts.body, facts.reachable_clauses));
+    let walked_clauses = facts.reachable_clauses.iter().copied();
     let mut walks = EntryDemandWalkTable::new(facts.body.value_count());
+    let mut entries_walked = EntriesWalked::default();
     for clause_id in walked_clauses {
         let clause = &clauses[clause_id as usize];
         let mut live = walk_entries(
             &mut DemandWalk {
                 types,
-                executable,
                 entries: entries.as_slice(),
                 outgoing_demand: &demands.own_return_demand,
                 facts,
@@ -1333,8 +1427,12 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
                 walks: &mut walks,
             },
             DemandArg::Clause(clause.entry),
+            &mut entries_walked,
         )
         .unwrap_or_else(|never| match never {});
+        for param in &clause.params {
+            note_clause_param_read(facts, &mut out, *param, &live);
+        }
         let entry_plan = facts.body.decision_plan(SubjectOwner::Clause(clause_id));
         for argument in &clause.arguments {
             let read = live.remove(&argument.parameter).unwrap_or_else(RuntimeDemand::ignore);
@@ -1370,8 +1468,9 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
         demand: out,
         call_return_demands,
         callable_flows,
-        entries_walked: walks.entries_walked,
+        entries_walked,
         demands_held: walks.demands_held,
+        demands_merged: walks.demands_merged,
     }
 }
 
@@ -1390,7 +1489,6 @@ fn extern_param_demand(wire: ExternTy, projects: Option<ProjectedProperty>) -> R
 /// `outgoing_demand`, the demand on the executable's own return.
 struct DemandWalk<'a, 'f> {
     types: &'a Types,
-    executable: &'a ExecutableKey,
     entries: &'a [LoweredEntry],
     outgoing_demand: &'a RuntimeDemand,
     facts: &'a RuntimeDemandFacts<'f>,
@@ -1462,14 +1560,13 @@ impl EntryWalk for DemandWalk<'_, '_> {
 
     fn resume(&mut self, mut visit: DemandVisit, answered: Option<LiveDemands>) -> ResumeResult<Self> {
         let entries = self.entries;
-        let entry = &entries[visit.entry.as_u32() as usize];
-        match &entry.tail {
+        let (steps, tail) = as_run(&entries[visit.entry.as_u32() as usize], self.facts.reaches(visit.entry));
+        match tail {
             LoweredTail::Value { value, dest } => {
-                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
-                    Ok(demands) => demands,
+                visit.live = match self.delivery(dest, answered, *value, None) {
+                    Ok(live) => live,
                     Err(target) => return Ok(visit.enter(target)),
                 };
-                self.deliver_value(&mut visit.live, *value, boundary_demand, external_demands);
             }
             LoweredTail::DirectCall {
                 value,
@@ -1478,11 +1575,10 @@ impl EntryWalk for DemandWalk<'_, '_> {
                 args,
                 dest,
             } => {
-                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
-                    Ok(demands) => demands,
+                visit.live = match self.delivery(dest, answered, *value, Some(*callsite)) {
+                    Ok(live) => live,
                     Err(target) => return Ok(visit.enter(target)),
                 };
-                self.deliver_call_return(&mut visit.live, *value, *callsite, boundary_demand, external_demands);
                 self.direct_call(&mut visit.live, *callsite, callee, args);
                 visit.tail_call_return = Some((*callsite, *value));
             }
@@ -1494,17 +1590,16 @@ impl EntryWalk for DemandWalk<'_, '_> {
                 dest,
                 ..
             } => {
-                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
-                    Ok(demands) => demands,
+                visit.live = match self.delivery(dest, answered, *value, Some(*callsite)) {
+                    Ok(live) => live,
                     Err(target) => return Ok(visit.enter(target)),
                 };
-                self.deliver_call_return(&mut visit.live, *value, *callsite, boundary_demand, external_demands);
                 self.closure_call(&mut visit.live, *callsite, *callee, args);
                 visit.tail_call_return = Some((*callsite, *value));
             }
             tail => {
                 if let Some(external_demands) = answered {
-                    merge_live_demands(&mut visit.live, external_demands);
+                    self.walks.demands_merged += merge_live_demands(&mut visit.live, external_demands);
                 }
                 if visit.walked == 0 {
                     self.before_branches(tail, &mut visit.live);
@@ -1527,7 +1622,7 @@ impl EntryWalk for DemandWalk<'_, '_> {
                 self.after_branches(tail, &mut visit.live);
             }
         }
-        let live = self.finish_live(entry, visit.live, visit.tail_call_return);
+        let live = self.finish_live(steps, visit.live, visit.tail_call_return);
         Ok(Resumed::Answered(match visit.entered {
             true => self.finish_entered(visit.entry, live),
             false => live,
@@ -1535,70 +1630,41 @@ impl EntryWalk for DemandWalk<'_, '_> {
     }
 }
 
-impl DemandWalk<'_, '_> {
-    /// What the destination of a value or a call demands of the value it is
-    /// handed (`Ok` with what it demands of values outside it), or the entry
-    /// that must answer first.
-    fn destination(
-        &self,
+impl<'a> DemandWalk<'a, '_> {
+    /// A value or call has one successor. Its answer is the live map for
+    /// this path. The result can already be read independently below the
+    /// delivery, so its boundary demand joins the one carried back.
+    fn delivery(
+        &mut self,
         dest: &ControlDestination,
         answered: Option<LiveDemands>,
-    ) -> Result<(RuntimeDemand, LiveDemands), ControlEntryId> {
-        match (dest, answered) {
-            (ControlDestination::Return, _) => Ok((self.outgoing_demand.clone(), LiveDemands::new())),
-            (ControlDestination::Deliver(target), None) => Err(*target),
-            (ControlDestination::Deliver(target), Some(mut external_demands)) => {
+        value: ValueId,
+        callsite: Option<CallSiteId>,
+    ) -> Result<LiveDemands, ControlEntryId> {
+        let (boundary, mut live) = match dest {
+            ControlDestination::Return => (self.outgoing_demand.clone(), LiveDemands::new()),
+            ControlDestination::Deliver(target) => {
+                let mut live = answered.ok_or(*target)?;
                 let delivered = self.entries[target.as_u32() as usize]
                     .origin
                     .input_value()
                     .expect("delivered control edges should target a resume entry");
-                let delivered_demand = external_demands.remove(&delivered).unwrap_or(RuntimeDemand::ignore());
-                Ok((delivered_demand, external_demands))
+                (live.remove(&delivered).unwrap_or_else(RuntimeDemand::ignore), live)
             }
+        };
+        let demand = boundary_value_flow_demand(self.facts, self.callable_flows, value, boundary);
+        if let Some(site) = callsite {
+            record_call_return_demand(self.call_return_demands, site, demand.clone());
         }
-    }
-
-    fn deliver_value(
-        &mut self,
-        live: &mut LiveDemands,
-        value: ValueId,
-        boundary_demand: RuntimeDemand,
-        external_demands: LiveDemands,
-    ) {
-        let demand = boundary_value_flow_demand(self.facts, self.callable_flows, value, boundary_demand);
-        note_live_demand(self.facts, self.out, live, value, demand);
-        merge_live_demands(live, external_demands);
-    }
-
-    /// What a call's value is demanded as, which is what the call is asked
-    /// to return.
-    fn deliver_call_return(
-        &mut self,
-        live: &mut LiveDemands,
-        value: ValueId,
-        callsite: CallSiteId,
-        boundary_demand: RuntimeDemand,
-        external_demands: LiveDemands,
-    ) {
-        let demand = boundary_value_flow_demand(self.facts, self.callable_flows, value, boundary_demand);
-        note_live_demand(self.facts, self.out, live, value, demand.clone());
-        record_call_return_demand(self.call_return_demands, callsite, demand);
-        merge_live_demands(live, external_demands);
+        note_live_demand(self.facts, self.out, &mut live, value, demand);
+        Ok(live)
     }
 
     /// What a direct call demands of its arguments and of the module value
     /// it names.
     fn direct_call(&mut self, live: &mut LiveDemands, callsite: CallSiteId, callee: &DirectCallee, args: &[CallArg]) {
         let facts = self.facts;
-        let arg_demands = direct_call_arg_demands(
-            self.types,
-            self.executable,
-            callsite,
-            args,
-            facts,
-            self.demands,
-            self.callable_flows,
-        );
+        let arg_demands = direct_call_arg_demands(self.types, callsite, args, facts, self.demands, self.callable_flows);
         record_call_arg_demands(self.out, callsite, arg_demands.as_slice());
         for (arg, demand) in args.iter().zip(arg_demands) {
             note_live_demand(facts, self.out, live, arg.value, demand);
@@ -1620,7 +1686,7 @@ impl DemandWalk<'_, '_> {
             && facts
                 .callsites
                 .get(&callsite)
-                .is_some_and(CallSiteSummary::may_be_undefined)
+                .is_some_and(SettledCallSite::may_be_undefined)
         {
             let shown = facts.boundary_demand(facts.value_type(module));
             note_live_demand(
@@ -1655,15 +1721,8 @@ impl DemandWalk<'_, '_> {
         self.callable_flows.record_direct_demand(facts, callee, &callee_demand);
         record_first_class_boundary_demand(facts, self.callable_flows, callee, &callee_demand, None);
         note_live_demand(facts, self.out, live, callee, callee_demand);
-        let arg_demands = closure_call_arg_demands(
-            self.types,
-            self.executable,
-            callsite,
-            args,
-            facts,
-            self.demands,
-            self.callable_flows,
-        );
+        let arg_demands =
+            closure_call_arg_demands(self.types, callsite, args, facts, self.demands, self.callable_flows);
         record_call_arg_demands(self.out, callsite, arg_demands.as_slice());
         for (arg, demand) in args.iter().zip(arg_demands) {
             note_live_demand(facts, self.out, live, arg.value, demand);
@@ -1707,18 +1766,19 @@ impl DemandWalk<'_, '_> {
                 }
             }
             LoweredTail::Receive(receive) => {
-                let ignore = RuntimeDemand::ignore();
                 for target in receive
                     .outcomes
                     .iter()
                     .map(|edge| edge.target)
                     .chain(receive.after.iter().map(|after| after.entry))
                 {
-                    let shared = self.entries[target.as_u32() as usize]
-                        .captures
-                        .iter()
-                        .map(|capture| live.get(capture).unwrap_or(&ignore));
-                    record_entry_capture_demands(self.out, target, shared);
+                    let captures = &self.entries[target.as_u32() as usize].captures;
+                    let slots = entry_capture_slots(self.out, target, captures.len());
+                    for (capture, slot) in captures.iter().zip(slots) {
+                        if let Some(demand) = live.get(&capture.value()) {
+                            slot.join_assign(demand);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -1730,13 +1790,13 @@ impl DemandWalk<'_, '_> {
     /// demands on the values they read.
     fn finish_live(
         &mut self,
-        entry: &LoweredEntry,
+        steps: &[LoweredStep],
         mut live: LiveDemands,
         tail_call_return: Option<(CallSiteId, ValueId)>,
     ) -> LiveDemands {
         propagate_steps_reverse(
             self.types,
-            entry.steps.as_slice(),
+            steps,
             &mut live,
             self.facts,
             self.demands,
@@ -1768,15 +1828,14 @@ impl DemandWalk<'_, '_> {
                 join_map_demand(&mut self.out.value_demands, value, demand.clone());
                 (value, demand)
             });
-        let capture_demands = entry
-            .captures
-            .iter()
-            .map(|capture| {
-                let demand = live.remove(capture).unwrap_or(RuntimeDemand::ignore());
-                continuation_capture_demand(facts, self.callable_flows, *capture, demand)
-            })
-            .collect::<Vec<_>>();
-        record_entry_capture_demands(self.out, entry_id, capture_demands.iter());
+        let slots = entry_capture_slots(self.out, entry_id, entry.captures.len());
+        record_continuation_captures(
+            facts,
+            self.callable_flows,
+            &mut live,
+            entry.captures.iter().map(|c| c.value()),
+            slots,
+        );
         for param in &entry.params {
             if let Some(demand) = live.remove(param) {
                 self.walks.note_parameter(*param, demand);
@@ -1785,13 +1844,10 @@ impl DemandWalk<'_, '_> {
         if let Some((value, demand)) = delivered {
             live.insert(value, demand);
         }
-        for (capture, demand) in entry.captures.iter().zip(capture_demands) {
-            if !demand.is_ignore() {
-                join_live_demand(&mut live, *capture, demand);
-            }
+        if facts.body.ways_in(entry_id).total() > 1 {
+            self.walks
+                .record((entry_id, self.outgoing_demand.clone()), live.clone());
         }
-        self.walks
-            .record((entry_id, self.outgoing_demand.clone()), live.clone());
         live
     }
 }
@@ -1809,12 +1865,30 @@ fn upgrade_joined_delivered_callable_value_demand(
     demand
 }
 
-fn continuation_capture_demand(
+fn record_continuation_captures(
+    facts: &RuntimeDemandFacts<'_>,
+    callable_flows: &mut CallableFlowBuilder,
+    live: &mut LiveDemands,
+    captures: impl IntoIterator<Item = ValueId>,
+    slots: &mut [RuntimeDemand],
+) {
+    for (capture, slot) in captures.into_iter().zip(slots) {
+        let Some(demand) = live.get_mut(&capture) else { continue };
+        if demand.is_ignore() {
+            live.remove(&capture);
+            continue;
+        }
+        upgrade_continuation_capture(facts, callable_flows, capture, demand);
+        slot.join_assign(demand);
+    }
+}
+
+fn upgrade_continuation_capture(
     facts: &RuntimeDemandFacts<'_>,
     callable_flows: &mut CallableFlowBuilder,
     capture: ValueId,
-    mut demand: RuntimeDemand,
-) -> RuntimeDemand {
+    demand: &mut RuntimeDemand,
+) {
     if demand.is_callable()
         && facts.callable_origin(capture).is_none()
         && value_is_callable(facts, capture)
@@ -1826,8 +1900,7 @@ fn continuation_capture_demand(
     {
         demand.callable.escape = true;
     }
-    record_first_class_boundary_demand(facts, callable_flows, capture, &demand, None);
-    demand
+    record_first_class_boundary_demand(facts, callable_flows, capture, demand, None);
 }
 
 fn value_depends_on_callsite_return(facts: &RuntimeDemandFacts<'_>, value: ValueId) -> bool {
@@ -2170,7 +2243,7 @@ fn inline_dispatch_input_demands(
             runtime_demand_of_dispatch(demand, proven_arity)
         })
         .collect::<Vec<_>>();
-    for argument in dispatch.outcomes.iter().flat_map(|edge| edge.arguments.iter()) {
+    for argument in dispatch.edges().flat_map(|edge| edge.arguments.iter()) {
         let (ordinal, demand) =
             input_demand_through_subject(plan, argument.subject, parameter_demand(argument.parameter));
         let ordinal = ordinal as usize;
@@ -2274,9 +2347,10 @@ fn propagate_lambda_capture_demands(
     exact_edges.extend(
         all_demands
             .construction_targets
-            .iter()
-            .filter(|((owner_value, _), target)| *owner_value == value && target.activation.function == function)
-            .map(|((_, surface), target)| (surface, target)),
+            .get(&value)
+            .into_iter()
+            .flatten()
+            .map(|(surface, target)| (surface, target)),
     );
     exact_edges.sort_by(|left, right| left.1.semantic_cmp(right.1, types));
     exact_edges.dedup_by(|left, right| left.1 == right.1 && left.0 == right.0);
@@ -2286,13 +2360,27 @@ fn propagate_lambda_capture_demands(
         };
         for (capture, demand) in captures.iter().zip(callee_inputs) {
             callable_flows.record_direct_demand(facts, *capture, demand);
-            let mut demand = closure_capture_boundary_demand(facts, callable_flows, *capture, demand, &callable);
-            if callable.is_first_class() {
-                demand.shape = ShapeDemand::Whole;
-            }
+            let demand = closure_capture_boundary_demand(
+                facts,
+                callable_flows,
+                *capture,
+                &retained_capture_demand(demand, &callable),
+                &callable,
+            );
             note_live_demand(facts, out, live, *capture, demand);
         }
     }
+}
+
+/// What a closure asks of one capture, given what a target reads of it. A
+/// first-class closure keeps every capture whole, read or not: a closure's
+/// identity is its code and all of its captured values.
+fn retained_capture_demand(demand: &RuntimeDemand, closure: &CallableDemand) -> RuntimeDemand {
+    let mut demand = demand.clone();
+    if closure.is_first_class() {
+        demand.shape = ShapeDemand::Whole;
+    }
+    demand
 }
 
 fn closure_capture_boundary_demand(
@@ -2302,14 +2390,6 @@ fn closure_capture_boundary_demand(
     demand: &RuntimeDemand,
     closure: &CallableDemand,
 ) -> RuntimeDemand {
-    if demand.shape.reads_the_value()
-        && !demand.is_callable()
-        && value_is_callable(facts, capture)
-        && let Some(direct) = direct_only_capture_callable_demand(facts, capture, closure)
-    {
-        callable_flows.record_direct_demand(facts, capture, &direct);
-        return direct;
-    }
     let mut upgraded = boundary_value_demand(facts, capture, demand.clone());
     if upgraded.is_callable() {
         upgraded.callable.opaque |= closure.opaque;
@@ -2319,49 +2399,8 @@ fn closure_capture_boundary_demand(
     upgraded
 }
 
-fn callable_value_type_demand(facts: &RuntimeDemandFacts<'_>, value: ValueId) -> Option<RuntimeDemand> {
-    let ty = facts.value_types.get(&value).copied()?;
-    facts.callable_value_demand(ty)
-}
-
-fn direct_only_capture_callable_demand(
-    facts: &RuntimeDemandFacts<'_>,
-    value: ValueId,
-    closure: &CallableDemand,
-) -> Option<RuntimeDemand> {
-    let type_demand = callable_value_type_demand(facts, value)?;
-    let arities = type_demand
-        .callable
-        .unnamed
-        .iter()
-        .map(|surface| surface.inputs.len())
-        .collect::<HashSet<_>>();
-    let closure_surfaces = closure
-        .unnamed
-        .iter()
-        .filter(|surface| arities.contains(&surface.inputs.len()))
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    let targets = closure
-        .targets
-        .iter()
-        .filter(|target| arities.contains(&target.surface.inputs.len()))
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    if closure_surfaces.is_empty() && targets.is_empty() {
-        return Some(type_demand);
-    }
-    Some(RuntimeDemand::callable(CallableDemand {
-        unnamed: closure_surfaces,
-        targets,
-        opaque: false,
-        escape: false,
-    }))
-}
-
 fn direct_call_arg_demands(
     types: &Types,
-    executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     facts: &RuntimeDemandFacts<'_>,
@@ -2370,7 +2409,6 @@ fn direct_call_arg_demands(
 ) -> Vec<RuntimeDemand> {
     arg_demands_for_summary(
         types,
-        executable,
         callsite,
         args,
         CallInputMode::Direct,
@@ -2382,7 +2420,6 @@ fn direct_call_arg_demands(
 
 fn closure_call_arg_demands(
     types: &Types,
-    executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     facts: &RuntimeDemandFacts<'_>,
@@ -2391,7 +2428,6 @@ fn closure_call_arg_demands(
 ) -> Vec<RuntimeDemand> {
     arg_demands_for_summary(
         types,
-        executable,
         callsite,
         args,
         CallInputMode::Closure,
@@ -2403,7 +2439,6 @@ fn closure_call_arg_demands(
 
 fn arg_demands_for_summary(
     types: &Types,
-    _executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     input_mode: CallInputMode,
@@ -2445,21 +2480,18 @@ fn arg_demands_for_summary(
             && target.activation.is_some()
             && target.extern_params.is_none();
         let target_demands = local_target_input_demands(types, facts, target, need, demands);
+        // Two index spaces: the call's own inputs, which the arguments line up
+        // with, and the callee's semantic inputs, which put a closure's
+        // captures before them (`CallInputMode::semantic_index`).
+        let call_inputs = target
+            .call_inputs(need, facts.demand_types.destination)
+            .collect::<Vec<_>>();
         for (index, (arg, slot)) in args.iter().zip(out.iter_mut()).enumerate().take(arity) {
-            let fallback_ty = target
-                .surface_inputs
-                .get(index)
-                .copied()
-                .unwrap_or(facts.demand_types.any);
+            let input_ty = call_inputs[index];
             // A malformed callsite (more closure args than the callee has
             // inputs, or a direct arg past the callee's arity) falls back to
-            // the raw `index` -- the same offset the checked computation
-            // would have produced anyway for `Direct` (it returns `arg_index`
-            // verbatim when in range), and the same offset the old unchecked
-            // `Closure` arithmetic produced once its `saturating_sub`
-            // underflow-clip landed on zero. `target_demands.get(offset)`
-            // below treats an out-of-range offset as a miss regardless, so
-            // this is not a behavior change.
+            // the raw `index`; `target_demands.get(offset)` below treats an
+            // out-of-range offset as a miss.
             let offset = target
                 .activation
                 .as_ref()
@@ -2469,16 +2501,16 @@ fn arg_demands_for_summary(
                 .unwrap_or(index);
             let observed = target_demands
                 .get(offset)
-                .map_or_else(|| Cow::Owned(facts.boundary_demand(fallback_ty)), Cow::Borrowed);
+                .map_or_else(|| Cow::Owned(facts.boundary_demand(input_ty)), Cow::Borrowed);
             if records_direct_arg_surfaces {
-                match facts.callable_surfaces(fallback_ty) {
+                match facts.callable_surfaces(input_ty) {
                     Some(surfaces) => callable_flows.record_direct_surfaces(facts, arg.value, surfaces),
                     None => callable_flows.record_direct_demand(facts, arg.value, &observed),
                 }
             }
-            let mut observed = boundary_value_flow_demand_at(facts, callable_flows, arg.value, observed, fallback_ty);
+            let mut observed = boundary_value_flow_demand_at(facts, callable_flows, arg.value, observed, input_ty);
             if !records_direct_arg_surfaces {
-                ground_first_class_callable_surface(facts, observed.to_mut(), fallback_ty);
+                ground_first_class_callable_surface(facts, observed.to_mut(), input_ty);
             }
             slot.join_assign(&observed);
         }
@@ -2540,7 +2572,7 @@ fn ground_first_class_callable_surface(facts: &RuntimeDemandFacts<'_>, demand: &
 fn local_target_input_demands<'a>(
     types: &Types,
     facts: &RuntimeDemandFacts<'_>,
-    target: &super::super::semantic::CallTargetSummary,
+    target: &super::super::semantic::SettledTarget,
     need: ExecutableNeed,
     demands: &'a RuntimeDemandFormulaSnapshot,
 ) -> Cow<'a, [RuntimeDemand]> {
@@ -2711,20 +2743,11 @@ fn closure_callee_demand(
     types: &Types,
     facts: &RuntimeDemandFacts<'_>,
     args: &[CallArg],
-    summary: Option<&CallSiteSummary>,
+    summary: Option<&SettledCallSite>,
     check: CalleeCheck,
     need: ExecutableNeed,
 ) -> CallableDemand {
-    let actual_inputs: Vec<Ty> = args
-        .iter()
-        .map(|arg| {
-            facts
-                .value_types
-                .get(&arg.value)
-                .copied()
-                .unwrap_or(facts.demand_types.any)
-        })
-        .collect();
+    let actual_inputs: Vec<Ty> = args.iter().map(|arg| facts.value_types[&arg.value]).collect();
     if types.has_empty_argument(&actual_inputs) {
         return CallableDemand::default();
     }
@@ -2770,11 +2793,10 @@ fn closure_callee_demand(
 fn finish_callable_flows(plans: Vec<CallableFlowPlan>, demand: &mut ExecutableRuntimeDemand) {
     demand.callable_flows.clear();
     for plan in plans {
-        let first_class_edges = dispatch_stress::perturbed_construction_edges(plan.first_class_edges);
         let resolutions = unique_in_order(
             plan.direct_edges
                 .iter()
-                .chain(&first_class_edges)
+                .chain(&plan.first_class_edges)
                 .map(|edge| edge.resolution.clone()),
         );
         demand.callable_flows.insert(
@@ -2785,7 +2807,7 @@ fn finish_callable_flows(plans: Vec<CallableFlowPlan>, demand: &mut ExecutableRu
                 direct_surfaces: plan.direct_surfaces,
                 first_class_surfaces: plan.first_class_surfaces,
                 direct_edges: plan.direct_edges,
-                first_class_edges,
+                first_class_edges: plan.first_class_edges,
                 opaque: plan.opaque,
                 escape: plan.escape,
                 resolutions,
@@ -2822,11 +2844,37 @@ fn note_live_demand(
     join_map_demand(&mut out.value_demands, value, demand);
 }
 
-/// Joins `observed` into `target`.
-fn merge_live_demands(target: &mut LiveDemands, observed: LiveDemands) {
+/// What a clause body reads of its own parameter, as the walk of its entries
+/// found it, before the arguments its dispatch hands it are charged to the
+/// input. The dispatch reads the input to make those arguments, which is the
+/// executable's demand of the input and not a read by the body: a clause whose
+/// body never reads a parameter has no entry here for it.
+fn note_clause_param_read(
+    facts: &RuntimeDemandFacts<'_>,
+    out: &mut ExecutableRuntimeDemand,
+    param: ValueId,
+    live: &LiveDemands,
+) {
+    let Some(read) = live.get(&param) else {
+        return;
+    };
+    let mut demand = read.clone();
+    if let Some(&ty) = facts.value_types.get(&param) {
+        facts.read_against_type(&mut demand, ty);
+    }
+    out.clause_param_reads
+        .entry(param)
+        .and_modify(|held| held.join_assign(&demand))
+        .or_insert(demand);
+}
+
+/// Joins a branch answer into the live map and counts the demands visited.
+fn merge_live_demands(target: &mut LiveDemands, observed: LiveDemands) -> u64 {
+    let count = observed.len() as u64;
     for (value, demand) in observed {
         join_live_demand(target, value, demand);
     }
+    count
 }
 
 fn join_live_demand(target: &mut LiveDemands, value: ValueId, demand: RuntimeDemand) {
@@ -2856,21 +2904,14 @@ fn record_call_arg_demands(out: &mut ExecutableRuntimeDemand, callsite: CallSite
     }
 }
 
-fn record_entry_capture_demands<'a>(
+fn entry_capture_slots(
     out: &mut ExecutableRuntimeDemand,
     entry_id: ControlEntryId,
-    observed: impl ExactSizeIterator<Item = &'a RuntimeDemand>,
-) {
-    let slot = out
-        .entry_capture_demands
+    count: usize,
+) -> &mut [RuntimeDemand] {
+    out.entry_capture_demands
         .entry(entry_id)
-        .or_insert_with(|| vec![RuntimeDemand::ignore(); observed.len()]);
-    if slot.len() < observed.len() {
-        slot.resize(observed.len(), RuntimeDemand::ignore());
-    }
-    for (existing, observed) in slot.iter_mut().zip(observed) {
-        existing.join_assign(observed);
-    }
+        .or_insert_with(|| vec![RuntimeDemand::ignore(); count])
 }
 
 fn record_call_return_demand(

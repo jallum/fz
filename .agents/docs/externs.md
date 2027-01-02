@@ -246,8 +246,8 @@ which renders with Elixir's default options. `Kernel.inspect/2` wraps
 keyword list; the physical export reads it for `limit:`, `printable_limit:` and `custom_options:` (`InspectOptions::from_options`)
 before it renders. The two are separate because `inspect/1` must stay a
 dispatch-pure helper (guard helpers such as `map_size/1` call it to word their
-failure) and must not box an argument: a literal list is not a guard
-expression, and a scalar `any` argument allocates a heap box on every call.
+failure) and must not box an argument: a scalar `any` argument allocates a heap
+box on every call.
 The list is checked in fz source (`checked_inspect_options/2` in
 `lib/kernel.fz`) and refused there, because only a `none` extern may fail its
 process.
@@ -634,7 +634,7 @@ Opaque    a pid or a reference: one word in an integer register. A pid is
           destination's lane (`stored_out`, the one answerer of
           `struct_field::answer`), and a parameter is the word of the
           binding's `stored_parts`, read without building a ref. A call
-          whose argument is outside the declared `ref` is refused by the
+          whose argument is outside the declared `reference` is refused by the
           extern's entry dispatch, so the parameter's kind is not read.
 Any       one opaque fz value word         Unit   maps to 0 on return
 Binary    under "C": *const u8 to the bytes, no NUL guarantee (caller passes
@@ -664,7 +664,7 @@ tuple field, a list head and a map read too, in the lane the destination's type
 travels in (`Types::value_lane`): an integer or an atom gets the word alone, a
 float gets the word reinterpreted as an `F64`, a list gets the word under the
 list tag, a type that admits a number beside another kind gets the word and the
-kind, and any other type gets the ref `heap_ref_of_stored` builds. A result has no slot, so the empty type, the
+kind, and any other type gets the ref `packed_ref_of_stored` builds. A result has no slot, so the empty type, the
 one that would name a slot, carries the word and the kind. The interpreter calls through `dispatch_fn_returning_stored` and
 decodes the pair with `interp_value_from_stored`, so no ref word is built and a
 number is not boxed. The contract is the same as the parameter's: the type
@@ -807,8 +807,9 @@ the pair is physical only: no fz tuple is built, and no declaration spells it.
   literal string: an interpolated one is refused. The exception is a module
   alias. `reason:` is optional, between the two: the atom of the Erlang reason
   a `catch` binds for the failure (`:badarith`); without one a `catch` binds
-  the struct. The tail takes one option, `raises:`, `delivers:`, `projects:` or `reads:` (below)
-  (`parse_extern_option`). The parts ride the
+  the struct. The tail takes one of `raises:`, `delivers:`, `projects:` and
+  `reads:` (below) (`parse_extern_option`), and `borrows: true` alone or ahead
+  of `raises:` (`parse_extern_options`). The parts ride the
   quoted extern map as `raises`, `reason` and `message`, and `decode_extern_fn`
   carries them on `FunctionSurface::extern_raises` as `ExternRaises`, with the
   span of the alias.
@@ -902,7 +903,7 @@ quoted extern map as `projects`, and `decode_extern_fn` carries it on
 `lib/kernel.fz` marks `fz_function_arity`, `fz_tuple_size`, `fz_map_count` and
 `fz_bitstring_byte_extent`. The declaration drives two things. A guard that
 compares the extern's result with an integer constant asks the property as a
-dispatch question (see [pattern matching](pattern-matching.md#projection-questions)).
+dispatch question (see [pattern matching](pattern-matching.md#comparison-questions)).
 And where the extern is applied to a clause parameter, `extern_param_demand`
 records `ShapeDemand::Projected(property)` for it: the parameter's `projects:`
 property is read. `Projected` joins with itself to itself and with any other
@@ -964,6 +965,41 @@ value resolved to is one function (`callee_function`).
 
 `reads:` is separate from `projects:`, which names an integer property a guard
 compares with a constant and changes no return.
+
+### A call that only borrows its arguments
+
+The compiler cannot see what native code does with a value. `fz_inspect` looks
+at it and forgets it. `fz_send` copies it to another process, where a function
+in it can be called with anything. The compiler assumes the second unless the
+declaration promises the first:
+
+```fz
+extern "fz" defp fz_map_put(map, stored_value, stored_value) :: map, borrows: true
+extern "fz" defp fz_send(pid, stored_value) :: unit
+```
+
+`borrows: true` says that what the extern is given comes back at most in its
+result. `projects:` and `reads:` say as much already, so an extern with one of
+them needs no `borrows:`. `FunctionSurface::extern_only_borrows` is the one
+place the three are joined, and `LoweredExtern::borrows` carries the answer.
+
+Only a function can be called later, so the promise matters only for a
+parameter that can be or hold one: one that takes a whole value
+(`ExternTy::takes_a_whole_value`). An extern of numbers, binaries or pointers
+needs no mark. Where the promise does matter, leaving it out is safe: a function
+passed to it gets an entry that takes any argument (see
+[Who enters a function that travels as a value](semantic-fixpoint.md#who-enters-a-function-that-travels-as-a-value)),
+which costs code and loses nothing. Writing it on an extern that passes a value
+on is a false promise, and the function can then run on a value it was not
+compiled for. Nothing refuses a false promise: the compiler sees the declaration
+and never the native code, so whoever writes the native code answers for the
+mark, as they do for the declared types. An extern that borrows one argument and
+passes on another is left unmarked.
+
+Because each mark is a promise nobody checks, only an extern whose mark makes
+programs smaller carries one. In `lib` those are `fz_inspect`, `fz_list_length`,
+`fz_map_put` and `fz_value_cmp_ref`: without the mark, a program that uses them
+on a value holding a function can grow to several times its size.
 
 ### A call that delivers its argument
 
@@ -1145,8 +1181,8 @@ The library wrapper carries the proof forward:
 (`01928_a_map_function_given_a_non_map_raises_badmap_and_a_put_loop_keeps_the_map_proof.fz`,
 `compiler2_native_put_loop_over_a_proven_map_asks_no_kind_question`).
 
-The entry test for `pid` and `ref` reads the value's kind: a pid passes
-`pid` and a reference passes `ref`, and no integer, float, atom, binary or list
+The entry test for `pid` and `reference` reads the value's kind: a pid passes
+`pid` and a reference passes `reference`, and no integer, float, atom, binary or list
 passes either. A C pointer is held as an integer word with no kind of its own,
 so the test for `c_pointer` admits every integer and nothing else
 (`holds_c_pointer` in `Types::runtime_type_predicate`): a list, an atom or any
@@ -1203,7 +1239,8 @@ Passing a value to an extern **borrows** it: extern argument lowering never sets
 a list alias bit and never marks a value published (see the alias-bit model in
 [`any-value`](any-value.md)). So an extern argument stays unaliased and
 owned-cons-reusable. An extern that needs a value after it returns must copy it
-into storage it owns.
+into storage it owns. Whether it does copy one, and hands the copy to other
+code, is what [`borrows:`](#a-call-that-only-borrows-its-arguments) declares.
 
 ## Wire return vs fz-visible return
 
@@ -1428,7 +1465,7 @@ cleanup itself. The claim and payload read are one non-yielding runtime-library
 operation today; resource users must not expose a raw payload to application
 code before they own it.
 
-`is_reference/1` is specced `ref | resource` to `true`, so a resource answers
+`is_reference/1` is specced `reference() | resource` to `true`, so a resource answers
 true in a guard, in a body and through `&is_reference/1`, as on the BEAM.
 `claim_resource/1` guards on a private spec-form predicate over
 `resource(integer | c_pointer)`, so a non-resource raises `FunctionClauseError`.
@@ -1444,10 +1481,20 @@ is `SourcePatternError::GuardExternClass`, a compile error on every path. A
 receive's matcher calls a guard's extern through `lower_guard_extern` like every
 other native dispatch. `===` and `!==` in a guard are the
 Kernel functions a body calls, so they reach `fz_op_identical*` and
-`fz_op_not_identical*` through this node. An extern returning `none` fails the
-guard without being called, and a `Checked` extern that reports failure fails it
-too. The interpreter calls the extern through `call_lowered_extern`;
-native lowering emits `Prim::Extern`. Domain checks live in the Kernel heads
+`fz_op_not_identical*` through this node, except `===` between a bound variable
+and a literal, which is an equality question (see
+[pattern matching](pattern-matching.md#comparison-questions)). An extern
+returning `none` fails the guard without being called. So does a call whose
+contract answers `none` for the row of its arguments' types, because it raises
+for every value that row holds. A `Checked` extern that reports failure fails
+the guard too. The interpreter calls the extern through `call_lowered_extern`;
+native lowering emits `Prim::Extern`. Its result has the type its contract
+returns for its arguments' types (`guard_extern_ty`, which asks `extern_row`
+as a body's call does), so `GuardExtern` carries the `FunctionId` it calls:
+the one name from `compiler2` that `dispatch_matrix`'s own code holds. A
+property reader that native makes for itself, such as the size reader a
+`map_size` test calls, has no function behind it. It is a bare wire
+(`wire_extern_id`), not a `GuardExtern`. Domain checks live in the Kernel heads
 that wrap the primitive (see [`pattern-matching`](pattern-matching.md)).
 
 ## Proof gates

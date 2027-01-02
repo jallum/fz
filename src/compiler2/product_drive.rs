@@ -1,10 +1,12 @@
 //! Entry points for driving the work graph and retained product requests.
 mod agenda;
+mod cpu_spend;
 mod traversal;
 use std::rc::Rc;
 use traversal::Traversal;
 
 pub(crate) use agenda::FailedUnsettled;
+pub(crate) use cpu_spend::DriveCpu;
 
 use super::drive::{ExecutionContext, FactKey, ProductAddress};
 use super::identity::RootId;
@@ -430,7 +432,7 @@ fn product_fact_wait_is_satisfied(world: &World, fact: &FactUse<FactKey>) -> boo
 fn request_failure(root: RootId, timeout: Option<std::time::Duration>, outcome: agenda::Outcome) -> String {
     match outcome {
         DriveOutcome::TimedOut { jobs_ran, pending_jobs } => format!(
-            "compiler2 root {} exceeded {} ms drive limit after {jobs_ran} jobs with {pending_jobs} pending",
+            "compiler2 root {} exceeded {} ms CPU drive limit after {jobs_ran} jobs with {pending_jobs} pending",
             root.as_u32(),
             timeout.expect("configured timeout").as_millis()
         ),

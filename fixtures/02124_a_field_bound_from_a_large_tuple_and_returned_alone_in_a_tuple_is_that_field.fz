@@ -1,8 +1,7 @@
 #---
 # purpose: a field bound by a pattern on a tuple of 3, 300 or 8000 elements, built by List.to_tuple, and returned in a one-element tuple, is the field's value on every path
-# kind: run
 # oracle: self
-# oracle.stamp: 595a1d5db7fffa6a
+# oracle.stamp: a2c36dfd8088d4fc
 #---
 #
 # Each `pick` binds the first field and returns it alone in a tuple, which

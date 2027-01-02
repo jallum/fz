@@ -836,7 +836,6 @@ struct FakeProducers {
     runtime_fact: Option<FactUse<FactKey>>,
     runtime_value: Option<ProductValue>,
     runtime_children: HashMap<ProductKey, ProductKey>,
-    materialized_value: Option<ProductValue>,
     backend_fact: Option<FactUse<FactKey>>,
     backend_value: Option<ProductValue>,
     fact_state_reads: usize,
@@ -940,11 +939,6 @@ impl ProductProducers for FakeProducers {
                 }
                 self.produced.insert(key.clone());
                 PullOutcome::Produced(self.backend_value.clone().unwrap_or(ProductValue::Unit))
-            }
-            ProductKey::MaterializedExecutable(_) => {
-                self.calls.push(key.clone());
-                self.produced.insert(key.clone());
-                PullOutcome::Produced(self.materialized_value.clone().unwrap_or(ProductValue::Unit))
             }
             ProductKey::AbiExecutable(_) => {
                 self.calls.push(key.clone());
@@ -1640,6 +1634,27 @@ fn product_driver_rejects_an_in_progress_key_before_request_telemetry() {
 }
 
 #[test]
+fn publishing_an_equal_body_preserves_its_allocation_revision_and_reader() {
+    let tel = ConfiguredTelemetry::new();
+    let root = RootId::for_test(79);
+    let key = fake_executable_with_function(root, 790);
+    let mut world = fake_world();
+    let mut driver = ProductDriver::new(&tel, root);
+    record_effect_body(&mut world, &mut driver.session_mut(), &key, &[], false);
+    pull_effects_until_produced(&mut driver, &mut world, &key);
+    let body = Rc::clone(world.materialized(&key).unwrap());
+    let fact = FactKey::MaterializedExecutable(key.clone());
+    let revision = world.fact_revision(&fact).unwrap();
+    let reader = ProductKey::ExecutableEffects(key.clone());
+    let generation = driver.session().memo().generation(&reader).unwrap();
+
+    record_effect_body(&mut world, &mut driver.session_mut(), &key, &[], false);
+    assert!(Rc::ptr_eq(&body, world.materialized(&key).unwrap()));
+    assert_eq!(world.fact_revision(&fact), Some(revision));
+    assert_eq!(driver.session().memo().generation(&reader), Some(generation));
+}
+
+#[test]
 fn executable_effects_reads_only_its_local_projection_and_direct_callee_products() {
     let tel = ConfiguredTelemetry::new();
     let root = RootId::for_test(79);
@@ -1647,13 +1662,13 @@ fn executable_effects_reads_only_its_local_projection_and_direct_callee_products
     let callee = fake_executable_with_function(root, 791);
     let leaf = fake_executable_with_function(root, 792);
     let mut driver = ProductDriver::new(&tel, root);
-    record_effect_product(&mut driver.session_mut(), &caller, &[&callee], false);
-    record_effect_product(&mut driver.session_mut(), &callee, &[&leaf], false);
-    record_effect_product(&mut driver.session_mut(), &leaf, &[], true);
     let mut world = fake_world();
+    record_effect_body(&mut world, &mut driver.session_mut(), &caller, &[&callee], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &callee, &[&leaf], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &leaf, &[], true);
     let caller_effects = ProductKey::ExecutableEffects(caller.clone());
     let callee_effects = ProductKey::ExecutableEffects(callee);
-    let caller_materialized = ProductKey::MaterializedExecutable(caller);
+    let caller_materialized = FactUse::settled(FactKey::MaterializedExecutable(caller));
 
     let outcome = {
         let mut producers = WorldProductProducers::new(&mut world, &tel);
@@ -1668,7 +1683,16 @@ fn executable_effects_reads_only_its_local_projection_and_direct_callee_products
         .filter(|(reader, _)| *reader == &caller_effects)
         .map(|(_, dependency)| dependency.clone())
         .collect::<HashSet<_>>();
-    assert_eq!(dependencies, HashSet::from_iter([caller_materialized, callee_effects]));
+    assert_eq!(dependencies, HashSet::from_iter([callee_effects]));
+    assert!(
+        driver
+            .session()
+            .memo()
+            .pending_product_dependencies(&caller_effects)
+            .unwrap()
+            .facts
+            .contains_key(&caller_materialized)
+    );
 }
 
 #[test]
@@ -1679,23 +1703,28 @@ fn executable_effects_product_settles_symbolic_mutual_recursion_without_root_loo
     let second = fake_executable_with_function(root, 81);
     let leaf = fake_executable_with_function(root, 82);
     let mut driver = ProductDriver::new(&tel, root);
-    record_effect_product(&mut driver.session_mut(), &first, &[&second], false);
-    record_effect_product(&mut driver.session_mut(), &second, &[&first, &leaf], false);
-    record_effect_product(&mut driver.session_mut(), &leaf, &[], true);
     let mut world = fake_world();
+    record_effect_body(&mut world, &mut driver.session_mut(), &first, &[&second], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &second, &[&first, &leaf], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &leaf, &[], true);
     let effects = pull_effects_until_produced(&mut driver, &mut world, &second);
     assert!(effects.allocates, "effects should propagate through mutual recursion");
     assert!(memo_effects(&driver.session(), &first).is_some_and(|effects| effects.allocates));
     assert!(memo_effects(&driver.session(), &second).is_some_and(|effects| effects.allocates));
     for member in [&first, &second] {
+        let session = driver.session();
+        let bodies = session
+            .memo()
+            .fact_dependencies(&ProductKey::ExecutableEffects(member.clone()))
+            .expect("each effect member subscribes to its own body");
+        assert_eq!(
+            bodies.keys().collect::<Vec<_>>(),
+            [&FactUse::settled(FactKey::MaterializedExecutable(member.clone()))]
+        );
         let expected_dependencies = if member == &first {
-            HashSet::from_iter([
-                ProductKey::MaterializedExecutable(first.clone()),
-                ProductKey::ExecutableEffects(second.clone()),
-            ])
+            HashSet::from_iter([ProductKey::ExecutableEffects(second.clone())])
         } else {
             HashSet::from_iter([
-                ProductKey::MaterializedExecutable(second.clone()),
                 ProductKey::ExecutableEffects(first.clone()),
                 ProductKey::ExecutableEffects(leaf.clone()),
             ])
@@ -1724,10 +1753,16 @@ fn executable_effects_selects_the_group_after_all_direct_reads() {
     let first = fake_executable_with_function(root, 881);
     let second = fake_executable_with_function(root, 882);
     let mut driver = ProductDriver::new(&tel, root);
-    record_effect_product(&mut driver.session_mut(), &anchor, &[&first, &second], false);
-    record_effect_product(&mut driver.session_mut(), &first, &[&anchor], false);
-    record_effect_product(&mut driver.session_mut(), &second, &[&anchor], true);
     let mut world = fake_world();
+    record_effect_body(
+        &mut world,
+        &mut driver.session_mut(),
+        &anchor,
+        &[&first, &second],
+        false,
+    );
+    record_effect_body(&mut world, &mut driver.session_mut(), &first, &[&anchor], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &second, &[&anchor], true);
     for member in [&first, &second] {
         let outcome = {
             let mut producers = WorldProductProducers::new(&mut world, &tel);
@@ -1743,7 +1778,7 @@ fn executable_effects_selects_the_group_after_all_direct_reads() {
 
     assert!(effects.allocates);
     for member in [&anchor, &first, &second] {
-        let mut expected_dependencies = HashSet::from_iter([ProductKey::MaterializedExecutable(member.clone())]);
+        let mut expected_dependencies = HashSet::default();
         if member == &anchor {
             expected_dependencies.extend([
                 ProductKey::ExecutableEffects(first.clone()),
@@ -1773,8 +1808,8 @@ fn executable_effects_self_cycle_uses_the_generic_recursive_group() {
     let root = RootId::for_test(89);
     let executable = fake_executable_with_function(root, 890);
     let mut driver = ProductDriver::new(&tel, root);
-    record_effect_product(&mut driver.session_mut(), &executable, &[&executable], true);
     let mut world = fake_world();
+    record_effect_body(&mut world, &mut driver.session_mut(), &executable, &[&executable], true);
 
     assert_eq!(
         pull_effects_until_produced(&mut driver, &mut world, &executable),
@@ -1792,10 +1827,7 @@ fn executable_effects_self_cycle_uses_the_generic_recursive_group() {
             .keys()
             .cloned()
             .collect::<HashSet<_>>(),
-        HashSet::from_iter([
-            ProductKey::MaterializedExecutable(executable.clone()),
-            ProductKey::ExecutableEffects(executable)
-        ])
+        HashSet::from_iter([ProductKey::ExecutableEffects(executable)])
     );
 }
 
@@ -1807,10 +1839,15 @@ fn unchanged_local_effect_reproduces_once_without_waking_its_caller() {
     let caller = fake_executable_with_function(root, 90);
     let callee = fake_executable_with_function(root, 91);
     let mut driver = ProductDriver::new(&tel, root);
-    record_effect_product(&mut driver.session_mut(), &caller, &[&callee], false);
-    let callee_materialized = fake_effect_materialized(&callee, &[], false);
-    record_materialized_product(&mut driver.session_mut(), callee.clone(), callee_materialized.clone());
     let mut world = fake_world();
+    record_effect_body(&mut world, &mut driver.session_mut(), &caller, &[&callee], false);
+    let callee_materialized = fake_effect_materialized(&callee, &[], false);
+    publish_materialized(
+        &mut world,
+        &mut driver.session_mut(),
+        callee.clone(),
+        callee_materialized.clone(),
+    );
     assert_eq!(
         pull_effects_until_produced(&mut driver, &mut world, &caller),
         EffectSummary::default()
@@ -1826,8 +1863,18 @@ fn unchanged_local_effect_reproduces_once_without_waking_its_caller() {
     evaluations.borrow_mut().clear();
 
     let mut changed_materialized = callee_materialized;
-    changed_materialized.original_entry_ids = vec![ControlEntryId::from_u32(17)];
-    record_materialized_product(&mut driver.session_mut(), callee.clone(), changed_materialized);
+    changed_materialized.body = super::super::PrunedBody::keeping_all(&super::super::LoweredBody::clauses(
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        2,
+    ));
+    publish_materialized(
+        &mut world,
+        &mut driver.session_mut(),
+        callee.clone(),
+        changed_materialized,
+    );
 
     assert_eq!(
         pull_effects_until_produced(&mut driver, &mut world, &caller),
@@ -1865,11 +1912,11 @@ fn effect_dependencies_follow_edge_add_remove_and_changed_leaf_exactly() {
     let callee = fake_executable_with_function(root, 95);
     let unreachable = fake_executable_with_function(root, 96);
     let mut driver = ProductDriver::new(&tel, root);
-    record_effect_product(&mut driver.session_mut(), &grand, &[&caller], false);
-    record_effect_product(&mut driver.session_mut(), &caller, &[], false);
-    record_effect_product(&mut driver.session_mut(), &callee, &[], false);
-    record_effect_product(&mut driver.session_mut(), &unreachable, &[], false);
     let mut world = fake_world();
+    record_effect_body(&mut world, &mut driver.session_mut(), &grand, &[&caller], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &caller, &[], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &callee, &[], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &unreachable, &[], false);
     for executable in [&grand, &callee, &unreachable] {
         assert_eq!(
             pull_effects_until_produced(&mut driver, &mut world, executable),
@@ -1878,7 +1925,7 @@ fn effect_dependencies_follow_edge_add_remove_and_changed_leaf_exactly() {
     }
 
     evaluations.borrow_mut().clear();
-    record_effect_product(&mut driver.session_mut(), &caller, &[&callee], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &caller, &[&callee], false);
     assert_eq!(
         pull_effects_until_produced(&mut driver, &mut world, &grand),
         EffectSummary::default()
@@ -1890,7 +1937,7 @@ fn effect_dependencies_follow_edge_add_remove_and_changed_leaf_exactly() {
     );
 
     evaluations.borrow_mut().clear();
-    record_effect_product(&mut driver.session_mut(), &callee, &[], true);
+    record_effect_body(&mut world, &mut driver.session_mut(), &callee, &[], true);
     let allocating = EffectSummary {
         allocates: true,
         ..EffectSummary::default()
@@ -1907,7 +1954,7 @@ fn effect_dependencies_follow_edge_add_remove_and_changed_leaf_exactly() {
     );
 
     evaluations.borrow_mut().clear();
-    record_effect_product(&mut driver.session_mut(), &caller, &[], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &caller, &[], false);
     assert_eq!(
         pull_effects_until_produced(&mut driver, &mut world, &grand),
         EffectSummary::default()
@@ -1922,7 +1969,7 @@ fn effect_dependencies_follow_edge_add_remove_and_changed_leaf_exactly() {
     );
 
     evaluations.borrow_mut().clear();
-    record_effect_product(&mut driver.session_mut(), &callee, &[], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &callee, &[], false);
     assert_eq!(
         pull_effects_until_produced(&mut driver, &mut world, &callee),
         EffectSummary::default()
@@ -1949,13 +1996,13 @@ fn displaced_effect_dependencies_cannot_close_a_reversed_edge_cycle() {
     let first = fake_executable_with_function(root, 970);
     let second = fake_executable_with_function(root, 971);
     let mut driver = ProductDriver::new(&tel, root);
-    record_effect_product(&mut driver.session_mut(), &first, &[], true);
-    record_effect_product(&mut driver.session_mut(), &second, &[&first], false);
     let mut world = fake_world();
+    record_effect_body(&mut world, &mut driver.session_mut(), &first, &[], true);
+    record_effect_body(&mut world, &mut driver.session_mut(), &second, &[&first], false);
     assert!(pull_effects_until_produced(&mut driver, &mut world, &second).allocates);
 
-    record_effect_product(&mut driver.session_mut(), &first, &[&second], true);
-    record_effect_product(&mut driver.session_mut(), &second, &[], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &first, &[&second], true);
+    record_effect_body(&mut world, &mut driver.session_mut(), &second, &[], false);
 
     assert!(pull_effects_until_produced(&mut driver, &mut world, &first).allocates);
     assert_eq!(
@@ -1972,7 +2019,7 @@ fn displaced_effect_dependencies_cannot_close_a_reversed_edge_cycle() {
             .keys()
             .cloned()
             .collect::<HashSet<_>>(),
-        HashSet::from_iter([ProductKey::MaterializedExecutable(second.clone())])
+        HashSet::default()
     );
     assert_eq!(
         driver
@@ -1983,10 +2030,7 @@ fn displaced_effect_dependencies_cannot_close_a_reversed_edge_cycle() {
             .keys()
             .cloned()
             .collect::<HashSet<_>>(),
-        HashSet::from_iter([
-            ProductKey::MaterializedExecutable(first),
-            ProductKey::ExecutableEffects(second),
-        ])
+        HashSet::from_iter([ProductKey::ExecutableEffects(second),])
     );
 }
 
@@ -1999,11 +2043,17 @@ fn dirty_external_chain_retracts_a_pending_effect_group_snapshot() {
     let anchor = fake_executable_with_function(root, 982);
     let peer = fake_executable_with_function(root, 983);
     let mut driver = ProductDriver::new(&tel, root);
-    record_effect_product(&mut driver.session_mut(), &leaf, &[], true);
-    record_effect_product(&mut driver.session_mut(), &external, &[&leaf], false);
-    record_effect_product(&mut driver.session_mut(), &anchor, &[&peer], false);
-    record_effect_product(&mut driver.session_mut(), &peer, &[&external, &anchor], false);
     let mut world = fake_world();
+    record_effect_body(&mut world, &mut driver.session_mut(), &leaf, &[], true);
+    record_effect_body(&mut world, &mut driver.session_mut(), &external, &[&leaf], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &anchor, &[&peer], false);
+    record_effect_body(
+        &mut world,
+        &mut driver.session_mut(),
+        &peer,
+        &[&external, &anchor],
+        false,
+    );
     assert!(pull_effects_until_produced(&mut driver, &mut world, &external).allocates);
     let pending = {
         let mut producers = WorldProductProducers::new(&mut world, &tel);
@@ -2014,7 +2064,7 @@ fn dirty_external_chain_retracts_a_pending_effect_group_snapshot() {
         PullOutcome::wait_on_product(ProductKey::ExecutableEffects(anchor.clone()))
     );
 
-    record_effect_product(&mut driver.session_mut(), &leaf, &[], false);
+    record_effect_body(&mut world, &mut driver.session_mut(), &leaf, &[], false);
 
     assert_eq!(
         pull_effects_until_produced(&mut driver, &mut world, &anchor),
@@ -2042,10 +2092,7 @@ fn dirty_external_chain_retracts_a_pending_effect_group_snapshot() {
         .expect("the refreshed group must settle");
     assert_eq!(
         group_dependencies.keys().cloned().collect::<HashSet<_>>(),
-        HashSet::from_iter([
-            ProductKey::MaterializedExecutable(anchor.clone()),
-            ProductKey::ExecutableEffects(peer.clone()),
-        ])
+        HashSet::from_iter([ProductKey::ExecutableEffects(peer.clone()),])
     );
     assert_eq!(
         session
@@ -2238,35 +2285,45 @@ fn fake_types() -> super::super::Types {
     types
 }
 
-fn record_materialized_product(
+fn publish_materialized(
+    world: &mut World,
     session: &mut PullSession,
     executable: ExecutableKey,
-    materialized: MaterializedExecutable,
+    body: MaterializedExecutable,
 ) {
-    let tel = ConfiguredTelemetry::new();
-    finish_test_entry(
-        &mut session.memo,
-        &tel,
-        &ProductKey::MaterializedExecutable(executable),
-        ProductValue::MaterializedExecutable(Rc::new(materialized)),
-        ProductDependencies::default(),
-        &fake_types(),
+    let changed = world.define_materialized(executable.clone(), Rc::new(body));
+    let fact = FactKey::MaterializedExecutable(executable.clone());
+    let done = world.complete_job(
+        super::super::Job::DeriveMaterializedExecutable(executable),
+        super::super::drive::JobEffects {
+            outputs: vec![fact.clone()],
+            changed: changed.then_some(fact).into_iter().collect(),
+            ..Default::default()
+        },
     );
+    for movement in &done.step.movements {
+        if let Some(key) = movement.key.fact() {
+            session.apply_fact_movements(&[fz_engine::FactMovement {
+                key: key.clone(),
+                state: movement.state,
+            }]);
+        }
+    }
 }
-
-fn record_effect_product(
+fn record_effect_body(
+    world: &mut World,
     session: &mut PullSession,
     executable: &ExecutableKey,
     callees: &[&ExecutableKey],
     allocates: bool,
 ) {
-    record_materialized_product(
+    publish_materialized(
+        world,
         session,
         executable.clone(),
         fake_effect_materialized(executable, callees, allocates),
     );
 }
-
 fn memo_effects(session: &PullSession, executable: &ExecutableKey) -> Option<EffectSummary> {
     match session.memo().get(&ProductKey::ExecutableEffects(executable.clone())) {
         Some(ProductValue::ExecutableEffects(effects)) => Some(effects.effects),
@@ -2342,11 +2399,10 @@ fn fake_effect_materialized(
         return_ty: effect_test_ty(),
         runtime_demand: Rc::new(ExecutableRuntimeDemand::for_values(1)),
         position_layouts: TransportLayouts::default(),
-        original_entry_ids: Vec::new(),
         value_types: ValueMap::for_values(1),
         effects,
         struct_modules: Box::default(),
-        body: super::super::LoweredBody::clauses(
+        body: super::super::PrunedBody::keeping_all(&super::super::LoweredBody::clauses(
             vec![LoweredClause {
                 span: crate::source::Span::DUMMY,
                 params: Vec::new(),
@@ -2358,7 +2414,6 @@ fn fake_effect_materialized(
                 origin: ControlEntryOrigin::Clause,
                 params: Vec::new(),
                 captures: Vec::new(),
-                capture_owners: Vec::new(),
                 physical_captures: Vec::new(),
                 physical_params: Vec::new(),
                 steps,
@@ -2366,7 +2421,7 @@ fn fake_effect_materialized(
             }],
             Vec::new(),
             1,
-        ),
+        )),
         extern_wire: None,
         call_edges: callees
             .iter()
@@ -3229,7 +3284,7 @@ fn a_new_fact_answer_keeps_waits_above_its_unanswered_product() {
     let tel = ConfiguredTelemetry::new();
     let executable = fake_executable_with_function(RootId::for_test(40), 400);
     let fact = FactKey::TransportBody(executable.clone());
-    let direct_reader = ProductKey::MaterializedExecutable(executable.clone());
+    let direct_reader = ProductKey::AbiExecutable(executable.clone());
     let waiting_reader = ProductKey::ExecutableEffects(executable);
 
     for (before, after, keep_waiting_reader) in
@@ -3302,7 +3357,7 @@ fn a_fact_publication_keeps_only_waits_whose_readers_had_no_prior_answer() {
         [(None, false), (Some(1), false), (None, true)].into_iter().enumerate()
     {
         let executable = fake_executable_with_function(root, 401 + index as u32);
-        let direct = ProductKey::MaterializedExecutable(executable.clone());
+        let direct = ProductKey::AbiExecutable(executable.clone());
         let waiting = ProductKey::ExecutableEffects(executable);
         let mut facts = HashMap::from_iter([(
             FactUse::settled(published.clone()),
@@ -3913,7 +3968,7 @@ fn a_pending_product_dropped_by_a_moved_read_is_retracted() {
     }
     let executable = fake_executable_with_function(RootId::for_test(41), 410);
     let fact = FactKey::TransportBody(executable.clone());
-    let reader = ProductKey::MaterializedExecutable(executable);
+    let reader = ProductKey::AbiExecutable(executable);
     let session = PullSessionId(NonZeroU64::new(7).unwrap());
     let mut memo = ProductMemo {
         session: Some(session),

@@ -1,0 +1,76 @@
+#---
+# purpose: "A leading underscore says a variable's value is to be ignored, so each read of one the source wrote warns where it stands: in a body, a guard, a pin, a bit size, a closure, a macro's argument, a module body. Setting one again is no read, and a macro's own underscored names never warn, as in Elixir"
+# oracle: self
+# oracle.stamp: 18a0bd260e01d177
+#---
+defmodule Reads do
+  defmacro twice(value) do
+    quote do
+      _kept = unquote(value)
+      _kept + _kept
+    end
+  end
+
+  _seed = 3
+  _seed = _seed + 1
+  @seed _seed
+  def seed(), do: @seed
+
+  def parameter(_x), do: _x
+
+  def guard(_x) when _x > 0, do: :positive
+  def guard(_), do: :other
+
+  def both(x) do
+    _y = x
+    z = _y
+    z + _y
+  end
+
+  def closure(x) do
+    _y = x
+    fn -> _y end
+  end
+
+  def pin(x) do
+    _y = x
+
+    case 1 do
+      ^_y -> :same
+      _ -> :different
+    end
+  end
+
+  def prefix(bytes, _start) do
+    <<^_start::binary, rest::binary>> = bytes
+    rest
+  end
+
+  def sizes(bytes) do
+    <<_n, head::binary-size(_n), tail::binary>> = bytes
+    <<_m, body::binary-size(_m - 1), _::binary>> = bytes
+    {head, body, tail}
+  end
+
+  def argument(x) do
+    _y = x
+    twice(_y)
+  end
+
+  def unread(_x) do
+    _y = 1
+    _y = 2
+    :unread
+  end
+end
+
+IO.inspect(Reads.seed())
+IO.inspect(Reads.parameter(1))
+IO.inspect(Reads.guard(1))
+IO.inspect(Reads.both(1))
+IO.inspect(Reads.closure(1).())
+IO.inspect(Reads.pin(1))
+IO.inspect(Reads.prefix("ab", "a"))
+IO.inspect(Reads.sizes(<<2, "abc">>))
+IO.inspect(Reads.argument(2))
+IO.inspect(Reads.unread(1))

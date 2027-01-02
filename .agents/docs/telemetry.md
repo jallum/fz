@@ -179,7 +179,11 @@ authority that already owns the decision, normally `&World`. The event does not
 also extract a `FunctionRef`, source, body, dispatch plan, activation result, or
 program from that authority. A handler that needs one copies or renders it
 during the callback. The JSONL backend derives semantic activation inputs,
-return evidence, and call summaries from `World` plus their keys.
+returns, and call summaries from `World` plus their keys. A return or call
+without a value renders as `"return":null` beside the `return_kind` and
+`return_why` of the stored `PathResult`, one whose value may not be all carries
+its value beside `"return_kind":"value_so_far"` and the reason, and an unresolved callsite carries the
+same fields beside `"unresolved":true`.
 
 Signals must be nonredundant. An id belongs either as a direct scalar or as the
 key used to query an authority, never both under alternate names. Raw emitters
@@ -299,29 +303,6 @@ for a reader asking why two callers share an activation. The widenings reach
 the emitter by the same producer/drain split as the next event
 (`World::take_literal_widenings`).
 
-`[fz, compiler2, activation_inputs, budget_collapsed]` is public (fz-0xp,
-allowlisted in `is_public_compiler2_trace_event`). It fires from
-`ExecutionContext::complete_job` only when that completion widened at least one
-correlated-input row set past `ACTIVATION_INPUT_ROW_BUDGET`, carrying
-`measurements.collapses` — how many row sets the completion collapsed. A
-collapse discards the correlation its publishers kept, so one wide activation
-key stands where several narrow ones would have; since fz-kdt.106 nothing in
-`fixtures2` produces one, which is what makes a single event worth reading.
-The count reaches the emitter by the same producer/drain split
-`flush_reported_warnings` and `take_quiescence_steps` use: the producer tallies
-into an owned field, and `ExecutionContext` drains it with
-`World::take_activation_input_collapses`, which is what lets a fact produced
-inside a `World` method be reported by a `World` that holds no telemetry
-handle. The field itself is `Types::activation_input_collapses` rather than a
-`World` field, because the collapse fires inside
-`ActivationInputAlternatives`' monotone join, whose `JoinContribution::Ctx` is
-`Types` — an associated type no borrowed sink can ride without a GAT on every
-implementor — and the join is measurably where every collapse happens (the one
-path that could return a count to its caller, `push_row`, produced none of the
-28/30 the lenses recorded before fz-kdt.106). Keeping the tally in the type
-store makes it per-`World` by construction, so an undrained collapse dies with
-the `World` that produced it instead of leaking into the next reader.
-
 `[fz, compiler2, type, clash_folded]` is public (allowlisted in
 `is_public_compiler2_trace_event`). It fires from
 `ExecutionContext::complete_job`, once per slot a clash fold cut: a type that
@@ -336,12 +317,24 @@ activation's previous return met the next round's, `ActivationMap::define_return
 `replace` (the ancestor covers the node's functors but not all its values);
 `metadata.path` is the `.`-separated slot indices; `metadata.function_id` is
 the function whose row or return folded. The folds reach the emitter by the
-producer/drain split `activation_inputs.budget_collapsed` uses: `Types::clash_fold`
+producer/drain split `flush_reported_warnings` uses: `Types::clash_fold`
 notes each fold in `Types::clash_folds`, the `World` method that called it moves
 them into its report queue with the site and function (`report_clash_folds`),
 and `ExecutionContext` drains the queue with `World::take_clash_folds`. A
 fixture asserts the count as `# assert.metric.type.clash_folded: N`. A run that
 folds nothing dispatches nothing.
+
+`[fz, compiler2, input_demand, derived]` is public. It fires from
+`jobs::keying::derive_input_demand` each time a function's `InputDemand` is
+derived, before the fact is defined. `metadata.function.function_id` names the
+function, and `metadata.demand` carries the three axes (see [the input
+demand](type-specialization.md#demand-is-transitive-and-that-is-what-a-key-must-name)):
+`local_dispatch`, `forwarded_dispatch` and `returned`, each one entry per
+semantic input. An entry is `"ignore"`, `"class"` or `"whole"`, or an object
+naming the descent: `{"tuple_fields": {"<index>": ...}}`, `{"list_shape": ...}`,
+`{"list_cells": ...}` or `{"map_values": ...}` (`write_dispatch_demand`,
+`jsonl.rs`). It says why two calls of one function are keyed as two activations
+or as one: a slot the demand keeps is a slot the key keeps.
 
 `[fz, compiler2, work_graph, applied]` is public. Every
 `ExecutionContext::complete_job` call routes through `emit_job_completion`
@@ -490,7 +483,14 @@ the cache, or being displaced or retracted (`ProductMovement`); both
 displacement or retraction beside a moved wait is the memo's reaction to that
 wait, not a second cause, so it names the cause only when no wait moved: the
 case where what moved was a dependency the product read without waiting on
-it. `Unexplained` is an evaluation after a prior one with none of these.
+it. `Reentry` is a run of a still-pending product (no settlement,
+displacement or retraction of its own since its prior run) that nothing moved
+and that returned the waits its prior run recorded: `ProductDriver::pull`
+begins a pending key afresh, so a re-request re-runs its producer.
+`Unexplained` is an evaluation after a prior one with none of these. Every run
+of a still-pending product that returns its prior waits is also flagged
+`repeated` on its record and counted in the product's `repeated_evaluations`,
+whatever its cause, so the repeat stays visible where a moved wait names it.
 Raw ids are the
 within-run join key; the canon
 tables are applied at report time, which is what makes `canonical_multiset()`
@@ -524,10 +524,16 @@ over quiesced ground; neither starts a need, so a round that settles nothing new
 is a genuine stall, and the drive then reports `DriveOutcome::Resolved` when
 no waiters remain or `DriveOutcome::Unresolved` otherwise. Separately,
 `[fz, compiler2, drive, timed_out]` fires
-when a deadline passed to `drive` elapses mid-agenda, before any stall pass
+when the drive thread has run for the CPU time passed to `drive` (the limit counts
+CPU, not the wall clock; a drive younger than the limit in wall time never reads
+the thread clock) mid-agenda, before any stall pass
 runs. It carries only the independently semantic raw configured timeout;
 `pending_jobs` and `jobs_ran` belong to the drive span's raw `TimedOut`
 outcome. JSON and test handlers derive `timeout_ms` during the callback.
+`[fz, compiler2, drive, cpu]` fires once at the end of every drive, however it
+ended, with `DriveCpu`: the CPU time the drive's thread ran (JSON `cpu_ns`),
+beside the span's wall `elapsed_ns`, so a slow runner reads differently from a
+heavier compile.
 `[fz, compiler2, drive, failed_unsettled]` fires when a product pull, a job or
 a budget fails while jobs are queued or a request is suspended: the standing
 refusals are not reported because they may still be withdrawn. Its raw payload
@@ -858,6 +864,18 @@ and the answer its callsite holds. An `answer` is what a reached returning
 tail hands back, and `return` is the return standing when the line was
 written. A type the analysis did not give is `-`.
 
+`callsite.routed` is lowering's routing decision, once per callsite each time
+an executable's call edges are materialized. It carries raw `World`, the
+`ExecutableKey` the callsite sits in, and the `CallDestinations` lowering
+routes by: the `CallSiteId` and a `CallRoute` that is no destination, one
+direct target, or a dispatch whose targets are in the order its plan tests
+them. It is public; the JSONL projection adds a `semantic` object with the
+callsite, the executable's identity, the route kind, each destination's callee
+and inputs, and, for a dispatch, how many tests the plan asks. A dispatch that
+asks no tests has more than one destination and sends every value to the first,
+so `"tests":0` beside two destinations is a call the runtime cannot route.
+`CallsiteRouteCapture` in `drive_harness.rs` is the test capture.
+
 `root.submitted` carries raw `World` and `RootId`. `code.submitted` carries raw
 `World` with the submitted `SourceOwner` or runtime registration. Protocol callback
 and implementation events carry raw `World` plus their already-existing
@@ -931,6 +949,20 @@ A source edit can restart a runtime-demand group. The in-process event
 counts group members, input answers cleared, and internal contribution resets
 that changed a callee’s aggregate demand. The walk event reports
 `standing_demands_kept` when a group member retains part of its previous answer.
+
+The raw `fz.compiler2.semantic.reached_calls` event lends the activation and
+its coalesced calls after the walk resolves its joins. It includes unresolved
+calls. The reachability test compares successive sets of site IDs directly,
+so a site that disappears and returns cannot hide in a final count.
+
+The three entry walks, `fz.compiler2.semantic.walk`,
+`fz.compiler2.executable_facts.walk` and `fz.compiler2.runtime_demand.walk`,
+each report `entries_walked` on one definition: the entries the walk answered
+by walking them, each clause's own entry among them, and none it answered from
+its memo. `walk_entries` (`entry_walk.rs`) counts them in `EntriesWalked`, so
+no walker counts its own way. Where the walks reach the same entries of one
+activation they report the same number (see
+[performance instrumentation](performance-instrumentation.md)).
 
 ## Telemetry In Tests
 

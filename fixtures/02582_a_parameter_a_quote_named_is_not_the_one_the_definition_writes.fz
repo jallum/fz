@@ -1,0 +1,12 @@
+#---
+# purpose: "A parameter spliced in from a quote is the quote's variable, so the same name written in the definition's body is undefined, as in Elixir"
+# kind: run
+# expect: diagnostic
+# diagnostic.code: lower/unbound
+#---
+defmodule Spliced do
+  parameter = quote(do: x)
+  def read(unquote(parameter)), do: x
+end
+
+IO.inspect(Spliced.read(1))

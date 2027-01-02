@@ -62,10 +62,20 @@ the full movement report, its blocked waits, and its read set. This is what an
 investigation reads: which formula ran, on what evidence, and what it moved.
 
 **Return ascents** — `fz.compiler2.return_type.defined` fires on every round
-that moves an activation's return evidence. It names the activation
+that moves an activation's return: its value moved, or a proof that it never
+returns was withdrawn. It names the activation
 (`root_id`/`function_id`/`arrow`) and projects the evidence standing after the
 round. The compiler keeps no counter of the rounds: a handler that wants one
 counts the events per activation.
+`fz.compiler2.return_type.concluded` fires where a `MaterializedExecutable` is
+produced, once for each, with the `ExecutableKey` and what its return was
+concluded to be (`ConcludedReturn`: a value, a proof the activation stored, or a
+call cycle with no base case). A producer that waits or fails says nothing.
+`fz.compiler2.return_type.closed` fires for each proof that open paths never
+answer more, with the activations the proof newly covers: every function of a
+call cycle, with a way out or without one, and whoever passes one on. It names one of them
+again only when a function a kept proof covers was analysed, or was queued to be, in between. Neither is in the public `--log-telemetry`
+stream.
 `fz.compiler2.type.clash_folded` fires where a type that repeated itself was
 folded instead of climbing. No count of ascents stops a compile: a climb that
 gains an atom or a constructor each round runs to its end, and the number of
@@ -114,6 +124,11 @@ producer pulls (including memo hits), and its product budget. Each
 test measures these events and the derivations and reads that job completions
 report. Its ceilings combine the checked-in bases with each ticket's measured
 delta in `tests/distill_telemetry/ceiling_moves`.
+
+Materialization is counted in `work_graph.applied` under
+`DeriveMaterializedExecutable`. Compare completions with distinct executable
+keys (root, function, arrow, cycle entry, and need) to distinguish additional
+bodies from repeated derivations of the same body.
 
 Fixture `01868_a_cycle_of_functions_entered_with_many_argument_shapes_compiles_in_budget`
 pins the request count of a 33-function cycle entered from 33 call sites with
@@ -209,25 +224,21 @@ value about every other again.
 **Entry walks** — `fz.compiler2.semantic.walk`, `fz.compiler2.runtime_demand.walk`
 and `fz.compiler2.executable_facts.walk`, one per activation/executable per
 walker, each carrying its `function_id` and `entries_walked`: how many
-`(entry, input)` pairs that walker actually answered. Type analysis keys an
-entry by the scope delivered to it, runtime demand by the outgoing demand,
+`(entry, input)` pairs that walker answered by walking them, each clause's own
+entry among them and none answered from the walk's memo. The three walkers
+count on one definition, `EntriesWalked` in `entry_walk.rs`, which
+`walk_entries` counts as each visit answers, so the three counts of one body
+read against each other. Type analysis keys a
+shared entry by the scope delivered to it, runtime demand by the outgoing demand,
 and executable facts by the outgoing need; a walk table local to the run
 answers each key once and returns the cached answer on a repeat, so
 `entries_walked` stays proportional to the entry graph and the distinct
 scopes reaching it, not to how many branches arrive at a shared join. A
-delivered scope holds only the values that enter the entry (its input,
+shared scope holds only the values that enter the entry (its input,
 parameters and captures), each with its type and whether its content is still
 unknown, so arms that differ only in a value already consumed deliver the same
 scope. Doubling a chain of branches whose arms raise or call an unanalyzed
 function at most doubles every walker's count, summed over all rounds.
-
-`fz.compiler2.executable_facts.walk` also carries `entries_scanned`: how many
-entries were read to count, for each entry, the tails that deliver to it. A
-resume entry with one delivery is the continuation of one call, which is what
-lets a call fill a constructor's field. The count is taken once per body, when
-the walk's `NeedContext` is built, so `entries_scanned` is the body's entry
-count; a count that grows with the square is a question that went back to
-reading every entry per call.
 
 `fz.compiler2.native.tails_read` is emitted each time native lowering reads
 every tail of an executable's entries to learn which tails hand control to
@@ -238,14 +249,26 @@ control by one tail alone; summed over a compile, the count grows with the
 entries lowered. A count that grows with the square is lowering that went back
 to reading every tail for each entry it lowers.
 
-`fz.compiler2.semantic.walk` also carries the activation it walked (`function_id`,
-`root_id`, `arrow`) and the answer the run concluded with: `return_kind`
-(`value`, `unknown`, `awaited` or `never_returns`), `return_why` (the reason for
-`unknown` and `never_returns`, empty otherwise; see *What a path through the
-walk answers* in [semantic fixpoint](semantic-fixpoint.md)) and `return_withheld`
-(true when the run reached an unknown value and so publishes no `ReturnType`
-claim). The event is not in the public `--log-telemetry` stream; a test reads it
-through an in-process `Capture`.
+`fz.compiler2.semantic.walk` is a raw event of three parts: the `ActivationKey`
+walked, the `ReturnEvidence` the run came to (one `PathResult`, or one for each
+row of a function that answers row by row; see *What a path through the walk
+answers* in [semantic fixpoint](semantic-fixpoint.md)), and its `WalkOutcome`:
+the entries walked, the number of scope bindings visited and whether the
+run reached something it has to wait for and
+so publishes no `ReturnType` claim. The event is not in the public
+`--log-telemetry` stream. A test reads it with `capture_semantic_walks`, which
+names the kind and the reason of the answer.
+
+`scope_bindings` counts the bindings copied for memo keys and the
+binding positions checked for the type summary at entry. On a straight
+chain with one starting path, each visit checks only its delivered input
+and its own definitions. Keeping every earlier call result alive until a
+final sum therefore adds no repeated scans of those results.
+
+`fz.compiler2.unseen_caller.walk` is emitted once per answered
+`DeriveUnseenCaller` run. `places` counts the values, inputs and returns the
+walk visited, each once, and `may_enter` is `1` when a caller outside the
+program can enter the callable. An answer of `1` stops the walk early.
 
 `fz.compiler2.runtime_demand.walk` is emitted once per `DeriveRuntimeDemand` run,
 after the run has also resolved which call results flow into which values, and
@@ -255,22 +278,35 @@ is answered from the body's definition table (`LoweredBody::value_definition`)
 and `ValueSources`, built once per executable, so the count is one per value
 asked. A body of closures held across their calls doubles it when the body
 doubles; a count that grows with the square is a question that went back to
-searching every step. Its third measurement, `own_input_demands_kept`, counts
-the evaluations of that run whose answer for the executable's own inputs left
-out something the run had already asked of its calls to itself (see *Executable
-facts and runtime demand* in [fact engine](fact-engine.md)). It is zero wherever each answer
-contains the one before it; `eval({:add, a, b}), do: eval(a) + eval(b)` over
-tagged tuples is a program where it is not. A walk reports
+searching every step. A walk reports
 `standing_demands_kept: 1` when joining the standing input vector of a recursive
-group changes the conclusion it would otherwise publish. `demands_held` counts
-the demands held by the answers of the entries the walk visited: what each entry
-asks of values outside itself (its input, its captures and what it reads from
-enclosing entries). A value leaves the walk at the step or tail that defines
-it, so each call added to a body adds the same number; a count that grows with
-the square is a value carried past the entry that defines it. Those demands are
-held in a sparse map per entry (`LiveDemands`), not a table over the body's
+group changes the conclusion it would otherwise publish. `return_requests`
+counts requests folded into per-callee return demands in one run. Two calls
+to the same target count twice, as do two retained references to it. A cycle
+that requires reconsidering withheld requests counts every fold on both passes.
+`demands_held` counts the
+demands held by the answers it recorded. Only an entry with more than one way
+in (deliveries plus branch edges, `BodyTables::ways_in`) records its answer,
+because an entry with one way in is entered once and the memo is read only when
+an entry is entered again. The answer holds what the entry asks of values
+outside itself (its input, its captures and what it reads from enclosing
+entries). A value leaves the walk at the step or tail that defines it, and a
+straight run of calls has no entry with two ways in, so a body whose every call
+result stays live until a final sum holds none; a count that grows with the
+square is an answer recorded at an entry nothing enters twice. Those demands
+are held in a sparse map per entry (`LiveDemands`), not a table over the body's
 values, so the walk's memory follows the demands held, not the body's size
 times the entries walked.
+
+`demands_merged` counts the entries folded from one live map into another.
+A branch contributes the size of each answer it combines. A value or call
+with a single successor keeps the returned map, so even a straight line
+with many values live at once contributes zero. This counts map transfers
+only. A continuation reads its captures in the live map, upgrades callable
+demand there, and joins each read into that entry’s own slot. An unread
+capture still has an explicit slot. Two entries can share storage while
+only one reads the value. A receive also joins the demands shared by its
+outcomes. None of these slot updates transfers a live map.
 
 **Backend requests and pull sessions** —
 `fz.compiler2.backend_request.started` / `finished` bracket one request for a
@@ -349,7 +385,9 @@ readiness changes, and wakes. Its `runtime_demand_evaluations` counts actual
 body walks: a prerequisite-only return counts zero, while locally discovering
 further callable captures can require multiple walks. A construction target
 and its available input demands enter the same snapshot update; the body runs
-again only after that input grows. Scheduler completions and body walks are
+again only after that input grows, and only for a callable that captures: what
+a target asks reaches the body through the callable's captures and no other way
+(`CallableFlowPlan::hears_its_targets`). Scheduler completions and body walks are
 different measures, carried by the same completion record and grouped by the
 same typed executable identity. The count is not part of that identity.
 
@@ -498,7 +536,9 @@ raw structured `ProductKey`, so arena-distinct keys cannot overwrite each
 other. `canonical_multiset()` is a separate projection which folds equivalent
 raw rows only for cross-process comparison. Product rows count settlements,
 the changed/unchanged split, cache hits, displacements (settled values thrown
-away: rework) and retractions (pending formulas dropped). Session tallies are
+away: rework), retractions (pending formulas dropped) and repeated evaluations
+(runs of a still-pending product that returned the waits its prior run
+recorded: work that told the driver nothing new). Session tallies are
 summed from balanced finished lifecycles.
 
 `CausalReport::derive_requests(events)` returns that vocabulary once per
@@ -507,7 +547,8 @@ evaluations, first productions, retained cache hits, changed/equal
 reproductions, recursive peer publications, and first-generation products
 recomputed after an earlier request. Every evaluation also retains one exact
 causal record: session, request id, raw product, prior waits, prior evaluation
-position, matching trigger positions and kinds, and cause class. The enclosing
+position, matching trigger positions and kinds, cause class, and whether the
+run repeated its prior waits. The enclosing
 report supplies backend-request identity. Triggers are
 fact movement, product settlement or cache-hit readiness, dependency or self
 displacement, and dependency or self retraction; records, not aggregate counters, are authoritative. The
@@ -577,11 +618,12 @@ pins those hits by product identity. A reduce over a list does not reach this
 cycle: `Enum.reduce/3` folds a list with `:lists.foldl/3`, which recurses on
 itself.
 
-The additional 3/5/13 unexplained product evaluations are recursive effect
+The additional 3/5/13 unexplained product evaluations were recursive effect
 members retried from an `ExecutableEffects(callee)` wait without an intervening
-product movement. `fz-tfn.47` owns finding and correcting that generic
-product-wait retry cause; it must not become an effect-specific path or a
-causality exception.
+product movement. The replay now names such a run: a re-run of a still-pending
+product to the waits it recorded is counted in `repeated_evaluations`, and its
+cause is `Reentry` when nothing moved. On today's `interp` streams of the three
+fixtures, none occurs.
 
 The retained unchanged request does zero scheduler-formula evaluations, zero
 product evaluations, zero settlements, and zero cross-request recomputations.
@@ -647,7 +689,9 @@ The compiler's hash tables come from `src/fast_hash.rs`: `HashMap`, `HashSet`
 and `IndexMap` aliases over `foldhash::fast::RandomState`, which hashes a key
 in a fraction of the instructions std's SipHash needs. Each table draws its
 own random seed when built, so iteration order differs between two tables with
-the same contents; code that depends on it fails run to run. Tables are built
+the same contents; code that depends on it fails run to run. A loop that interns
+types depends on it, and runs over an ordered collection instead (see "Wake
+order is not correctness" in [fact-engine.md](fact-engine.md)). Tables are built
 with `default()` (or `with_capacity_and_hasher(n, Default::default())`) and
 filled from `from_iter`, since a table with a non-std hasher has no `new`,
 `with_capacity` or `from`. `clippy.toml` disallows `std::collections::HashMap`,

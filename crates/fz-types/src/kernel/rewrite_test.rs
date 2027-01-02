@@ -181,7 +181,7 @@ fn envelope_by_copying(
         && polarity == RuntimeEnvelopePolarity::Positive
         && !descr.funcs.is_empty()
     {
-        descr.funcs = callable_identity_clauses(types, &descr.funcs);
+        descr.funcs = callable_identity_clauses(types, &descr.funcs, RuntimeEnvelopePurpose::Predicate);
     }
     if purpose == RuntimeEnvelopePurpose::ClauseDomain {
         descr.funcs = descr

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::super::identity::DeclaredCallableKind;
+use super::super::identity::{ClauseScopes, DeclaredCallableKind};
 use super::super::quoted_surface::ScopeSurface;
 use super::super::{
     CodeMap, CodeState, FunctionBody, FunctionMap, FunctionSource, FunctionState, Horizon, ModuleId, ModuleMap,
@@ -105,10 +105,11 @@ fn function_surface_with_int(name: &str, value: i64) -> FunctionSurface {
         extern_constraints: vec![],
         extern_raises: None,
         extern_delivers: None,
+        extern_borrows: false,
         extern_projects: None,
         extern_reads: None,
         variadic: false,
-        attrs: vec![],
+        specs: vec![],
         span: crate::source::Span::DUMMY,
     }
 }
@@ -119,7 +120,6 @@ fn function_surface(name: &str) -> FunctionSurface {
 
 fn empty_scope_surface() -> ScopeSurface {
     ScopeSurface {
-        attrs: Vec::new(),
         forms: Vec::new(),
         ungrouped: Vec::new(),
     }
@@ -205,7 +205,7 @@ fn compiler2_identity_maps_promote_placeholders_and_preserve_reverse_lookup() {
         FunctionSource {
             owner: source_owner,
             owner_module: math_def,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -214,7 +214,7 @@ fn compiler2_identity_maps_promote_placeholders_and_preserve_reverse_lookup() {
         FunctionSource {
             owner: source_owner,
             owner_module: math_def,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -227,7 +227,7 @@ fn compiler2_identity_maps_promote_placeholders_and_preserve_reverse_lookup() {
         FunctionSource {
             owner: source_owner,
             owner_module: math_def,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -236,7 +236,7 @@ fn compiler2_identity_maps_promote_placeholders_and_preserve_reverse_lookup() {
         FunctionSource {
             owner: source_owner,
             owner_module: math_def,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -375,7 +375,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -384,7 +384,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -397,7 +397,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -406,7 +406,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -419,7 +419,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -428,7 +428,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -520,7 +520,7 @@ fn compiler2_re_noting_a_defined_function_preserves_the_defined_state() {
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -529,7 +529,7 @@ fn compiler2_re_noting_a_defined_function_preserves_the_defined_state() {
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -544,7 +544,7 @@ fn compiler2_re_noting_a_defined_function_preserves_the_defined_state() {
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -592,7 +592,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -601,7 +601,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -618,7 +618,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -634,7 +634,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -643,7 +643,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -809,7 +809,8 @@ mod reconcile_test {
 
 #[test]
 fn activations_order_by_their_entry_after_their_function_and_arrow() {
-    use super::super::identity::{ActivationKey, CycleSeat, SuppliedSlots};
+    use super::super::identity::{ActivationKey, CycleSeat};
+    use super::super::param_set::ParamSet;
     use super::super::types::Types;
     use fz_engine::SemanticOrd;
     use std::cmp::Ordering;
@@ -827,7 +828,7 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
         arrow,
         seat,
     };
-    let none = SuppliedSlots::default();
+    let none = ParamSet::default();
 
     let own = key(None);
     let from_first = key(Some(CycleSeat {
@@ -840,7 +841,7 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
     }));
     let from_first_supplying = key(Some(CycleSeat {
         entry: (first, arrow),
-        supplied: SuppliedSlots::from_slots([0]),
+        supplied: ParamSet::from_positions([0]),
     }));
 
     assert_eq!(own.semantic_cmp(&own, &types), Ordering::Equal);
@@ -860,7 +861,8 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
 
 #[test]
 fn a_seated_key_reads_a_supplied_slot_as_supplied_and_a_kept_slot_as_its_type() {
-    use super::super::identity::{ActivationKey, CycleSeat, KeySlot, SuppliedSlots};
+    use super::super::identity::{ActivationKey, CycleSeat, KeySlot};
+    use super::super::param_set::ParamSet;
     use super::super::types::Types;
 
     let mut types = Types::new();
@@ -874,7 +876,7 @@ fn a_seated_key_reads_a_supplied_slot_as_supplied_and_a_kept_slot_as_its_type() 
     let plain = ActivationKey::from_inputs(root, go, &[int, float], &mut types);
     let seat = CycleSeat {
         entry: (entry, entry_arrow),
-        supplied: SuppliedSlots::from_slots([1]),
+        supplied: ParamSet::from_positions([1]),
     };
 
     let seated = plain.clone().seated(seat, &mut types);
@@ -920,4 +922,26 @@ fn a_key_minted_from_inputs_holds_no_seat_in_a_cycle() {
     let key = ActivationKey::from_inputs(root, function, &[int], &mut types);
 
     assert_eq!(key.seat, None, "an activation nobody entered holds no seat");
+}
+
+#[test]
+fn a_definitions_item_reads_the_namespace_it_was_written_in() {
+    let mut world = super::super::World::new();
+    let first = world.prelude_head();
+    let module = world.reference_module(crate::modules::identity::ModuleName::parse_dotted("App.Tools").unwrap());
+    let second = world.bind_namespace(first, "Tools", NamespaceSymbol::Module(module));
+    let third = world.bind_namespace(second, "Kit", NamespaceSymbol::Module(module));
+
+    let mut scopes = ClauseScopes::from(first);
+    scopes.move_to(1, first);
+    assert!(
+        scopes.later().next().is_none(),
+        "a clause joining from the same scope moves nothing"
+    );
+
+    scopes.move_to(2, second);
+    scopes.move_to(5, third);
+    assert!(scopes.later().next().is_some());
+    let read = (0..7).map(|item| scopes.at(item)).collect::<Vec<_>>();
+    assert_eq!(read, [first, first, second, second, second, third, third]);
 }

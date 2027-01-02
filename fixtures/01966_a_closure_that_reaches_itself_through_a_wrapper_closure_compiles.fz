@@ -1,8 +1,7 @@
 #---
 # purpose: "A closure that passes itself through a wrapper closure compiles and returns Elixir's iodata"
-# kind: run
 # oracle: self
-# oracle.stamp: 8d412e84582b7f20
+# oracle.stamp: 5654153d0731327e
 #---
 defmodule M do
   def atom_enc(a, enc), do: enc.(Atom.to_string(a), enc)

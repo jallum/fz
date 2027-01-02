@@ -10,6 +10,7 @@ mod axis;
 mod bits;
 mod canon;
 mod capacity;
+mod cell;
 mod children;
 mod clash;
 mod closure_surface_var;
@@ -43,11 +44,13 @@ use crate::DispatchDemand;
 use crate::finite_set::FiniteSet;
 
 use crate::predicate::{
-    BitstringAlignment, CallableShape, CallableShapes, ListShape, ListShapes, RuntimeTypePredicate, TupleShapes,
+    BitstringAlignment, CallableShape, CallableShapes, ConsQuestion, ListShape, ListShapes, RuntimeTypePredicate,
+    TupleShapes,
 };
 
 use crate::types::{ClosureTypes as SharedClosureTypes, RenderTypes as SharedRenderTypes, Types as SharedTypes};
 use bits::BasicBits;
+use cell::ConsSig;
 use children::ChildRole;
 use memo::TyMemo;
 
@@ -63,6 +66,7 @@ pub use clash::{ClashFold, ClashKind};
 pub use recursive::RecursiveEquations;
 
 use addressed::AddrStep;
+pub use closure_surface_var::MAX_ARITY;
 #[cfg(any(test, feature = "test-support"))]
 pub use closure_surface_var::{ClosureSurfacePos, decode_closure_surface_var};
 use closure_surface_var::{closure_ret_var_id, closure_var_id};
@@ -74,10 +78,7 @@ use fz_runtime::module_name::ModuleName;
 use fz_runtime::module_name::{RESOURCE_PAYLOAD_FIELD, STRUCT_MODULE_FIELD};
 use map_line::{Slot, SlotKey};
 pub use sigs::MapDomain;
-use sigs::{
-    ArrowSig, ClosureLit, ConsSig, ListSig, MapDomains, MapField, MapSig, MergeSig, PosMeet, ResourceSig, TupleSig,
-    specialize_surface,
-};
+use sigs::{ArrowSig, ClosureLit, ListSig, MapDomains, MapField, MapSig, MergeSig, PosMeet, ResourceSig, TupleSig};
 
 /// Current resolved identity for a protocol-domain contract obligation.
 ///
@@ -122,6 +123,14 @@ pub enum KeyAt {
     OfType(Ty),
 }
 
+/// A part of a tuple or a map that is read by name: a tuple's place, or the
+/// value under a map's key.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Part {
+    Place(usize),
+    Key(MapKey),
+}
+
 /// What a map key type reaches: the atoms it names outright, and the kinds of
 /// key it covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -131,6 +140,14 @@ pub struct MapKeyKinds {
 }
 
 impl MapKeyKinds {
+    /// The kinds a key of no fixed kind may be: every one.
+    pub fn every() -> Self {
+        MapKeyKinds {
+            atoms: Vec::new(),
+            domains: MapDomain::ALL.to_vec(),
+        }
+    }
+
     /// Whether a key of these kinds may be `key`.
     fn reaches(&self, key: &MapKey) -> bool {
         self.atoms.contains(key) || self.domains.contains(&MapDomain::of_key(key))
@@ -295,24 +312,6 @@ pub struct Types {
     /// `ClosureTarget` is a mint-order index, so it cannot decide canonical clause order
     /// (`order`); the owner names each callable as it mints the id.
     callable_origins: order::CallableOrigins,
-    /// Correlated-input row sets widened to their column-wise join since the
-    /// last drain, because they crossed `ACTIVATION_INPUT_ROW_BUDGET`
-    /// (fz-0xp). `World::take_activation_input_collapses` is the drain and
-    /// `ExecutionContext::complete_job` the reporter.
-    ///
-    /// The tally lives on the type store because that is the only handle the
-    /// collapse site has: it fires inside
-    /// `ActivationInputAlternatives`' monotone join, whose
-    /// `JoinContribution::Ctx` is `Types` — an associated TYPE that no
-    /// borrowed sink can ride without a GAT on every implementor — and
-    /// measurement says the join is where every collapse in the corpus
-    /// actually happens (`push_row`, the one path that could return a count to
-    /// its caller, produced none of the 28/30 the lenses recorded before
-    /// fz-kdt.106). Owning it here makes the ledger per-`World` by
-    /// construction, so an undrained collapse dies with the `World` that
-    /// produced it instead of leaking into the next reader. Threading a
-    /// first-class sink through the join stays fz-0xp's.
-    activation_input_collapses: u64,
     /// Clash folds that fired since the last drain. `Types::clash_fold` knows
     /// the path and the ancestor but not the site or the function, so
     /// `World::take_clash_folds` is the drain that adds them and
@@ -370,6 +369,7 @@ struct TypeInterner {
     /// about them.
     recursion: recursive::Recursion,
     element_differences: emptiness::ElementDifferences,
+    meets: emptiness::Meets,
     #[cfg(any(test, feature = "test-support"))]
     work: InterningWork,
 }
@@ -459,9 +459,13 @@ impl BinaryTypeOperation {
         Self::Union(a.min(b), a.max(b))
     }
 
-    fn has_recursive_operand(self, cx: TyCtx<'_>) -> bool {
+    fn operands(self) -> [Ty; 2] {
         let (Self::Union(a, b) | Self::Intersect(a, b) | Self::Difference(a, b) | Self::RefineWiden(a, b)) = self;
-        cx.attrs(&a).recursive() || cx.attrs(&b).recursive()
+        [a, b]
+    }
+
+    fn has_recursive_operand(self, cx: TyCtx<'_>) -> bool {
+        self.operands().iter().any(|operand| cx.attrs(operand).recursive())
     }
 }
 
@@ -518,7 +522,13 @@ pub struct ComparisonCacheStats {
 enum Coord {
     Interned(Ty),
     Built(Box<Descr>),
-    TupleUnion { descr: Box<Descr>, left: Ty, right: Ty },
+    /// A descriptor kept for reuse, such as the meet of a set of types.
+    Shared(Rc<Descr>),
+    TupleUnion {
+        descr: Box<Descr>,
+        left: Ty,
+        right: Ty,
+    },
 }
 
 impl Coord {
@@ -526,6 +536,7 @@ impl Coord {
         match self {
             Self::Interned(ty) => cx.descr(ty),
             Self::Built(d) | Self::TupleUnion { descr: d, .. } => d,
+            Self::Shared(d) => d,
         }
     }
 
@@ -533,6 +544,7 @@ impl Coord {
         match self {
             Self::Interned(ty) => Cow::Borrowed(cx.descr(&ty)),
             Self::Built(d) | Self::TupleUnion { descr: d, .. } => Cow::Owned(*d),
+            Self::Shared(d) => Cow::Owned(Rc::unwrap_or_clone(d)),
         }
     }
 }
@@ -549,6 +561,7 @@ pub(super) struct TyCtx<'a> {
     addresses: &'a [Vec<addressed::AddrStep>],
     recursion: &'a recursive::Recursion,
     element_differences: &'a emptiness::ElementDifferences,
+    meets: &'a emptiness::Meets,
     #[cfg(any(test, feature = "test-support"))]
     tuple_emptiness_steps: &'a std::cell::Cell<usize>,
     #[cfg(any(test, feature = "test-support"))]
@@ -562,11 +575,24 @@ pub(super) struct TyCtx<'a> {
 }
 
 impl<'a> TyCtx<'a> {
-    /// Whether every part of `d` is finished: no cluster is being committed,
-    /// and no child is a node of an equation still being solved. What such a
-    /// descriptor denotes no longer changes.
-    fn parts_are_finished(&self, d: &Descr) -> bool {
-        self.recursion.committing.is_empty() && d.children().all(|(child, _)| !self.attrs(&child).unsettled())
+    /// How long an answer about `d` stays true. Every part is finished when
+    /// no cluster is being committed and no child is a node of an equation
+    /// still being solved: what such a descriptor denotes no longer changes.
+    fn answer_lifetime(&self, d: &Descr) -> recursive::AnswerLifetime {
+        self.types_lifetime(d.children().map(|(child, _)| child))
+    }
+
+    /// How long a fact about `types` stays true. The descriptors of a cluster
+    /// being committed are respelled until the commit ends, and a node of a
+    /// settle is taken back when the settle ends.
+    fn types_lifetime(&self, mut types: impl Iterator<Item = Ty>) -> recursive::AnswerLifetime {
+        if !self.recursion.committing.is_empty() {
+            recursive::AnswerLifetime::Commit
+        } else if types.any(|ty| self.attrs(&ty).unsettled()) {
+            recursive::AnswerLifetime::Settle
+        } else {
+            recursive::AnswerLifetime::Lasting
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -682,7 +708,11 @@ impl TypeInterner {
 
     /// Take back every id from `len` up. Only unindexed nodes are ever taken
     /// back, and nothing outside the equation being solved names them.
+    /// Whatever was kept about those ids is forgotten with them, before an id
+    /// can name another type.
     fn truncate(&mut self, len: usize) {
+        self.recursion.end_settle();
+        self.meets.end_settle();
         self.arena.truncate(len);
         self.attrs.truncate(len);
     }
@@ -728,6 +758,7 @@ impl TypeInterner {
             addresses: &[],
             recursion: &self.recursion,
             element_differences: &self.element_differences,
+            meets: &self.meets,
             #[cfg(any(test, feature = "test-support"))]
             tuple_emptiness_steps: &work.tuple_emptiness_steps,
             #[cfg(any(test, feature = "test-support"))]
@@ -935,25 +966,11 @@ impl Types {
             address_paths: Vec::new(),
             address_tys: Vec::new(),
             callable_origins: order::CallableOrigins::default(),
-            activation_input_collapses: 0,
             clash_folds: Vec::new(),
         };
         types.core.plain_map = types.plain_map_difference();
         types.binary_type_operations = BinaryTypeOperationResults::default();
         types
-    }
-
-    /// Record one correlated-input row set widened past
-    /// `ACTIVATION_INPUT_ROW_BUDGET`. See `activation_input_collapses`.
-    pub fn note_activation_input_collapse(&mut self) {
-        self.activation_input_collapses += 1;
-    }
-
-    /// Take the collapses recorded since the last drain. Ask
-    /// `World::take_activation_input_collapses` — the drain is the `World`'s
-    /// to offer, and this is where the count is kept.
-    pub fn take_activation_input_collapses(&mut self) -> u64 {
-        std::mem::take(&mut self.activation_input_collapses)
     }
 
     pub fn repeat(&mut self, ty: Ty, n: usize) -> Vec<Ty> {
@@ -1011,7 +1028,18 @@ impl Types {
     /// common case by a wide margin — the overwhelming majority of intern calls
     /// re-present a descriptor the arena already has.
     ///
-    /// TUPLE NORMALIZATION first, the one rule that reaches a different
+    /// IDLE NEGATIVES go first. A negative the rest of its clause is already
+    /// disjoint from takes nothing away (`A ∧ ¬N = A` when `A ∧ N = ∅`), so it
+    /// is dropped on the tuple, resource and map axes: an open map known to be
+    /// no struct, less a struct, is that map, since its `__struct__` field
+    /// holds no atom. It leads so the clauses it leaves plain reach
+    /// the tuple carving below.
+    ///
+    /// MAP NORMALIZATION states what a clause says of one key in that key's
+    /// field ([`Self::normalize_map_axis`]), so `%{a: int | :x} \ %{a: int}`
+    /// and `%{a: :x}` are one descriptor.
+    ///
+    /// TUPLE NORMALIZATION is the one rule that reaches a different
     /// CARVING of one type. A ground tuple difference whose cover differs in
     /// exactly one coordinate is still one rectangle, and the axis's plain
     /// rectangles are then fused and widened to the one union of products both
@@ -1115,7 +1143,7 @@ impl Types {
 
     fn normal_form_depends_on_spelling_alone(&self, d: &Descr) -> bool {
         let cx = self.ctx();
-        !cx.recursion.construction_in_flight() && cx.parts_are_finished(d)
+        !cx.recursion.construction_in_flight() && cx.answer_lifetime(d) == recursive::AnswerLifetime::Lasting
     }
 
     fn normalize_and_insert(&mut self, d: Descr) -> Ty {
@@ -1126,7 +1154,9 @@ impl Types {
     /// The one normal form every stored descriptor is in. See `intern`.
     fn normal_form(&mut self, mut d: Descr) -> Descr {
         self.interner.normalized();
+        self.drop_idle_negatives(&mut d);
         self.normalize_tuple_axis(&mut d);
+        self.normalize_map_axis(&mut d);
         self.normalize_list_clauses(&mut d);
         self.normalize_func_clauses(&mut d);
         self.order_clauses(&mut d);
@@ -1188,6 +1218,29 @@ impl Types {
         }
     }
 
+    /// Every negative that takes nothing from its clause dropped, by the rule
+    /// in [`axis::drop_idle_negatives`]. It runs first, so a clause it leaves
+    /// a plain rectangle is carved with its siblings by the tuple axis's
+    /// normal form. The list axis reaches the same form through its own normal
+    /// form, which rewrites a clause to the lists it denotes. The callable axis
+    /// keeps what was written, as it does under absorption.
+    fn drop_idle_negatives(&self, d: &mut Descr) {
+        let cx = self.ctx();
+        let order = self.clause_order();
+        order.sort_negatives(&mut d.tuples);
+        order.sort_negatives(&mut d.resources);
+        order.sort_negatives(&mut d.maps);
+        axis::drop_idle_negatives(cx, &mut d.tuples, emptiness::tuple_clause_empty, &|sig| {
+            sig.elems.iter().any(|ty| self.has_vars(ty))
+        });
+        axis::drop_idle_negatives(cx, &mut d.resources, emptiness::resource_clause_empty, &|sig| {
+            self.has_vars(&sig.payload)
+        });
+        axis::drop_idle_negatives(cx, &mut d.maps, map_line::map_clause_empty, &|sig| {
+            sig.child_tys().any(|ty| self.has_vars(&ty))
+        });
+    }
+
     /// The list axis rewritten to the one normal form in [`axis`], clause by
     /// clause and then across the set.
     fn normalize_list_clauses(&mut self, d: &mut Descr) {
@@ -1210,14 +1263,15 @@ impl Types {
         while at < clauses.len() {
             let Some((sig, cell, tail)) = Self::plain_cell(&clauses[at]).filter(|(_, cell, _)| {
                 // The head is asked about alone: both cells have the same one.
-                !self.coordinate_names_committing(cell.head, cell.head)
+                !self.coordinate_names_committing(cell.head(), cell.head())
             }) else {
                 at += 1;
                 continue;
             };
             let twin = (at + 1..clauses.len()).find_map(|next| {
                 let (other, other_cell, other_tail) = Self::plain_cell(&clauses[next])?;
-                (other_cell.head == cell.head && !self.coordinate_names_committing(tail, other_tail)).then_some((
+                let same_head = other_cell.head() == cell.head();
+                (same_head && !self.coordinate_names_committing(tail, other_tail)).then_some((
                     next,
                     other.empty,
                     other_tail,
@@ -1230,7 +1284,7 @@ impl Types {
             let either = self.union(tail, other_tail);
             let merged = ListSig {
                 empty: sig.empty || other_empty,
-                cons: Some(self.cell_sig(cell.head, either)),
+                cons: Some(ConsSig::exact(self, cell.head(), either)),
             };
             clauses.remove(next);
             clauses[at] = self.list_normal_form(Conj::pos_of(merged));
@@ -1242,7 +1296,7 @@ impl Types {
     fn plain_cell(clause: &Conj<ListSig>) -> Option<(ListSig, ConsSig, Ty)> {
         let sig = axis::plain_cons(clause)?;
         let cell = sig.cons?;
-        Some((sig, cell, cell.tail?))
+        Some((sig, cell, cell.tail()?))
     }
 
     /// Union the heads of cells that allow exactly the same tails. For summary
@@ -1261,12 +1315,13 @@ impl Types {
                 let Some(other) = axis::plain_cons(&clauses[next]).filter(|other| {
                     other.empty == sig.empty
                         && other.cons.zip(sig.cons).is_some_and(|(o, s)| {
-                            let same_elements = o.elem == s.elem;
-                            let positional = o.tail.is_some();
-                            o.tail == s.tail
-                                && o.last == s.last
-                                && (same_elements || (positional && !self.coordinate_names_committing(o.elem, s.elem)))
-                                && !self.coordinate_names_committing(o.head, s.head)
+                            let same_elements = o.elem() == s.elem();
+                            let positional = o.tail().is_some();
+                            o.tail() == s.tail()
+                                && o.last() == s.last()
+                                && (same_elements
+                                    || (positional && !self.coordinate_names_committing(o.elem(), s.elem())))
+                                && !self.coordinate_names_committing(o.head(), s.head())
                         })
                 }) else {
                     next += 1;
@@ -1276,9 +1331,9 @@ impl Types {
                     sig.cons.expect("a merged clause has cells"),
                     other.cons.expect("so has its twin"),
                 );
-                let head = self.union(own.head, theirs.head);
-                let elem = self.union(own.elem, theirs.elem);
-                sig.cons = Some(ConsSig { head, elem, ..own });
+                let head = self.union(own.head(), theirs.head());
+                let elem = self.union(own.elem(), theirs.elem());
+                sig.cons = Some(ConsSig::with_copies_as_written(own.tail(), head, elem, own.last()));
                 clauses.remove(next);
                 clauses[at] = Conj::pos_of(sig.clone());
             }
@@ -1320,8 +1375,8 @@ impl Types {
         if let ([sig], []) = (c.pos.as_slice(), c.neg.as_slice())
             && sig
                 .cons
-                .is_none_or(|cons| !self.descr(&cons.elem).looks_empty() && !self.descr(&cons.last).looks_empty())
-            && sig.cons.is_none_or(|cons| !self.descr(&cons.head).looks_empty())
+                .is_none_or(|cons| !self.descr(&cons.elem()).looks_empty() && !self.descr(&cons.last()).looks_empty())
+            && sig.cons.is_none_or(|cons| !self.descr(&cons.head()).looks_empty())
             && !self.terminator_carries_lists(sig)
         {
             return c;
@@ -1360,21 +1415,21 @@ impl Types {
         let Some(cell) = sig.cons else {
             return;
         };
-        let Some(tail) = cell.tail else {
+        let Some(tail) = cell.tail() else {
             return;
         };
-        if self.coordinate_names_committing(cell.elem, cell.last) {
+        if self.coordinate_names_committing(cell.elem(), cell.last()) {
             return;
         }
-        let list = ConsSig { tail: None, ..cell };
+        let list = ConsSig::summary(cell.head(), cell.elem(), cell.last());
         if self.cons_tail(list) == tail {
             sig.cons = Some(list);
         }
     }
 
-    /// Subtract two cells sharing a coordinate by subtracting the other
-    /// coordinate. Derive the surviving cell's element and ending summaries
-    /// from the surviving pair, just as for a cell built by the source.
+    /// Subtract exact cells sharing one coordinate. If the other coordinate
+    /// is disjoint, the positive pair survives. Its summaries still have to
+    /// describe the resolved pair. The empty-list bit is separate.
     fn factor_exact_cell_difference(&mut self, clause: Conj<ListSig>) -> Conj<ListSig> {
         let ([positive], [negative]) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
             return clause;
@@ -1382,22 +1437,26 @@ impl Types {
         let Some((p, n)) = positive.cons.zip(negative.cons) else {
             return clause;
         };
-        let Some((pt, nt)) = p.tail.zip(n.tail) else {
+        let Some((pt, nt)) = p.tail().zip(n.tail()) else {
             return clause;
         };
-        if (p.head != n.head && pt != nt)
+        if (p.head() != n.head() && pt != nt)
             || !self.ctx().recursion.committing.is_empty()
-            || [p.head, n.head, pt, nt].iter().any(|t| self.has_vars(t))
+            || [p.head(), n.head(), pt, nt].iter().any(|t| self.has_vars(t))
         {
             return clause;
         }
-        let (head, tail) = if pt == nt {
-            (self.difference(p.head, n.head), pt)
-        } else {
-            (p.head, self.difference(pt, nt))
-        };
         let empty = positive.empty && !negative.empty;
-        let cons = (!self.is_empty(&head) && !self.is_empty(&tail)).then(|| self.cell_sig(head, tail));
+        let (kept, excluded) = if pt == nt { (p.head(), n.head()) } else { (pt, nt) };
+        let cons = if self.is_empty(&p.head()) || self.is_empty(&pt) {
+            None
+        } else if self.is_disjoint(&kept, &excluded) {
+            Some(ConsSig::refresh_exact(self, p))
+        } else {
+            let narrowed = self.difference(kept, excluded);
+            let (head, tail) = if pt == nt { (narrowed, pt) } else { (p.head(), narrowed) };
+            (!self.is_empty(&narrowed)).then(|| ConsSig::exact(self, head, tail))
+        };
         Conj::pos_of(ListSig { empty, cons })
     }
 
@@ -1408,7 +1467,7 @@ impl Types {
             .iter()
             .chain(&c.neg)
             .filter_map(|sig| sig.cons)
-            .any(|cons| self.is_committing(cons.last) || self.names_committing(self.descr(&cons.last)))
+            .any(|cons| self.is_committing(cons.last()) || self.names_committing(self.descr(&cons.last())))
     }
 
     /// Whether interning what `denotation` spells would build a type that
@@ -1458,14 +1517,14 @@ impl Types {
             .iter()
             .chain(&c.neg)
             .filter_map(|sig| sig.cons)
-            .any(|cons| self.has_vars(&cons.head) || self.has_vars(&cons.elem) || self.has_vars(&cons.last))
+            .any(|cons| self.has_vars(&cons.head()) || self.has_vars(&cons.elem()) || self.has_vars(&cons.last()))
     }
 
     /// Whether a sig's terminator still holds lists of its own, as one does
     /// after a substitution writes a list type into a terminator variable.
     fn terminator_carries_lists(&self, sig: &ListSig) -> bool {
         sig.cons.is_some_and(|cons| {
-            let lists = &self.descr(&cons.last).lists;
+            let lists = &self.descr(&cons.last()).lists;
             !lists.is_empty() && !matches!(lists.as_slice(), [only] if only.pos.len() == 1 && only.neg.is_empty() && only.pos[0].is_exact_empty())
         })
     }
@@ -1480,13 +1539,8 @@ impl Types {
                 continue;
             }
             let cons = sig.cons.expect("a terminator carrying lists belongs to a cons");
-            let (elem, last) = self.fold_tail(cons.elem, cons.last);
-            sig.cons = Some(ConsSig {
-                tail: cons.tail,
-                head: cons.head,
-                elem,
-                last,
-            });
+            let (elem, last) = self.fold_tail(cons.elem(), cons.last());
+            sig.cons = Some(ConsSig::summary(cons.head(), elem, last));
         }
         c
     }
@@ -1671,6 +1725,7 @@ impl Types {
                     Coord::Interned(ty) => ty,
                     Coord::TupleUnion { descr, left, right } => self.union_with_descr(left, right, |_| *descr),
                     Coord::Built(descr) => self.intern(*descr),
+                    Coord::Shared(descr) => self.intern(Rc::unwrap_or_clone(descr)),
                 })
                 .collect();
             d.tuples.push(axis::tuple_rectangle(elems));
@@ -1711,9 +1766,6 @@ impl Types {
         let ([positive], [negative]) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
             return clause;
         };
-        if !positive.equal.is_empty() || !negative.equal.is_empty() || positive.elems.len() != negative.elems.len() {
-            return clause;
-        }
         // This changes which side of the enclosing tuple's negative polarity
         // owns a child. Ground coordinates describe the same rectangle either
         // way. A variable does not: `runtime_envelope` deliberately removes a
@@ -1727,20 +1779,96 @@ impl Types {
         {
             return clause;
         }
-        let differing = positive
-            .elems
-            .iter()
-            .zip(&negative.elems)
-            .enumerate()
-            .filter_map(|(index, (positive, negative))| (!self.is_subtype(positive, negative)).then_some(index))
-            .collect::<Vec<_>>();
-        let [index] = differing.as_slice() else {
+        let cut = self.cut_places(positive, negative);
+        let Some([index]) = cut.as_deref() else {
             return clause;
         };
 
         let mut elems = positive.elems.clone();
         elems[*index] = self.difference(elems[*index], negative.elems[*index]);
         Conj::pos_of(TupleSig::rectangle(elems))
+    }
+
+    /// The map axis's normal form: what a clause says about one key is said
+    /// by that key's field, which states a type and whether the key may be
+    /// absent.
+    ///
+    /// 1. A negative that cuts its clause at one key is that key's field:
+    ///    `%{k: P} \ %{k: N}` is `%{k: P \ N}`, and every map less
+    ///    `%{k: any}` is the maps without `k`.
+    /// 2. A field that says what its key's kind already says is not written.
+    /// 3. Maps without `k` beside the same maps holding `T` there are one
+    ///    clause, in which `k` is optional and holds `T`.
+    ///
+    /// So the maps that miss a question about one key are one clause, and a
+    /// run of questions about different keys leaves one clause that names
+    /// each of them.
+    fn normalize_map_axis(&mut self, d: &mut Descr) {
+        for clause in &mut d.maps {
+            self.fold_single_key_cuts(clause);
+            for sig in &mut clause.pos {
+                sig.drop_unlimited_fields();
+            }
+        }
+        fuse_absent_keys(&mut d.maps, MapField::optional(self.core.none));
+    }
+
+    /// Variables stay where they are, for the reason
+    /// [`normalize_tuple_coordinate_difference`](Self::normalize_tuple_coordinate_difference)
+    /// gives.
+    fn fold_single_key_cuts(&mut self, clause: &mut Conj<MapSig>) {
+        if clause.neg.is_empty() || clause.pos.len() > 1 || clause.sigs().any(|sig| self.map_sig_has_vars(sig)) {
+            return;
+        }
+        let mut held = match clause.pos.pop() {
+            Some(positive) => positive,
+            None => MapSig::open(BTreeMap::new(), self.core.any),
+        };
+        for negative in std::mem::take(&mut clause.neg) {
+            let cut = self.cut_keys(&held, &negative);
+            let Some([key]) = cut.as_deref() else {
+                clause.neg.push(negative);
+                continue;
+            };
+            let field = self.field_less(held.field_at(key), negative.field_at(key));
+            held.fields.insert(key.clone(), field);
+        }
+        clause.pos.push(held);
+    }
+
+    fn map_sig_has_vars(&self, sig: &MapSig) -> bool {
+        sig.child_tys().any(|ty| self.has_vars(&ty))
+    }
+
+    /// The keys at which `negative` admits less than `held` holds, when it
+    /// admits all of every domain `held` holds.
+    fn cut_keys(&self, held: &MapSig, negative: &MapSig) -> Option<Vec<MapKey>> {
+        let within_domains = MapDomain::ALL
+            .iter()
+            .all(|domain| self.is_subtype(&held.domains[*domain], &negative.domains[*domain]));
+        if !within_domains {
+            return None;
+        }
+        let keys: BTreeSet<&MapKey> = held.fields.keys().chain(negative.fields.keys()).collect();
+        let cut = keys.into_iter().filter(|key| {
+            let (ours, theirs) = (held.field_at(key), negative.field_at(key));
+            !(self.is_subtype(&ours.ty, &theirs.ty) && (theirs.optional || !ours.optional))
+        });
+        Some(cut.cloned().collect())
+    }
+
+    /// The places at which `negative` admits less than `held` holds, when both
+    /// are rectangles of one arity.
+    fn cut_places(&self, held: &TupleSig, negative: &TupleSig) -> Option<Vec<usize>> {
+        if !held.equal.is_empty() || !negative.equal.is_empty() || held.elems.len() != negative.elems.len() {
+            return None;
+        }
+        let places = held.elems.iter().zip(&negative.elems).enumerate();
+        Some(
+            places
+                .filter_map(|(place, (ours, theirs))| (!self.is_subtype(ours, theirs)).then_some(place))
+                .collect(),
+        )
     }
 
     fn ctx(&self) -> TyCtx<'_> {
@@ -1995,18 +2123,15 @@ impl ComparisonOutcome {
 }
 
 impl Types {
-    pub fn close_bounds(&mut self, bounds: &HashMap<TypeVarId, Ty>, seed: &Sigma<Ty>) -> Sigma<Ty> {
+    pub fn close_bounds(&mut self, bounds: &BTreeMap<TypeVarId, Ty>, seed: &Sigma<Ty>) -> Sigma<Ty> {
         let mut closed = seed.clone();
-        let mut vars = bounds.keys().copied().collect::<Vec<_>>();
-        vars.sort();
         for _ in 0..bounds.len() {
             let mut changed = false;
-            for var in &vars {
+            for (var, bound) in bounds {
                 if seed.contains_key(var) {
                     continue;
                 }
-                let bound = bounds[var];
-                let next = self.instantiate(&bound, &closed);
+                let next = self.instantiate(bound, &closed);
                 if self.has_vars(&next) {
                     continue;
                 }
@@ -2187,23 +2312,13 @@ impl Types {
         let mut d = Descr::unbranded();
         d.lists.push(Conj::pos_of(ListSig {
             empty: false,
-            cons: Some(self.cell_sig(head, tail)),
+            cons: Some(ConsSig::exact(self, head, tail)),
         }));
         self.intern(d)
     }
 
-    fn cell_sig(&mut self, head: Ty, tail: Ty) -> ConsSig {
-        let (elem, last) = self.fold_tail(head, tail);
-        ConsSig {
-            head,
-            elem,
-            last,
-            tail: Some(tail),
-        }
-    }
-
     fn cons_tail(&mut self, cons: ConsSig) -> Ty {
-        match cons.tail {
+        match cons.tail() {
             Some(tail) => tail,
             None => {
                 let cx = self.ctx();
@@ -2240,13 +2355,19 @@ impl Types {
     /// equation graph can lead back to itself, and the walk visits each tail
     /// once.
     fn fold_tail(&mut self, elem: Ty, tail: Ty) -> (Ty, Ty) {
-        self.fold_tail_read_by(elem, tail, &mut |_, tail| tail)
+        self.fold_tail_read_by(elem, tail, None, &mut |_, _| None)
     }
 
     /// [`Self::fold_tail`] where each tail is read through `read`: the type
     /// whose lists and terminator stand for it. A binder that is still a
-    /// variable is read as the type its equation gives it.
-    fn fold_tail_read_by(&mut self, elem: Ty, tail: Ty, read: &mut dyn FnMut(&mut Self, Ty) -> Ty) -> (Ty, Ty) {
+    /// variable can be read directly from its equation descriptor.
+    fn fold_tail_read_by(
+        &mut self,
+        elem: Ty,
+        tail: Ty,
+        prior: Option<(Ty, Ty)>,
+        read: &mut dyn FnMut(&Self, Ty) -> Option<Descr>,
+    ) -> (Ty, Ty) {
         let mut elems = vec![elem];
         let mut ends = Vec::new();
         let mut seen: Vec<Ty> = Vec::new();
@@ -2256,26 +2377,53 @@ impl Types {
                 continue;
             }
             seen.push(t);
-            let t = read(self, t);
-            let (tail_elem, tail_last) = {
-                let cx = self.ctx();
-                let d = cx.descr(&t);
-                (list_element_type(cx, d), split::list_endings(cx, d))
-            };
-            let (Some(tail_elem), Some(tail_last)) = (tail_elem, tail_last) else {
-                ends.push(t);
+            let equation = read(self, t);
+            let cx = self.ctx();
+            let d = equation.as_ref().unwrap_or_else(|| cx.descr(&t));
+            if d.lists.is_empty() {
+                ends.push(equation.map_or(t, |d| self.intern(d)));
                 continue;
-            };
+            }
+            let tail_elem = list_element_type(cx, d);
+            let tail_last = split::list_endings(cx, d);
             elems.push(self.intern(tail_elem));
-            ends.push(self.terminator(t));
+            ends.push(match equation {
+                Some(d) => self.intern(Self::terminator_descr(d)),
+                None => self.terminator(t),
+            });
             todo.push(self.intern(tail_last));
         }
-        let join = |types: &mut Self, mut tys: Vec<Ty>| {
+        let join = |types: &mut Self, mut tys: Vec<Ty>, prior: Option<Ty>| {
             tys.sort_unstable();
             tys.dedup();
+            if let Some(prior) = prior.filter(|prior| types.fold_summary_matches(&tys, *prior)) {
+                return prior;
+            }
             tys.into_iter().fold(types.core.none, |acc, ty| types.union(acc, ty))
         };
-        (join(self, elems), join(self, ends))
+        let (prior_elem, prior_last) = prior.unzip();
+        (join(self, elems, prior_elem), join(self, ends, prior_last))
+    }
+
+    /// Reuse a folded summary when its value set already equals the current
+    /// pieces. A raw union can prove this for a common brand slot. Arrows and
+    /// open coordinates retain the usual union path for their evidence.
+    fn fold_summary_matches(&self, pieces: &[Ty], stored: Ty) -> bool {
+        let cx = self.ctx();
+        let stored_descr = cx.descr(&stored);
+        let exact = |ty: Ty| {
+            let attrs = cx.attrs(&ty);
+            !attrs.has_vars()
+                && !attrs.unsettled()
+                && !attrs.has_arrow_signature()
+                && cx.descr(&ty).brands == stored_descr.brands
+        };
+        let inhabited = || pieces.iter().copied().filter(|ty| *ty != self.core.none);
+        if !exact(stored) || !inhabited().all(exact) {
+            return false;
+        }
+        let folded = inhabited().fold(Descr::none(), |folded, ty| folded.union(cx, cx.descr(&ty)));
+        folded.is_subtype(cx, stored_descr) && stored_descr.is_subtype(cx, &folded)
     }
 
     /// Every value that can end a list: everything but a non-empty list.
@@ -2296,14 +2444,17 @@ impl Types {
         if lists_end {
             return ty;
         }
+        self.intern(Self::terminator_descr(d.clone()))
+    }
+
+    fn terminator_descr(mut d: Descr) -> Descr {
         let holds_empty = d.lists.iter().any(emptiness::clause_holds_empty);
-        let mut d = d.clone();
         d.lists = if holds_empty {
             vec![Conj::pos_of(ListSig::empty())]
         } else {
             Vec::new()
         };
-        self.intern(d)
+        d
     }
 
     pub fn map(&mut self, fields: &[(MapKey, Ty)]) -> Ty {
@@ -2331,8 +2482,16 @@ impl Types {
     /// never present. One that writes only named fields writes no kind, and
     /// every domain stays `any`, so it holds other keys too.
     pub fn map_of_entries(&mut self, entries: &[MapTypeEntry]) -> Ty {
-        let (any, none) = (self.core.any, self.core.none);
-        let mut sig = MapSig::open(BTreeMap::new(), any);
+        self.map_over(entries, self.core.any)
+    }
+
+    /// The map with these entries whose every other key holds `other_keys`.
+    fn map_over(&mut self, entries: &[MapTypeEntry], other_keys: Ty) -> Ty {
+        let none = self.core.none;
+        let mut sig = MapSig {
+            fields: BTreeMap::new(),
+            domains: MapDomains::all(other_keys),
+        };
         let mut written = BTreeSet::new();
         for entry in entries {
             match &entry.key {
@@ -2564,12 +2723,25 @@ impl Types {
     /// The struct `name` with `fields`: the maps whose `__struct__` is the
     /// module's atom and that have each field.
     pub fn struct_map(&mut self, name: &ModuleName, fields: &[(MapKey, Ty)]) -> Ty {
+        self.struct_map_over(name, fields, self.core.any)
+    }
+
+    /// The struct `name` holding exactly `fields` and `__struct__`: a map
+    /// with any other key is not this struct.
+    pub fn closed_struct_map(&mut self, name: &ModuleName, fields: &[(MapKey, Ty)]) -> Ty {
+        self.struct_map_over(name, fields, self.core.none)
+    }
+
+    fn struct_map_over(&mut self, name: &ModuleName, fields: &[(MapKey, Ty)], other_keys: Ty) -> Ty {
         let Some(mut final_fields) = self.final_required_fields(fields) else {
             return self.core.none;
         };
         let module = self.atom_lit(&name.atom_name());
         final_fields.insert(struct_module_key(), MapField::required(module));
-        let sig = MapSig::open(final_fields, self.core.any);
+        let sig = MapSig {
+            fields: final_fields,
+            domains: MapDomains::all(other_keys),
+        };
         self.intern(Descr::map_sig(sig))
     }
 
@@ -2588,19 +2760,13 @@ impl Types {
         self.map_literal_of_entries(&entries)
     }
 
-    /// The map a literal builds when some keys are known only by type: a
-    /// literal key is a required field, and every kind of key the others may
-    /// be holds their values as a domain, joined where several share a kind.
-    /// The entries of a key known only by type are written `optional`, as the
+    /// The map a literal builds: it holds the keys the literal writes and no
+    /// other. A literal key is a required field. A key known only by type
+    /// makes every kind of key it may be hold its value as a domain, joined
+    /// where several share a kind; such entries are written `optional`, as the
     /// literal does not say which of its kinds the key is.
     pub fn map_literal_of_entries(&mut self, entries: &[MapTypeEntry]) -> Ty {
-        if entries.is_empty() {
-            return self.intern(Descr::map_sig(MapSig {
-                fields: BTreeMap::new(),
-                domains: MapDomains::all(self.core.none),
-            }));
-        }
-        let record = self.map_of_entries(entries);
+        let record = self.map_over(entries, self.core.none);
         let names_a_module = entries
             .iter()
             .any(|entry| matches!(&entry.key, MapTypeKey::Literal(key) if is_struct_module_key(key)));
@@ -2617,9 +2783,16 @@ impl Types {
         self.core.plain_map
     }
 
+    /// Every map whose `__struct__` is one of the atoms `modules` holds,
+    /// whatever else it holds: the values a module's own functions can be
+    /// handed as that module's structs.
+    pub fn maps_naming(&mut self, modules: Ty) -> Ty {
+        self.map(&[(struct_module_key(), modules)])
+    }
+
     fn plain_map_difference(&mut self) -> Ty {
         let atom = self.atom();
-        let named = self.map(&[(struct_module_key(), atom)]);
+        let named = self.maps_naming(atom);
         let every = self.map_top();
         self.difference(every, named)
     }
@@ -2643,19 +2816,18 @@ impl Types {
     }
 
     /// The type of the first cell of `a`'s non-empty lists: the head
-    /// coordinate of the pair a list is, after every subtraction. Every value
-    /// when `a` has no list axis.
+    /// coordinate of the pair a list is, after every subtraction. `none` when
+    /// no member of `a` is a non-empty list.
     pub fn list_head_type(&mut self, a: &Ty) -> Ty {
         let projected = {
             let cx = self.ctx();
             split::list_heads(cx, cx.descr(a))
         };
-        match projected {
-            Some(d) => self.intern(d),
-            None => self.any(),
-        }
+        self.intern(projected)
     }
 
+    /// The type of every cell of `a`'s non-empty lists. `none` when no member
+    /// of `a` is a non-empty list.
     pub fn list_element_type(&mut self, a: &Ty) -> Ty {
         if let Some(elem) = sole_list_element(self.descr(a)) {
             return elem;
@@ -2664,31 +2836,26 @@ impl Types {
             let cx = self.ctx();
             list_element_type(cx, cx.descr(a))
         };
-        match projected {
-            Some(d) => self.intern(d),
-            None => self.any(),
-        }
+        self.intern(projected)
     }
 
     /// What `a`'s non-empty lists end in: `[]` for proper lists, read off the
-    /// tail coordinate of the pair after every subtraction. Every value when
-    /// `a` has no list axis.
+    /// tail coordinate of the pair after every subtraction. `none` when no
+    /// member of `a` is a non-empty list.
     pub fn list_terminator_type(&mut self, a: &Ty) -> Ty {
         let projected = {
             let cx = self.ctx();
             split::list_endings(cx, cx.descr(a))
         };
-        match projected {
-            Some(d) => self.intern(d),
-            None => self.any(),
-        }
+        self.intern(projected)
     }
 
     /// The tail of a cell of `a`: the rest of the list, or its terminator.
-    /// For a proper `list(T)` that is `list(T)`.
+    /// For a proper `list(T)` that is `list(T)`. `none` when no member of `a`
+    /// is a non-empty list.
     pub fn list_tail_type(&mut self, a: &Ty) -> Ty {
         if let [clause] = self.descr(a).lists.as_slice()
-            && let Some(tail) = axis::plain_cons(clause).and_then(|sig| sig.cons?.tail)
+            && let Some(tail) = axis::plain_cons(clause).and_then(|sig| sig.cons?.tail())
         {
             return tail;
         }
@@ -2696,10 +2863,7 @@ impl Types {
             let cx = self.ctx();
             split::list_tails(cx, cx.descr(a))
         };
-        match tails {
-            Some(d) => self.intern(d),
-            None => self.any(),
-        }
+        self.intern(tails)
     }
 
     /// A proper list with a signed exclusion along an explicitly bounded positional spine.
@@ -2727,7 +2891,7 @@ impl Types {
                 !sig.empty
                     && sig
                         .cons
-                        .and_then(|cons| cons.tail)
+                        .and_then(|cons| cons.tail())
                         .is_some_and(|tail| cx.attrs(&tail).has_finite_spine())
             })
     }
@@ -2746,15 +2910,19 @@ impl Types {
         !self.descr(a).lists.is_empty()
     }
 
-    pub fn resource_payload_type(&mut self, a: &Ty) -> Option<Ty> {
-        if self.descr(a).resources.iter().any(resource_clause_unconstrained) {
-            return Some(self.any());
-        }
+    /// Whether some member of `a` is a resource.
+    pub fn has_resource_shape(&self, a: &Ty) -> bool {
+        !self.descr(a).resources.is_empty()
+    }
+
+    /// What the resources of `a` carry. `none` when no member of `a` is a
+    /// resource.
+    pub fn resource_payload_type(&mut self, a: &Ty) -> Ty {
         let d = {
             let cx = self.ctx();
-            resource_payload_type(cx, cx.descr(a))?
+            resource_payload_type(cx, cx.descr(a))
         };
-        Some(self.intern(d))
+        self.intern(d)
     }
 
     pub fn tuple_projections(&mut self, a: &Ty, arity: usize) -> Vec<Ty> {
@@ -2765,10 +2933,7 @@ impl Types {
             let cx = self.ctx();
             split::tuple_fields(cx, cx.descr(a), Some(arity), 0..arity)
         };
-        match fields {
-            Some(fields) => fields.into_iter().map(|d| self.intern(d)).collect(),
-            None => vec![self.any(); arity],
-        }
+        fields.into_iter().map(|d| self.intern(d)).collect()
     }
 
     /// What field `index` holds in the tuples of `a`: the union over its
@@ -2778,7 +2943,7 @@ impl Types {
             let cx = self.ctx();
             split::tuple_fields(cx, cx.descr(a), None, index..index + 1)
         };
-        let field = field.map_or_else(Descr::none, |mut fields| fields.remove(0));
+        let field = field.into_iter().next().expect("one field asked, one answered");
         self.intern(field)
     }
 
@@ -2794,7 +2959,6 @@ impl Types {
         let cx = self.ctx();
         let any_field = fields
             .into_iter()
-            .flatten()
             .fold(Descr::none(), |out, field| out.union(cx, &field));
         self.intern(any_field)
     }
@@ -2816,21 +2980,22 @@ impl Types {
     /// that type may be: the named fields it can equal, joined with the
     /// domains of the kinds it reaches. A union joins over its members, a
     /// map that leaves the key unconstrained holds `any`, and a resource
-    /// answers its payload for the atom `value`. `None` when no member can
-    /// hold the key, or the key type is no kind of key.
-    pub fn value_at(&mut self, map: &Ty, key: &KeyAt) -> Option<Ty> {
+    /// answers its payload for the atom `value`. `none` when no member can
+    /// hold the key. A key whose type names no kind of key (a type variable,
+    /// `any`) may be any value, so it reads every slot.
+    pub fn value_at(&mut self, map: &Ty, key: &KeyAt) -> Ty {
         let held = match key {
             KeyAt::Exact(key) => {
                 let cx = self.ctx();
-                value_at_exact(cx, map, key)?
+                value_at_exact(cx, map, key)
             }
             KeyAt::OfType(key) => {
-                let kinds = self.map_key_kinds(key)?;
+                let kinds = self.map_key_kinds(key).unwrap_or_else(MapKeyKinds::every);
                 let cx = self.ctx();
-                map_line::held_under_kinds(cx, map, &kinds)?
+                map_line::held_under_kinds(cx, map, &kinds)
             }
         };
-        Some(self.intern(held))
+        self.intern(held)
     }
 
     /// What the maps of `map` can hold, one `(key type, value type)` per slot:
@@ -2840,13 +3005,9 @@ impl Types {
     /// key, with the union of the kinds' value types, so a map that writes no
     /// kind of key (every kind holds `any`) holds anything under any key. A
     /// union lists the slots of each member; a member that is no single
-    /// signature holds anything under any key. `None` when the type has no map
-    /// in it.
-    pub fn map_entries(&mut self, map: &Ty) -> Option<Vec<(Ty, Ty)>> {
+    /// signature holds anything under any key. Empty when no member is a map.
+    pub fn map_entries(&mut self, map: &Ty) -> Vec<(Ty, Ty)> {
         let clauses: Vec<Vec<Slot>> = map_line::slots(self.ctx(), map);
-        if clauses.is_empty() {
-            return None;
-        }
         let mut entries: Vec<(Ty, Ty)> = Vec::new();
         for slot in clauses.into_iter().flatten() {
             let key = self.slot_key_ty(&slot.key);
@@ -2855,15 +3016,18 @@ impl Types {
                 entries.push((key, value));
             }
         }
-        Some(entries)
+        entries
     }
 
     /// The list `reading` names over what `map` can hold: the keys' union,
     /// the values' union, or the union of the `{key, value}` pairs, which
-    /// keeps each key with its own value. `None` when the type has no map in
-    /// it.
-    pub fn read_map(&mut self, map: &Ty, reading: MapReading) -> Option<Ty> {
-        let entries = self.map_entries(map)?;
+    /// keeps each key with its own value. `none` when no member of the type is
+    /// a map: a reading of something that is no map raises.
+    pub fn read_map(&mut self, map: &Ty, reading: MapReading) -> Ty {
+        if self.descr(map).maps.is_empty() {
+            return self.core.none;
+        }
+        let entries = self.map_entries(map);
         let mut held = self.core.none;
         for (key, value) in entries {
             let part = match reading {
@@ -2873,7 +3037,7 @@ impl Types {
             };
             held = self.union(held, part);
         }
-        Some(self.list(held))
+        self.list(held)
     }
 
     /// The type of the keys a slot holds: a named key's own atom, the integers
@@ -2909,8 +3073,10 @@ impl Types {
     }
 
     /// Whether a read of `key` in `map` may find nothing: some map the type
-    /// describes does not require the key. A key known only by its type may
-    /// always be absent, and so may any key of a type with no map in it.
+    /// describes does not require the key, or a resource is asked for a key
+    /// other than its payload. A key known only by its type may always be
+    /// absent. A value that is no map and no resource answers no read at all,
+    /// so it has nothing to miss.
     pub fn can_miss(&self, map: &Ty, key: &KeyAt) -> bool {
         match key {
             KeyAt::OfType(_) => true,
@@ -2990,12 +3156,13 @@ impl Types {
 
     /// The type the maps of `a` hold in `slot`, as the signature wrote it: an
     /// optional field's own type, without the `nil` a read of it may answer.
-    pub fn map_slot_ty(&mut self, a: &Ty, slot: &MapTypeKey) -> Option<Ty> {
+    /// `none` when no member of `a` is a map.
+    pub fn map_slot_ty(&mut self, a: &Ty, slot: &MapTypeKey) -> Ty {
         let held = {
             let cx = self.ctx();
-            map_line::slot_type(cx, a, slot)?
+            map_line::slot_type(cx, a, slot)
         };
-        Some(self.intern(held))
+        self.intern(held)
     }
 
     pub fn refine_widen(&mut self, a: &Ty, b: &Ty) -> Ty {
@@ -3367,7 +3534,7 @@ impl Types {
             .flat_map(|c| &mut c.pos)
             .filter_map(|s| s.cons.as_mut())
         {
-            cell.tail = None;
+            *cell = ConsSig::summary(cell.head(), cell.elem(), cell.last());
         }
         self.intern(summary)
     }
@@ -3683,44 +3850,6 @@ impl Types {
         self.widen_literals(&class)
     }
 
-    /// Join a ground column when the result retains exactly the original
-    /// descriptor clauses. A common brand is necessary because the descriptor
-    /// combines the brand and structural axes independently.
-    pub fn exact_ground_union(&mut self, mut members: impl Iterator<Item = Ty>) -> Option<Ty> {
-        let first = members.next()?;
-        let first_attrs = self.ctx().attrs(&first);
-        if first_attrs.has_vars() || first_attrs.has_arrow_signature() {
-            return None;
-        }
-        let mut exact = self.descr(&first).clone();
-        let mut joined = first;
-        for member in members {
-            let cx = self.ctx();
-            let attrs = cx.attrs(&member);
-            let part = cx.descr(&member);
-            if attrs.has_vars() || attrs.has_arrow_signature() || exact.brands != part.brands {
-                return None;
-            }
-            exact = exact.union(cx, part);
-            joined = self.union(joined, member);
-        }
-        fn same_clauses<T: PartialEq>(left: &[T], right: &[T]) -> bool {
-            left.iter().all(|clause| right.contains(clause)) && right.iter().all(|clause| left.contains(clause))
-        }
-        let target = self.descr(&joined);
-        (exact.basic == target.basic
-            && exact.atoms == target.atoms
-            && exact.opaques == target.opaques
-            && exact.brands == target.brands
-            && exact.vars == target.vars
-            && same_clauses(&exact.tuples, &target.tuples)
-            && same_clauses(&exact.lists, &target.lists)
-            && same_clauses(&exact.resources, &target.resources)
-            && same_clauses(&exact.funcs, &target.funcs)
-            && same_clauses(&exact.maps, &target.maps))
-        .then_some(joined)
-    }
-
     pub fn union(&mut self, a: Ty, b: Ty) -> Ty {
         self.union_with_descr(a, b, |types| {
             let cx = types.ctx();
@@ -3764,7 +3893,12 @@ impl Types {
         if !left.recursive() && !right.recursive() {
             return None;
         }
-        if left.unsettled() || right.unsettled() || !cx.recursion.committing.is_empty() {
+        if left.has_open_vars()
+            || right.has_open_vars()
+            || left.unsettled()
+            || right.unsettled()
+            || !cx.recursion.committing.is_empty()
+        {
             return None;
         }
         if union.tuples == cx.descr(&a).tuples || union.tuples == cx.descr(&b).tuples {
@@ -3791,9 +3925,15 @@ impl Types {
     /// but its narrower alternative is a case split transport compiles a call
     /// path for.
     ///
+    /// This comparison applies to closed types. Substitution can change
+    /// which values an open operand contains.
+    ///
     /// The operands are asked about in id order, so two set-equal operands
     /// answer with the earlier id whichever way round the union was called.
-    fn recursive_union_standing_operand(&mut self, a: Ty, b: Ty) -> Option<Ty> {
+    fn recursive_union_standing_operand(&self, a: Ty, b: Ty) -> Option<Ty> {
+        if self.has_open_vars(&a) || self.has_open_vars(&b) {
+            return None;
+        }
         let (earlier, later) = (a.min(b), a.max(b));
         if self.is_subtype(&later, &earlier) {
             return Some(earlier);
@@ -3851,6 +3991,97 @@ impl Types {
             .collect()
     }
 
+    /// The alternatives of `ty`, as a reader of `read` tells them apart: a
+    /// cut that spans several of the parts read is one alternative for each
+    /// way to miss it. `{k, v}` less `{:a, :x}`, read at both places, is the
+    /// pairs whose `k` is not `:a` beside the pairs `{:a, v}` whose `v` is not
+    /// `:x`. A cut that also spans a part not read says nothing about the
+    /// parts that are, since a value may miss it there, so it stays whole.
+    pub fn alternatives_read_at(&mut self, ty: Ty, read: &BTreeSet<Part>) -> Vec<Ty> {
+        self.projection_alternatives(ty)
+            .into_iter()
+            .flat_map(|alternative| self.split_cuts(alternative, read))
+            .collect()
+    }
+
+    fn split_cuts(&mut self, ty: Ty, read: &BTreeSet<Part>) -> Vec<Ty> {
+        let Some(pieces) = self.split_first_cut(ty, read) else {
+            return vec![ty];
+        };
+        let mut split = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            let piece = self.intern(piece);
+            if !self.is_empty(&piece) {
+                split.extend(self.split_cuts(piece, read));
+            }
+        }
+        split
+    }
+
+    fn split_first_cut(&mut self, ty: Ty, read: &BTreeSet<Part>) -> Option<Vec<Descr>> {
+        if self.has_vars(&ty) {
+            return None;
+        }
+        if let Some((held, cuts)) = self.descr(&ty).cut_tuple() {
+            let (held, cuts) = (held.clone(), cuts.to_vec());
+            let (at, places) = cuts.iter().enumerate().find_map(|(at, cut)| {
+                let places = self.cut_places(&held, cut)?;
+                splits(places.iter().map(|place| Part::Place(*place)), read).then_some((at, places))
+            })?;
+            return Some(self.miss_each_place(held, cuts, at, &places));
+        }
+        let (held, cuts) = self.descr(&ty).cut_map()?;
+        let (held, cuts) = (held.clone(), cuts.to_vec());
+        let (at, keys) = cuts.iter().enumerate().find_map(|(at, cut)| {
+            let keys = self.cut_keys(&held, cut)?;
+            splits(keys.iter().cloned().map(Part::Key), read).then_some((at, keys))
+        })?;
+        Some(self.miss_each_key(held, cuts, at, &keys))
+    }
+
+    fn miss_each_place(
+        &mut self,
+        mut held: TupleSig,
+        mut cuts: Vec<TupleSig>,
+        at: usize,
+        places: &[usize],
+    ) -> Vec<Descr> {
+        let cut = cuts.remove(at);
+        let mut pieces = Vec::with_capacity(places.len());
+        for &place in places {
+            let (ours, theirs) = (held.elems[place], cut.elems[place]);
+            let mut missed = held.clone();
+            missed.elems[place] = self.difference(ours, theirs);
+            pieces.push(Descr::of_tuple(missed, cuts.clone()));
+            held.elems[place] = self.intersect(ours, theirs);
+        }
+        pieces
+    }
+
+    fn miss_each_key(&mut self, mut held: MapSig, mut cuts: Vec<MapSig>, at: usize, keys: &[MapKey]) -> Vec<Descr> {
+        let cut = cuts.remove(at);
+        let mut pieces = Vec::with_capacity(keys.len());
+        for key in keys {
+            let (ours, theirs) = (held.field_at(key), cut.field_at(key));
+            let mut missed = held.clone();
+            missed.fields.insert(key.clone(), self.field_less(ours, theirs));
+            pieces.push(Descr::of_map(missed, cuts.clone()));
+            let shared = MapField {
+                ty: self.intersect(ours.ty, theirs.ty),
+                optional: ours.optional && theirs.optional,
+            };
+            held.fields.insert(key.clone(), shared);
+        }
+        pieces
+    }
+
+    fn field_less(&mut self, ours: MapField, theirs: MapField) -> MapField {
+        MapField {
+            ty: self.difference(ours.ty, theirs.ty),
+            optional: ours.optional && !theirs.optional,
+        }
+    }
+
     /// The functions a union of functions holds, one type each. Any other
     /// type, and a single function, is its own only member.
     pub fn callable_alternatives(&mut self, ty: Ty) -> Vec<Ty> {
@@ -3871,14 +4102,6 @@ impl Types {
     /// is dead, answers the empty type and asks its callee for nothing.
     pub fn has_empty_argument(&self, args: &[Ty]) -> bool {
         args.iter().any(|arg| self.is_empty(arg))
-    }
-
-    /// Whether `a` denotes every value, however it is written: a closure
-    /// literal beside `fun` keeps its own clause, so `any` can arrive spelled
-    /// `fun ∨ closure ∨ …` without looking full.
-    pub fn is_top(&self, a: &Ty) -> bool {
-        let cx = self.ctx();
-        self.descr(a).is_equiv(cx, &Descr::any())
     }
 
     pub fn is_subtype(&self, a: &Ty, b: &Ty) -> bool {
@@ -3931,51 +4154,6 @@ impl Types {
 
     pub fn key_var_count(&self, key: &[Ty]) -> usize {
         key.iter().map(|t| self.descr(t).vars.finite_len().unwrap_or(0)).sum()
-    }
-
-    pub fn key_subsumes_with(&self, query: &Ty, key: &Ty, sigma: &mut Sigma<Ty>) -> bool {
-        let qd = self.descr(query);
-        let kd = self.descr(key);
-        if kd.looks_full() {
-            return true;
-        }
-        if let Some(alphas) = pure_var_ids(kd) {
-            for alpha in alphas {
-                match sigma.get(&alpha) {
-                    None => {
-                        sigma.insert(alpha, *query);
-                    }
-                    Some(existing) => {
-                        let cx = self.ctx();
-                        if !self.descr(existing).is_equiv(cx, qd) {
-                            return false;
-                        }
-                    }
-                }
-            }
-            return true;
-        }
-        let cx = self.ctx();
-        qd.is_subtype(cx, kd)
-    }
-
-    /// True when the polymorphic argument list `template` subsumes `candidate`
-    /// under one consistent variable substitution — i.e. `candidate` is an
-    /// instantiation of `template`. A single substitution is threaded across
-    /// every position, so a template variable that recurs (e.g. `[α, α]`) is
-    /// instantiated only by argument lists whose corresponding positions are
-    /// type-equivalent. This is the authoritative surface-subsumption fact;
-    /// callers must not approximate it by checking each position in isolation,
-    /// which would treat the two `α`s as independent and accept `[binary, int]`.
-    pub fn key_list_subsumes(&self, candidate: &[Ty], template: &[Ty]) -> bool {
-        if candidate.len() != template.len() {
-            return false;
-        }
-        let mut sigma = Sigma::default();
-        candidate
-            .iter()
-            .zip(template.iter())
-            .all(|(query, key)| self.key_subsumes_with(query, key, &mut sigma))
     }
 
     /// True when any argument in `key` is open ([`Types::has_open_vars`]). A
@@ -4037,7 +4215,7 @@ impl Types {
     pub fn protocol_domain_obligations(
         &self,
         roots: impl IntoIterator<Item = Ty>,
-        bounds: &HashMap<TypeVarId, Ty>,
+        bounds: &BTreeMap<TypeVarId, Ty>,
     ) -> BTreeSet<ProtocolDomainObligation> {
         let mut obligations = BTreeSet::new();
         let mut seen = HashSet::default();
@@ -4050,13 +4228,15 @@ impl Types {
         obligations
     }
 
-    /// The modules the types reachable from `roots` name under `__struct__`.
+    /// The modules the types reachable from `roots` name under `__struct__`,
+    /// to admit or to exclude.
     /// Whether one declares a struct is the world's to say.
     pub fn struct_modules(&self, roots: impl IntoIterator<Item = Ty>) -> BTreeSet<ModuleName> {
         let mut modules = BTreeSet::new();
         self.reachable_from(roots, |ty| {
             let records = self.descr(&ty).maps.iter().flat_map(|conj| conj.sigs());
-            modules.extend(records.filter_map(|sig| sig_struct(self.ctx(), sig)));
+            let fields = records.filter_map(|sig| sig.fields.get(&struct_module_key()));
+            modules.extend(fields.flat_map(|module| atom_modules(self.descr(&module.ty))));
         });
         modules
     }
@@ -4087,8 +4267,8 @@ impl Types {
         for conj in &descr.lists {
             for sig in &conj.pos {
                 if let Some(cons) = sig.cons {
-                    self.collect_protocol_domain_obligations(cons.elem, seen, obligations);
-                    self.collect_protocol_domain_obligations(cons.last, seen, obligations);
+                    self.collect_protocol_domain_obligations(cons.elem(), seen, obligations);
+                    self.collect_protocol_domain_obligations(cons.last(), seen, obligations);
                 }
             }
         }
@@ -4117,6 +4297,13 @@ impl Types {
                 }
             }
         }
+    }
+
+    /// Whether two types carry the same brand slot. Their union is then exact
+    /// on the brand axis; across two slots it is a hull, `Meters(int) | utf8`
+    /// widening to "int or binary, any brand".
+    pub fn brands_agree(&self, a: &Ty, b: &Ty) -> bool {
+        self.descr(a).brands == self.descr(b).brands
     }
 
     #[cfg(test)]
@@ -4179,29 +4366,8 @@ impl Types {
         let (plain_maps, tagged_structs) = runtime_type_predicate_map_modules(self.ctx(), descr);
         let named_structs = runtime_type_predicate_named_structs(descr, tagged_structs);
         RuntimeTypePredicate {
-            // Numbers are presence bits: the predicate is a kind check,
-            // never a value-membership set, from this pipeline. `ints` and
-            // `floats` are therefore always `FiniteSet::any()` (INT/FLOAT
-            // present) or `FiniteSet::none()` (absent) here — never a
-            // finite set of literal values. If a future numeric-singleton
-            // axis is restored to the type lattice (the IntSet/FloatSet
-            // finite-or-cofinite axes deleted when literals widened to
-            // presence bits, recoverable from history), this is the site
-            // that would populate `ints.values`/`floats.values` from it;
-            // `emit_i64_membership`/`emit_u64_membership` in native
-            // codegen already implement the per-value membership check
-            // and are reused live today for atom membership, so they need
-            // no change to pick up real numeric value sets.
-            ints: if widen_non_structs || descr.basic.contains_all(BasicBits::INT) || holds_c_pointer(descr) {
-                FiniteSet::any()
-            } else {
-                FiniteSet::none()
-            },
-            floats: if widen_non_structs || descr.basic.contains_all(BasicBits::FLOAT) {
-                FiniteSet::any()
-            } else {
-                FiniteSet::none()
-            },
+            ints: widen_non_structs || descr.basic.contains_all(BasicBits::INT) || holds_c_pointer(descr),
+            floats: widen_non_structs || descr.basic.contains_all(BasicBits::FLOAT),
             atoms: if widen_non_structs {
                 FiniteSet::any()
             } else {
@@ -4237,7 +4403,7 @@ impl Types {
             callables: if widen_non_structs {
                 CallableShapes::any()
             } else if reading == Reading::Shapes && !descr.funcs.is_empty() {
-                CallableShapes::of_arities(callable_arities(&descr.funcs))
+                CallableShapes::of_arities(callable_arities(&descr.funcs, self.core.none, self.core.any))
             } else {
                 self.runtime_type_predicate_callables(descr, entered)
             },
@@ -4402,7 +4568,9 @@ impl Types {
 
     /// The list axis a runtime test can put to a value.
     ///
-    /// One head question per list CLAUSE that admits a cons cell, because a
+    /// One cell question per list CLAUSE that admits a cons cell -- its first
+    /// cell's own type, which is the cell the test reads, and its tail where
+    /// the clause names the tail exactly -- because a
     /// clause is the unit the lattice keeps correlated -- the same reason
     /// [`Self::runtime_type_predicate_tuples`] keeps one shape per clause.
     ///
@@ -4422,33 +4590,38 @@ impl Types {
         if !shapes.contains(&ListShape::NonEmpty) {
             return ListShapes::exact(shapes, Vec::new());
         }
-        let mut heads = Vec::with_capacity(descr.lists.len());
+        let mut cells = Vec::with_capacity(descr.lists.len());
         for clause in &descr.lists {
             if clause.is_top() {
                 // The axis top is written as the clause with no factors
                 // (`types::axis`), so this clause is `[any]` and its head
                 // question is the one every value passes.
-                heads.push(RuntimeTypePredicate::any());
+                cells.push(ConsQuestion::head_only(RuntimeTypePredicate::any()));
                 continue;
             }
             if clause.pos.len() != 1 || !clause.neg.is_empty() {
                 return ListShapes::shape_only(shapes);
             }
-            let Some(elem) = clause.pos[0].elem() else {
+            let Some(cons) = clause.pos[0].cons else {
                 // `[]` exactly: the clause admits no cons cell, so it puts no
                 // head question and the other clauses' heads still stand.
                 continue;
             };
-            heads.push(self.runtime_type_predicate_along(&elem, entered));
+            cells.push(ConsQuestion {
+                head: self.runtime_type_predicate_along(&cons.head(), entered),
+                tail: cons
+                    .tail()
+                    .map(|tail| self.runtime_type_predicate_along(&tail, entered)),
+            });
         }
-        if heads.is_empty() {
+        if cells.is_empty() {
             // Every clause admits a cons cell that no element type describes,
             // so there is nothing to ask it. "Any cons cell" is the shape-only
             // reading, and calling it exact would let it claim to CONTAIN
             // sharper axes it does not.
             return ListShapes::shape_only(shapes);
         }
-        ListShapes::exact(shapes, heads)
+        ListShapes::exact(shapes, cells)
     }
 
     /// The tuple axis a runtime test can put to a value.
@@ -4492,13 +4665,12 @@ impl Types {
     /// An interned callable clause pins exactly one literal. Equal-target
     /// literals merge at the type boundary; different targets make the clause
     /// empty and the boundary drops it. `callable_identity_literal` refuses
-    /// clauses that name no literal, subtract one, or name an anonymous
-    /// literal.
+    /// clauses that name no literal or name an anonymous literal.
     fn runtime_type_predicate_callables(&self, descr: &Descr, entered: &mut Vec<Ty>) -> CallableShapes {
         let mut shapes = Vec::with_capacity(descr.funcs.len());
         for clause in &descr.funcs {
             let Some(lit) = callable_identity_literal(clause) else {
-                return CallableShapes::of_arities(callable_arities(&descr.funcs));
+                return CallableShapes::of_arities(callable_arities(&descr.funcs, self.core.none, self.core.any));
             };
             shapes.push(CallableShape {
                 target: lit
@@ -4580,6 +4752,22 @@ impl Types {
     /// refines, so its binder variables are open there.
     pub fn is_pure_callable(&self, a: &Ty) -> bool {
         self.descr(a).is_pure_callable()
+    }
+
+    /// The actual and expected arities when both types consist entirely of
+    /// functions and share no possible arity. Arrow variables can describe
+    /// the types of arguments or results, but cannot change the arity.
+    pub fn disjoint_callable_arities(
+        &self,
+        actual: &Ty,
+        expected: &Ty,
+    ) -> Option<(FiniteSet<usize>, FiniteSet<usize>)> {
+        if !self.is_pure_callable(actual) || !self.is_pure_callable(expected) {
+            return None;
+        }
+        let actual = callable_arities(&self.descr(actual).funcs, self.core.none, self.core.any);
+        let expected = callable_arities(&self.descr(expected).funcs, self.core.none, self.core.any);
+        (!actual.overlaps(&expected)).then_some((actual, expected))
     }
 
     /// True when some value of `a` is known not to be a callable. A type
@@ -4852,6 +5040,32 @@ impl Types {
         )
     }
 
+    /// What a run-time test for `ty` asks. It is the question a plan asks with
+    /// [`Self::runtime_type_test_envelope`], read without making that type: a
+    /// plan compares the types it tests, and a question asked once does not.
+    pub fn runtime_type_question(&mut self, ty: Ty) -> RuntimeTypePredicate {
+        let observable = runtime_envelope(
+            self,
+            ty,
+            RuntimeEnvelopePolarity::Positive,
+            RuntimeEnvelopePurpose::Question,
+            &Sigma::default(),
+        );
+        self.runtime_type_predicate(&observable)
+    }
+
+    /// The values `ty` holds, told apart by everything a value carries: two
+    /// types that differ only in a closure's arrow read the same.
+    pub fn held_values(&mut self, ty: Ty) -> Ty {
+        runtime_envelope(
+            self,
+            ty,
+            RuntimeEnvelopePolarity::Positive,
+            RuntimeEnvelopePurpose::Held,
+            &Sigma::default(),
+        )
+    }
+
     pub fn instantiate(&mut self, a: &Ty, sigma: &Sigma<Ty>) -> Ty {
         if sigma.is_empty() || !self.has_vars(a) {
             return self.unchanged(*a);
@@ -5039,8 +5253,31 @@ impl Types {
         })
     }
 
+    /// What a closure of `a` holds at capture `index`: the union of that
+    /// capture over every closure literal `a` may be. A literal minted where
+    /// a capture held an int and one minted where it held a float are two
+    /// literals of one lambda, and the capture holds either. `None` when `a`
+    /// may be a callable that names no closure literal, or one with no such
+    /// capture.
+    pub fn closure_capture(&mut self, a: &Ty, index: usize) -> Option<Ty> {
+        let mut held = self.none();
+        for clause in self.callable_clauses(a)? {
+            let captured = *clause.closure?.captures.get(index)?;
+            held = self.union(held, captured);
+        }
+        Some(held)
+    }
+
+    /// The arrows of `a`'s function axis, each a callable a call through a
+    /// value of `a` may reach: a closure literal, or a function no clause
+    /// names. A meet folds every pair of arrows of one arity into one arrow
+    /// (a surface met with a literal specializes the literal's own arrow), so
+    /// no clause is a view of another, and a union is never read as a meet:
+    /// in `(integer -> integer) | λ` the arrow is another function the value
+    /// may be. An arrow whose parameters are empty is every function of its
+    /// arity ([`Types::fun_of_arity`]), so it is a clause like any other.
     pub fn callable_clauses(&self, a: &Ty) -> Option<Vec<CallableClause<Ty>>> {
-        callable_clauses(self.ctx(), self.descr(a))
+        callable_clauses(self.descr(a))
     }
 
     /// Whether every value of `a` is a function: nothing of it is outside the
@@ -5049,50 +5286,6 @@ impl Types {
         let mut outside_functions = self.descr(a).clone();
         outside_functions.funcs.clear();
         outside_functions.is_empty(self.ctx())
-    }
-
-    pub fn callable_value_clauses(&mut self, a: &Ty) -> Option<Vec<CallableClause<Ty>>> {
-        let clauses = self.callable_clauses(a)?;
-        let surface_clauses = clauses
-            .iter()
-            .filter(|clause| clause.closure.is_none())
-            .cloned()
-            .collect::<Vec<_>>();
-        if surface_clauses.is_empty() {
-            return Some(clauses);
-        }
-
-        let mut resolved = Vec::new();
-        for clause in clauses {
-            if clause.closure.is_none() {
-                continue;
-            }
-            let mut specialized = false;
-            for surface in surface_clauses
-                .iter()
-                .filter(|surface| surface.args.len() == clause.args.len())
-            {
-                specialized = true;
-                let (args, ret) = specialize_surface(self, (&clause.args, clause.ret), (&surface.args, surface.ret));
-                let resolved_clause = CallableClause {
-                    args,
-                    ret,
-                    closure: clause.closure.clone(),
-                };
-                if !resolved.contains(&resolved_clause) {
-                    resolved.push(resolved_clause);
-                }
-            }
-            if !specialized && !resolved.contains(&clause) {
-                resolved.push(clause);
-            }
-        }
-
-        if resolved.is_empty() {
-            Some(surface_clauses)
-        } else {
-            Some(resolved)
-        }
     }
 
     /// The type with no closure of a lambda inside the captures of a closure
@@ -5361,7 +5554,7 @@ impl SharedTypes for Types {
         Types::has_list_shape(self, a)
     }
 
-    fn resource_payload_type(&mut self, a: &Self::Ty) -> Option<Self::Ty> {
+    fn resource_payload_type(&mut self, a: &Self::Ty) -> Self::Ty {
         Types::resource_payload_type(self, a)
     }
 
@@ -5409,11 +5602,6 @@ impl SharedTypes for Types {
         Types::is_empty(self, a)
     }
 
-    #[cfg(test)]
-    fn is_top(&self, a: &Self::Ty) -> bool {
-        Types::is_top(self, a)
-    }
-
     fn is_subtype(&self, a: &Self::Ty, b: &Self::Ty) -> bool {
         Types::is_subtype(self, a, b)
     }
@@ -5428,10 +5616,6 @@ impl SharedTypes for Types {
 
     fn key_var_count(&self, key: &[Self::Ty]) -> usize {
         Types::key_var_count(self, key)
-    }
-
-    fn key_subsumes_with(&self, query: &Self::Ty, key: &Self::Ty, sigma: &mut Sigma<Self::Ty>) -> bool {
-        Types::key_subsumes_with(self, query, key, sigma)
     }
 
     fn opaque_singleton(&self, a: &Self::Ty) -> Option<String> {
@@ -5688,14 +5872,10 @@ fn meet_of<'a>(mut descrs: impl Iterator<Item = &'a Descr>) -> Option<Cow<'a, De
     Some(descrs.fold(Cow::Borrowed(first), |met, d| Cow::Owned(met.intersect(d))))
 }
 
-/// The element type of a descriptor's list axis, or `None` when it has no list
-/// axis and the projection is every value: within a clause the positives'
-/// elements meet, a clause with no positive leaves the element `any`, and the
-/// clauses join. Negatives do not narrow it.
-fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    if d.lists.is_empty() {
-        return None;
-    }
+/// The element type of a descriptor's list axis, `none` when it has none:
+/// within a clause the positives' elements meet, a clause with no positive
+/// leaves the element `any`, and the clauses join. Negatives do not narrow it.
+fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Descr {
     let mut joined = Descr::none();
     for conj in &d.lists {
         // A positive that holds only `[]` makes the whole conjunction a
@@ -5703,11 +5883,11 @@ fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
         let Some(conses) = conj.pos.iter().map(|sig| sig.cons).collect::<Option<Vec<_>>>() else {
             continue;
         };
-        let clause = meet_of(conses.iter().map(|cons| cx.descr(&cons.elem)));
+        let clause = meet_of(conses.iter().map(|cons| cx.descr(&cons.elem())));
         let clause = clause.unwrap_or_else(|| Cow::Owned(Descr::any()));
         joined = joined.union(cx, &clause);
     }
-    Some(joined)
+    joined
 }
 
 /// Whether a resource clause constrains no payload: it has no positive
@@ -5716,20 +5896,18 @@ fn resource_clause_unconstrained(conj: &Conj<ResourceSig>) -> bool {
     !conj.neg.is_empty() || conj.pos.is_empty()
 }
 
-fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    if d.resources.is_empty() {
-        return None;
-    }
+/// What the resources of `d` carry: `none` when `d` has no resource.
+fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Descr {
     let mut acc = Descr::none();
     for conj in &d.resources {
         if resource_clause_unconstrained(conj) {
-            return Some(Descr::any());
+            return Descr::any();
         }
         let payload = meet_of(conj.pos.iter().map(|sig| cx.descr(&sig.payload)))
             .expect("a constrained resource clause has a positive");
         acc = acc.union(cx, &payload);
     }
-    Some(acc)
+    acc
 }
 
 /// What `map` holds at `key` across every axis a field can come from: a map's
@@ -5737,14 +5915,12 @@ fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
 /// `value` only — a resource's payload. A resource carries no field but
 /// `value`, so any other key skips the resource axis exactly as it would a
 /// type with no resource axis at all.
-fn value_at_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> Option<Descr> {
-    let fields = map_line::entry_at(cx, map, key).map(|entry| entry.ty.into_owned());
-    let payload = reads_resource_payload(key)
-        .then(|| resource_payload_type(cx, cx.descr(map)))
-        .flatten();
-    match (fields, payload) {
-        (Some(fields), Some(payload)) => Some(fields.union(cx, &payload)),
-        (fields, payload) => fields.or(payload),
+fn value_at_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> Descr {
+    let fields = map_line::entry_at(cx, map, key).map_or_else(Descr::none, |entry| entry.ty.into_owned());
+    if reads_resource_payload(key) {
+        fields.union(cx, &resource_payload_type(cx, cx.descr(map)))
+    } else {
+        fields
     }
 }
 
@@ -5752,7 +5928,7 @@ fn value_at_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> Option<Descr> {
 /// holding `value` counting as the only holder of it when no map is there.
 fn can_miss_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> bool {
     if cx.descr(map).maps.is_empty() {
-        return !(reads_resource_payload(key) && resource_payload_type(cx, cx.descr(map)).is_some());
+        return !cx.descr(map).resources.is_empty() && !reads_resource_payload(key);
     }
     map_line::entry_at(cx, map, key).is_some_and(|entry| entry.absent)
 }
@@ -5788,6 +5964,31 @@ fn struct_module_key() -> MapKey {
     MapKey::Atom(STRUCT_MODULE_FIELD.to_string())
 }
 
+/// Whether a cut at `parts` is missed in more than one way a reader of `read`
+/// sees.
+fn splits(parts: impl ExactSizeIterator<Item = Part>, read: &BTreeSet<Part>) -> bool {
+    parts.len() > 1 && parts.into_iter().all(|part| read.contains(&part))
+}
+
+/// Join each pair of plain clauses that differ at one key only, one of them
+/// without the key: the key is optional in the joined clause.
+fn fuse_absent_keys(clauses: &mut Vec<Conj<MapSig>>, absent: MapField) {
+    while let Some((kept, dropped, joined)) = next_absent_key_pair(clauses, absent) {
+        clauses[kept] = Conj::pos_of(joined);
+        clauses.remove(dropped);
+    }
+}
+
+fn next_absent_key_pair(clauses: &[Conj<MapSig>], absent: MapField) -> Option<(usize, usize, MapSig)> {
+    (0..clauses.len()).find_map(|left| {
+        let ours = axis::plain_sig(&clauses[left])?;
+        (left + 1..clauses.len()).find_map(|right| {
+            let theirs = axis::plain_sig(&clauses[right])?;
+            Some((left, right, ours.joined_at_an_absent_key(theirs, absent)?))
+        })
+    })
+}
+
 fn map_known_keys(d: &Descr) -> Vec<MapKey> {
     let mut keys = BTreeSet::new();
     for conj in &d.maps {
@@ -5798,7 +5999,7 @@ fn map_known_keys(d: &Descr) -> Vec<MapKey> {
     keys.into_iter().collect()
 }
 
-fn callable_clauses(cx: TyCtx<'_>, d: &Descr) -> Option<Vec<CallableClause<Ty>>> {
+fn callable_clauses(d: &Descr) -> Option<Vec<CallableClause<Ty>>> {
     if d.funcs.is_empty() || d.funcs.iter().any(|c| !c.neg.is_empty() || c.pos.is_empty()) {
         return None;
     }
@@ -5817,7 +6018,6 @@ fn callable_clauses(cx: TyCtx<'_>, d: &Descr) -> Option<Vec<CallableClause<Ty>>>
                     })
                 }),
             })
-            .filter(|clause| clause.args.iter().all(|arg| !cx.descr(arg).is_empty(cx)))
             .collect(),
     )
 }
@@ -5876,66 +6076,51 @@ fn runtime_type_predicate_map_modules(cx: TyCtx<'_>, descr: &Descr) -> (bool, Fi
     let mut plain = false;
     let mut structs = FiniteSet::none();
     for clause in &descr.maps {
-        let (mut clause_plain, mut clause_structs) = clause
+        let (clause_plain, clause_structs) = clause
             .pos
             .iter()
-            .filter_map(|sig| sig.fields.get(&struct_module_key()))
-            .map(|module| map_module_axes(cx.descr(&module.ty)))
+            .map(|sig| map_module_axes(cx, sig.field_at(&struct_module_key())))
             .fold(
                 (true, FiniteSet::any()),
                 |(plain, structs), (sig_plain, sig_structs)| (plain && sig_plain, structs.intersect(&sig_structs)),
             );
-        for negative in &clause.neg {
-            // The test observes a map's module, not its fields. A negative
-            // naming any other field removes only part of what it names, so
-            // subtracting its module would under-admit. A limit on a kind of
-            // key is such a naming.
-            let limits_a_kind_of_key = negative.domains.tys().any(|ty| !cx.descr(&ty).is_full(cx));
-            match negative.fields.iter().next() {
-                None if !limits_a_kind_of_key => (clause_plain, clause_structs) = (false, FiniteSet::none()),
-                Some((key, module))
-                    if negative.fields.len() == 1
-                        && is_struct_module_key(key)
-                        && !module.optional
-                        && !limits_a_kind_of_key =>
-                {
-                    let (_, removed) = map_module_axes(cx.descr(&module.ty));
-                    if removed.cofinite && removed.values.is_empty() {
-                        clause_structs = FiniteSet::none();
-                    } else if !removed.cofinite {
-                        for name in &removed.values {
-                            clause_structs = runtime_type_predicate_remove(&clause_structs, name);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
         plain |= clause_plain;
         structs = structs.union(&clause_structs);
     }
     (plain, structs)
 }
 
-/// For the type of a `__struct__` field: whether it admits a value that is
-/// not an atom, and the modules its atoms name. An atom that names no module,
-/// as `Elixir.` with no path does, widens to all.
-fn map_module_axes(module: &Descr) -> (bool, FiniteSet<ModuleName>) {
-    let admits_non_atom = *module
+/// For what a map holds under `__struct__`: whether the map may name no
+/// module, as it does when the key is absent or its value is not an atom, and
+/// the modules its atoms name. An admitted atom that names no module, as
+/// `Elixir.` with no path does, widens to all; an excluded one takes no module
+/// away.
+fn map_module_axes(cx: TyCtx<'_>, field: MapField) -> (bool, FiniteSet<ModuleName>) {
+    let module = cx.descr(&field.ty);
+    let holds_a_non_atom = *module
         != Descr {
             atoms: module.atoms.clone(),
             ..Descr::unbranded()
         };
-    if module.atoms.cofinite {
-        return (admits_non_atom, FiniteSet::any());
-    }
-    let names: Option<Vec<ModuleName>> = module
+    let names: BTreeSet<ModuleName> = atom_modules(module).collect();
+    let modules = if module.atoms.cofinite {
+        FiniteSet::cofinite(names)
+    } else if names.len() == module.atoms.values.len() {
+        FiniteSet::finite(names)
+    } else {
+        FiniteSet::any()
+    };
+    (field.optional || holds_a_non_atom, modules)
+}
+
+/// The modules the atoms `descr` lists name, whether it admits or excludes
+/// them.
+fn atom_modules(descr: &Descr) -> impl Iterator<Item = ModuleName> + '_ {
+    descr
         .atoms
         .values
         .iter()
-        .map(|atom| ModuleName::from_atom_name(atom))
-        .collect();
-    (admits_non_atom, names.map_or_else(FiniteSet::any, FiniteSet::finite))
+        .filter_map(|atom| ModuleName::from_atom_name(atom))
 }
 
 fn runtime_type_predicate_list_shapes(descr: &Descr) -> FiniteSet<ListShape> {
@@ -5976,22 +6161,22 @@ fn negative_swallows_the_fragment(clause: &Conj<ListSig>, negative: &ListSig) ->
     matches!(clause.pos.as_slice(), [positive] if positive.cons.is_some() && positive.cons == negative.cons)
 }
 
-/// The arities one tuple clause admits: none, one, or every arity but the
-/// negated ones.
+/// The arities one tuple clause admits: none, one, or every arity but those
+/// its negatives take whole.
 enum TupleClauseArities {
     Nothing,
     One(usize),
     Every,
 }
 
+/// A clause is stored only while it holds something, so one that names an arity
+/// has tuples of it left whatever its negatives take.
 fn tuple_clause_arities(clause: &Conj<TupleSig>) -> TupleClauseArities {
     let mut positives = clause.pos.iter().map(|sig| sig.elems.len());
     let Some(arity) = positives.next() else {
         return TupleClauseArities::Every;
     };
-    if positives.any(|other| other != arity)
-        || (!tuple_clause_has_equality(clause) && clause.neg.iter().any(|sig| sig.elems.len() == arity))
-    {
+    if positives.any(|other| other != arity) {
         return TupleClauseArities::Nothing;
     }
     TupleClauseArities::One(arity)
@@ -6001,35 +6186,25 @@ fn tuple_clause_has_equality(clause: &Conj<TupleSig>) -> bool {
     clause.sigs().any(|sig| !sig.equal.is_empty())
 }
 
+/// The arities of the tuples `descr` holds. A test reads the arity and not what
+/// was subtracted from it, so an arity goes only when no tuple of it is left.
 fn runtime_type_predicate_tuple_arities(cx: TyCtx<'_>, descr: &Descr) -> FiniteSet<usize> {
-    let mut out = FiniteSet::none();
-    for clause in &descr.tuples {
-        let mut allowed = if clause.pos.is_empty() {
-            FiniteSet::any()
-        } else {
-            let arities = clause.pos.iter().map(|sig| sig.elems.len()).collect::<BTreeSet<_>>();
-            if arities.len() != 1 {
-                continue;
-            }
-            FiniteSet::lit(*arities.iter().next().expect("one tuple arity"))
-        };
-        if tuple_clause_has_equality(clause) {
-            if clause.pos.is_empty() {
-                let excluded_arities = clause.neg.iter().map(|sig| sig.elems.len()).collect::<BTreeSet<_>>();
-                for arity in excluded_arities {
-                    if split::clause_pieces(cx, clause, arity, &mut emptiness::FirstPiece).is_continue() {
-                        allowed = runtime_type_predicate_remove(&allowed, &arity);
-                    }
-                }
-            }
-        } else {
-            for sig in &clause.neg {
-                allowed = runtime_type_predicate_remove(&allowed, &sig.elems.len());
-            }
-        }
-        out = out.union(&allowed);
-    }
-    out
+    descr.tuples.iter().fold(FiniteSet::none(), |out, clause| {
+        out.union(&match tuple_clause_arities(clause) {
+            TupleClauseArities::Nothing => FiniteSet::none(),
+            TupleClauseArities::One(arity) => FiniteSet::lit(arity),
+            TupleClauseArities::Every => clause
+                .neg
+                .iter()
+                .map(|sig| sig.elems.len())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .filter(|arity| split::clause_pieces(cx, clause, *arity, &mut emptiness::FirstPiece).is_continue())
+                .fold(FiniteSet::any(), |left, arity| {
+                    runtime_type_predicate_remove(&left, &arity)
+                }),
+        })
+    })
 }
 
 /// Every callable a function axis admits, named the way the runtime tells them
@@ -6037,8 +6212,8 @@ fn runtime_type_predicate_tuple_arities(cx: TyCtx<'_>, descr: &Descr) -> FiniteS
 /// callables this side cannot enumerate.
 ///
 /// A clause that pins no closure literal admits any callable at all, and one
-/// such clause makes the whole union unrestricted; so does a clause that
-/// SUBTRACTS a literal, whose remainder is not enumerable from this side.
+/// such clause makes the whole union unrestricted. So `fun` less a literal is
+/// unrestricted, and one literal less another is the first.
 /// A canonical clause has exactly one literal: same-identity literals merged
 /// at the type boundary, while distinct identities made the clause empty and
 /// were dropped. If that invariant breaks, the exact reader below fails rather
@@ -6072,26 +6247,42 @@ fn callable_identity_targets(funcs: &[Conj<ArrowSig>]) -> Option<BTreeSet<Closur
 /// How many arguments a function of one of `clauses` takes. A clause's
 /// arrows all take the same number, or no function is in it; a clause with no
 /// arrow of its own, such as `fun` less some arrow, is open to every arity.
-fn callable_arities(clauses: &[Conj<ArrowSig>]) -> FiniteSet<usize> {
+/// A clause that takes away every function of some arity -- the arrow that
+/// takes `none` for each argument and returns anything -- holds no function
+/// of that arity.
+fn callable_arities(clauses: &[Conj<ArrowSig>], none: Ty, any: Ty) -> FiniteSet<usize> {
     clauses
         .iter()
-        .map(|clause| match clause.pos.first() {
-            Some(arrow) => FiniteSet::lit(arrow.args.len()),
-            None => FiniteSet::any(),
+        .map(|clause| {
+            let taken = clause
+                .pos
+                .first()
+                .map_or_else(FiniteSet::any, |arrow| FiniteSet::lit(arrow.args.len()));
+            let removed = clause
+                .neg
+                .iter()
+                .filter(|arrow| is_every_function_of_its_arity(arrow, none, any))
+                .map(|arrow| arrow.args.len());
+            taken.diff(&FiniteSet::finite(removed))
         })
         .fold(FiniteSet::none(), |arities, clause| arities.union(&clause))
 }
 
-/// The one runtime-observable literal of an interned callable clause.
+/// Whether `arrow` is the one every function of its arity lies in, as
+/// [`any_callable_of_arity`] builds it.
+fn is_every_function_of_its_arity(arrow: &ArrowSig, none: Ty, any: Ty) -> bool {
+    arrow.lit.is_none() && arrow.ret == any && arrow.args.iter().all(|arg| *arg == none)
+}
+
+/// The one runtime-observable literal of an interned callable clause. What the
+/// clause subtracts does not change whose value it holds: `f` less `g` is
+/// still `f`.
 ///
 /// An anonymous literal is valid only in a non-runtime activation key, so it
 /// asks the caller to take the unrestricted predicate path. Several literals
 /// mean the interner invariant was violated and must never be recovered into a
 /// lossy runtime test.
 fn callable_identity_literal(clause: &Conj<ArrowSig>) -> Option<&ClosureLit> {
-    if !clause.neg.is_empty() {
-        return None;
-    }
     let mut literals = clause.pos.iter().filter_map(|sig| sig.lit.as_ref());
     let literal = literals.next()?;
     debug_assert!(
@@ -6156,6 +6347,15 @@ enum RuntimeEnvelopePurpose {
     /// Observe callable construction and struct identity, erasing arrows and
     /// positive struct fields that a type predicate cannot inspect.
     Predicate,
+    /// `Predicate` for a question that is not kept: a callable whose function
+    /// the type names keeps the arrow beside it, which no predicate reads.
+    Question,
+    /// The values themselves: `Predicate` with everything a body reads and no
+    /// test sees still in the type. Only what no value carries is gone: the
+    /// arrow of a callable whose function the type does not name. A callable
+    /// it names is that function and its captures whatever arrow stands beside
+    /// them, so its arrow is left as it is.
+    Held,
     /// The union over every instantiation of a clause's free variables:
     /// behaves like `Projection` and also descends the callable axis, reading
     /// an arrow's parameters at the flipped polarity.
@@ -6163,6 +6363,13 @@ enum RuntimeEnvelopePurpose {
     /// Upper and lower bounds for strict runtime identity. The value has an
     /// arity and structure. Brands and callable contracts are typing facts.
     ValueEquality,
+}
+
+impl RuntimeEnvelopePurpose {
+    /// Whether the reading is what a run-time test can see of a type.
+    fn is_a_test(self) -> bool {
+        matches!(self, Self::Predicate | Self::Question)
+    }
 }
 
 fn runtime_envelope(
@@ -6187,7 +6394,7 @@ fn runtime_envelope(
         return types.unchanged(ty);
     }
     let mapper = || recursive::Mapper::RuntimeEnvelope(polarity, purpose, bounds.clone());
-    if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
+    if purpose.is_a_test() && polarity == RuntimeEnvelopePolarity::Positive {
         return types.memoized(
             mapper(),
             |t| &mut t.type_test_envelopes,
@@ -6241,11 +6448,11 @@ fn runtime_envelope_of(
     // widens each capture by this same reading, so it names at least the
     // callables the clause it replaces named -- the direction a test must err
     // in, and the opposite of the direction a subtracted region may.
-    if purpose == RuntimeEnvelopePurpose::Predicate
+    if (purpose.is_a_test() || purpose == RuntimeEnvelopePurpose::Held)
         && polarity == RuntimeEnvelopePolarity::Positive
         && !descr.funcs.is_empty()
     {
-        descr.funcs = callable_identity_clauses(types, &descr.funcs);
+        descr.funcs = callable_identity_clauses(types, &descr.funcs, purpose);
     }
     if matches!(
         purpose,
@@ -6284,7 +6491,7 @@ fn runtime_envelope_of(
 /// list, callable or variable at any depth has neither: its attributes say
 /// it is its own envelope without a walk.
 fn nothing_for_a_test_to_rewrite(types: &Types, ty: Ty, purpose: RuntimeEnvelopePurpose) -> bool {
-    purpose == RuntimeEnvelopePurpose::Predicate && types.ctx().attrs(&ty).path_free()
+    (purpose.is_a_test() || purpose == RuntimeEnvelopePurpose::Held) && types.ctx().attrs(&ty).path_free()
 }
 
 /// A descriptor with no variable and no structural axis: nothing in it is
@@ -6336,15 +6543,27 @@ fn bound_variables_reading(
     Some(reading)
 }
 
-fn callable_identity_clauses(types: &mut Types, funcs: &[Conj<ArrowSig>]) -> Vec<Conj<ArrowSig>> {
+fn callable_identity_clauses(
+    types: &mut Types,
+    funcs: &[Conj<ArrowSig>],
+    purpose: RuntimeEnvelopePurpose,
+) -> Vec<Conj<ArrowSig>> {
     let (ret, none) = (types.any(), types.none());
     if callable_identity_targets(funcs).is_none() {
-        let arities = callable_arities(funcs);
+        let arities = callable_arities(funcs, none, ret);
         return match arities.finite_elems() {
             Some(arities) => arities
                 .map(|arity| Conj::pos_of(any_callable_of_arity(arity, none, ret)))
                 .collect(),
-            None => Descr::fun_top().funcs,
+            None => vec![Conj {
+                pos: Vec::new(),
+                neg: arities
+                    .neg()
+                    .finite_elems()
+                    .expect("the arities a cofinite set leaves out are finite")
+                    .map(|arity| any_callable_of_arity(arity, none, ret))
+                    .collect(),
+            }],
         };
     }
     let mut clauses = Vec::with_capacity(funcs.len());
@@ -6363,19 +6582,26 @@ fn callable_identity_clauses(types: &mut Types, funcs: &[Conj<ArrowSig>]) -> Vec
                         types,
                         *capture,
                         RuntimeEnvelopePolarity::Positive,
-                        RuntimeEnvelopePurpose::Predicate,
+                        purpose,
                         &Sigma::default(),
                     );
-                    types.widen_literals(&enveloped)
+                    match purpose {
+                        RuntimeEnvelopePurpose::Held => enveloped,
+                        _ => types.widen_literals(&enveloped),
+                    }
                 })
                 .collect();
-            pos.push(ArrowSig {
-                lit: Some(ClosureLit {
-                    kind: CallableValueKind::Closure,
-                    fn_id: lit.fn_id,
-                    captures,
-                }),
-                ..any_callable_of_arity(sig.args.len(), none, ret)
+            let lit = Some(ClosureLit {
+                kind: CallableValueKind::Closure,
+                fn_id: lit.fn_id,
+                captures,
+            });
+            pos.push(match purpose {
+                RuntimeEnvelopePurpose::Question | RuntimeEnvelopePurpose::Held => ArrowSig { lit, ..sig.clone() },
+                _ => ArrowSig {
+                    lit,
+                    ..any_callable_of_arity(sig.args.len(), none, ret)
+                },
             });
         }
         clauses.push(Conj { pos, neg: Vec::new() });
@@ -6472,35 +6698,33 @@ fn runtime_list_sig(
     let Some(cons) = sig.cons else {
         return Some(sig);
     };
-    let elem = runtime_envelope(types, cons.elem, polarity, purpose, bounds);
-    let head = if cons.head == cons.elem {
+    let elem = runtime_envelope(types, cons.elem(), polarity, purpose, bounds);
+    let head = if cons.head() == cons.elem() {
         elem
     } else {
-        runtime_envelope(types, cons.head, polarity, purpose, bounds)
+        runtime_envelope(types, cons.head(), polarity, purpose, bounds)
     };
     // A run-time test never reaches a list's terminator: it reads cells, and
     // a cell holds its tail, not what the tail ends in. So a value that
-    // passes is known to end anywhere.
-    let last = if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
+    // passes is known to end anywhere -- except where the type names the tail
+    // exactly, which the test reads (`ConsQuestion`), terminator and all.
+    let last = if purpose.is_a_test() && polarity == RuntimeEnvelopePolarity::Positive {
         types.core.terminator
     } else {
-        runtime_envelope(types, cons.last, polarity, purpose, bounds)
+        runtime_envelope(types, cons.last(), polarity, purpose, bounds)
     };
     if types.is_empty(&head) || types.is_empty(&elem) || types.is_empty(&last) {
         return sig.empty.then(ListSig::empty);
     }
     Some(ListSig {
         empty: sig.empty,
-        cons: Some(ConsSig {
-            tail: if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
-                None
-            } else {
-                cons.tail.map(|t| runtime_envelope(types, t, polarity, purpose, bounds))
-            },
+        cons: Some(ConsSig::with_copies_as_written(
+            cons.tail()
+                .map(|t| runtime_envelope(types, t, polarity, purpose, bounds)),
             head,
             elem,
             last,
-        }),
+        )),
     })
 }
 
@@ -6528,7 +6752,11 @@ fn runtime_map_sig(
     match (purpose, names_module, polarity) {
         // A struct question observes the module; the fields' layout is owned
         // by the settled schema and lowered operation, not the question.
-        (RuntimeEnvelopePurpose::Predicate, true, RuntimeEnvelopePolarity::Positive) => {
+        (
+            RuntimeEnvelopePurpose::Predicate | RuntimeEnvelopePurpose::Question,
+            true,
+            RuntimeEnvelopePolarity::Positive,
+        ) => {
             let any = types.any();
             sig.fields.retain(|key, _| is_struct_module_key(key));
             Some(sigs::MapSig::open(sig.fields, any))
@@ -6536,12 +6764,16 @@ fn runtime_map_sig(
         // A struct negative naming a field cannot be tested exactly.
         // Dropping it widens in the safe direction; one naming only the
         // module names the whole family.
-        (RuntimeEnvelopePurpose::Predicate, true, RuntimeEnvelopePolarity::Negative)
-            if sig.fields.len() == 1 && !limits_a_kind_of_key =>
-        {
-            Some(sig)
-        }
-        (RuntimeEnvelopePurpose::Predicate, true, RuntimeEnvelopePolarity::Negative) => None,
+        (
+            RuntimeEnvelopePurpose::Predicate | RuntimeEnvelopePurpose::Question,
+            true,
+            RuntimeEnvelopePolarity::Negative,
+        ) if sig.fields.len() == 1 && !limits_a_kind_of_key => Some(sig),
+        (
+            RuntimeEnvelopePurpose::Predicate | RuntimeEnvelopePurpose::Question,
+            true,
+            RuntimeEnvelopePolarity::Negative,
+        ) => None,
         // Semantic projection retains every record's field evidence. A map
         // naming no module also retains it in the runtime test surface.
         _ => {
@@ -6586,7 +6818,7 @@ fn tuple_lit_elems(cx: TyCtx<'_>, d: &Descr) -> Option<Vec<Ty>> {
 fn is_literal(cx: TyCtx<'_>, a: &Ty) -> bool {
     let d = cx.descr(a);
     d.is_singleton_literal()
-        || d.is_equiv(cx, &Descr::nil())
+        || *d == Descr::nil()
         || tuple_lit_elems(cx, d).is_some()
         || d.as_closure_lit()
             .is_some_and(|lit| lit.captures.iter().all(|capture| is_literal(cx, capture)))
@@ -6764,8 +6996,7 @@ fn forget_list_heads(t: &mut Types, a: Ty, map_value: fn(&mut Types, &Ty) -> Ty)
         .flat_map(|conj| conj.pos.iter_mut())
         .filter_map(|sig| sig.cons.as_mut())
     {
-        cons.tail = None;
-        cons.head = cons.elem;
+        *cons = ConsSig::homogeneous(cons.elem(), cons.last());
     }
     forgotten.map_positive_children(&mut |ty, role| match role {
         ChildRole::Value => map_value(t, &ty),
@@ -6812,8 +7043,8 @@ fn refine_widen_uncached(t: &mut Types, a: Ty, b: Ty) -> Ty {
     ) {
         let cons = match (l.cons, r.cons) {
             (Some(l), Some(r)) => Some(ConsSig::homogeneous(
-                t.refine_widen(&l.elem, &r.elem),
-                t.union(l.last, r.last),
+                t.refine_widen(&l.elem(), &r.elem()),
+                t.union(l.last(), r.last()),
             )),
             (cons, None) | (None, cons) => cons,
         };
@@ -7006,8 +7237,8 @@ fn aligned_children(t: &Types, any: Ty, pat: &Descr, wit: &Descr, side: BindingS
     if let (Some(ps), Some(ws)) = (pat.as_pure_list(any, terminator), wit.as_pure_list(any, terminator))
         && let (Some(p), Some(w)) = (ps.cons, ws.cons)
     {
-        children.push((p.elem, w.elem, side));
-        children.push((p.last, w.last, side));
+        children.push((p.elem(), w.elem(), side));
+        children.push((p.last(), w.last(), side));
     }
     if let (Some(ps), Some(ws)) = (pat.pure_resource(any), wit.pure_resource(any)) {
         children.push((ps.payload, ws.payload, side));
@@ -7054,6 +7285,9 @@ mod tuple_equality_test;
 mod types_test;
 
 #[cfg(test)]
+mod recursive_union_test;
+
+#[cfg(test)]
 #[path = "projection_test.rs"]
 mod projection_test;
 
@@ -7080,6 +7314,15 @@ mod list_head_test;
 mod widening_test;
 
 #[cfg(test)]
+mod key_before_normal_form_test;
+
+#[cfg(test)]
+mod cell_difference_test;
+
+#[cfg(test)]
+mod empty_coordinate_test;
+
+#[cfg(test)]
 mod lane_union_test;
 
 /// One member of a union that travels in lanes: the atom that names it and
@@ -7099,3 +7342,6 @@ pub struct LaneUnion {
     pub variants: Rc<[LaneVariant]>,
     pub fields: Box<[Ty]>,
 }
+
+#[cfg(test)]
+mod recursive_closure_test;

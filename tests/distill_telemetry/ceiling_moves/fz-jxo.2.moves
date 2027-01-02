@@ -1,0 +1,4 @@
+# Named calls can send inputs before lowering. Three fewer analyses and
+# one fewer dispatch planning job on the distiller.
+derivations -4
+reads handed -32

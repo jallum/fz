@@ -1,6 +1,5 @@
 #---
 # purpose: a tuple a case arm reads out of a list or a map and only stores is the tuple that was there, on the interpreter, the JIT and a built program
-# kind: run
 # count: memory
 #---
 #

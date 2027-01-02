@@ -8,6 +8,9 @@
 
 mod map_warnings;
 mod refusal_proof;
+mod return_proof;
+
+pub(crate) use return_proof::{ConcludedReturn, Unanswered};
 
 use crate::fast_hash::{HashMap, HashSet};
 use std::any::Any;
@@ -29,7 +32,7 @@ use crate::telemetry::{Telemetry, TelemetryExt as _};
 
 use super::SourceOwner;
 use super::artifact::{BackendProgram, TransportLayouts};
-use super::body::{LoweredBody, LoweredBodyMap, LoweredExtern};
+use super::body::{HandlerBinds, LoweredBody, LoweredBodyMap, LoweredExtern};
 use super::code::{CodeMap, CodeState, QuotedCodeSource};
 use super::contract::{FunctionContract, FunctionContractMap};
 use super::definition_cycle::{DefinitionCycle, WaitForGraph};
@@ -41,10 +44,10 @@ use super::env_projection::{self, CallSite};
 use super::identity::{
     ActivationKey, CycleSeat, DeclaredCallableKind, ExecutableKey, ExecutableNeed, ExpandedFunctionSourceMap,
     FunctionBody, FunctionId, FunctionMap, FunctionRef, FunctionSource, KeySlot, ModuleId, ModuleMap, ModuleSourceKind,
-    ModuleState, NameableModules, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap,
+    ModuleState, NameableModules, NotedCallback, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap,
     SourceDeclarationMap, SourceDeclarations, TypeDeclMap, TypeName, TypeRefMap,
 };
-use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot};
+use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot, ReturnReceiver, ReturnReceivers};
 use super::keying::{BodyKeying, BodyKeyingMap, InputDemand, InputDemandMap, StaticCalleeMap, StaticReachMap};
 use super::macro_run::{ExpansionAnswer, MacroExpansion, MacroRun, MacroRunOutput};
 use super::module_interface::{
@@ -66,15 +69,14 @@ use super::runtime::{self, RuntimeModuleCode};
 use super::scope::ScopeSnapshot;
 use super::semantic::{
     ActivationAnalysis, ActivationInput, ActivationInputAlternatives, ActivationInputMap, ActivationInputRow,
-    ActivationMap, CallSiteKey, CallSiteMap, CallSiteResolution, CallSiteSummary, CallSiteTargets, CallSiteTargetsMap,
-    CallableConstructionTargetKey, ContributionMap, ContributionReplace, ExecutableRuntimeDemand, JoinContribution,
-    RuntimeDemand, RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution,
+    ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteSummary, CallableConstructionKey,
+    CallableConstructionTarget, CallableConstructionTargetsKey, ContributionMap, ContributionReplace,
+    ExecutableRuntimeDemand, JoinContribution, PathResult, RuntimeDemand, RuntimeDemandInputMap,
+    RuntimeDemandTypeProjection, TargetDemandContribution, UnseenCaller,
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
-use super::structdef::{
-    StructDef, StructDefMap, StructExpectationMap, StructFieldExpectation, StructReferenceExpectation,
-};
+use super::structdef::{StructDef, StructDefMap, StructExpectationMap, StructReferenceExpectation};
 use super::transport::{
     BoundaryDescr, BoundaryId, CallableDescr, CallableId, LaneDescr, LaneId, ShapeDescr, ShapeId, TransportLayout,
     TransportStore,
@@ -222,6 +224,7 @@ pub struct World {
     executable_reach: HashMap<ReachSeed, std::rc::Rc<ExecutableGraph>>,
     transport_inputs: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     transport_returns: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
+    materialized: HashMap<ExecutableKey, std::rc::Rc<super::MaterializedExecutable>>,
     transport_bodies: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     protocol_callbacks: ProtocolCallbackMap,
     protocol_impls: ProtocolImplMap,
@@ -232,9 +235,9 @@ pub struct World {
     activations: ActivationMap,
     activation_inputs: ActivationInputMap<Job>,
     callsites: CallSiteMap,
-    callsite_targets: CallSiteTargetsMap,
     executable_facts: HashMap<ExecutableKey, std::rc::Rc<super::executable_facts::ExecutableFacts>>,
-    callable_construction_targets: HashMap<CallableConstructionTargetKey, ExecutableKey>,
+    callable_construction_targets: HashMap<CallableConstructionTargetsKey, Box<[CallableConstructionTarget]>>,
+    unseen_callers: HashMap<CallableConstructionKey, UnseenCaller>,
     /// A projection is a function of its type alone: it reads the type
     /// calculator and no fact, so an entry never goes stale and any job may
     /// add one.
@@ -243,6 +246,7 @@ pub struct World {
     runtime_demand_inputs: HashMap<ExecutableKey, StampedRuntimeDemandInputs>,
     runtime_demand_input_contributions: RuntimeDemandInputMap<Job>,
     incoming_input_contributions: ContributionMap<InputSlot, Job, IncomingInputSources>,
+    return_receiver_contributions: ContributionMap<ExecutableKey, Job, ReturnReceivers>,
     roots: RootMap,
     macro_roots: HashMap<FunctionId, RootId>,
     macro_memos: HashMap<FunctionId, MacroMemo>,
@@ -482,6 +486,7 @@ impl World {
             executable_reach: HashMap::default(),
             transport_inputs: HashMap::default(),
             transport_returns: HashMap::default(),
+            materialized: HashMap::default(),
             transport_bodies: HashMap::default(),
             protocol_callbacks: ProtocolCallbackMap::new(),
             protocol_impls: ProtocolImplMap::new(),
@@ -492,14 +497,15 @@ impl World {
             activations: ActivationMap::new(),
             activation_inputs: ActivationInputMap::new(),
             callsites: CallSiteMap::new(),
-            callsite_targets: CallSiteTargetsMap::new(),
             executable_facts: HashMap::default(),
             callable_construction_targets: HashMap::default(),
+            unseen_callers: HashMap::default(),
             runtime_demand_type_projections: HashMap::default(),
             runtime_demands: HashMap::default(),
             runtime_demand_inputs: HashMap::default(),
             runtime_demand_input_contributions: runtime_demand_asks(),
             incoming_input_contributions: ContributionMap::new(),
+            return_receiver_contributions: ContributionMap::new(),
             roots: RootMap::new(),
             macro_roots: HashMap::default(),
             macro_memos: HashMap::default(),
@@ -720,6 +726,10 @@ impl World {
         effects: JobEffects,
         external: &impl ExternalDependencyStates<DependencyKey>,
     ) -> JobCompletion {
+        // This run replaced the answer and the calls of its activation.
+        if let Job::AnalyzeActivation(activation) = &job {
+            self.activations.withdraw_proofs_about(activation);
+        }
         // The answers this run reached on the way to its own conclusion. Each
         // carries the ground it stood on at that point, so a walk that blocks
         // later leaves them standing and a reader of one never inherits the
@@ -872,20 +882,34 @@ impl World {
                 _ => None,
             })
             .collect();
-        let incoming = if waits.is_empty() {
-            self.incoming_input_contributions.conclude_exact(
-                &mut self.types,
-                job.clone(),
-                previous_incoming,
-                effects.incoming_input_contributions,
-            )
-        } else {
-            self.incoming_input_contributions
-                .extend(&mut self.types, job.clone(), effects.incoming_input_contributions)
-        };
+        let incoming = publish_links(
+            &mut self.incoming_input_contributions,
+            &mut self.types,
+            &job,
+            waits.is_empty().then_some(previous_incoming),
+            effects.incoming_input_contributions,
+        );
+        let previous_receivers = previous_output_keys
+            .iter()
+            .filter_map(|fact| match fact {
+                FactKey::ReturnReceivers(executable) => Some(executable.clone()),
+                _ => None,
+            })
+            .collect();
+        let receivers = publish_links(
+            &mut self.return_receiver_contributions,
+            &mut self.types,
+            &job,
+            waits.is_empty().then_some(previous_receivers),
+            effects.return_receiver_contributions,
+        );
         let mut outputs = effects.outputs;
         let mut changed = effects.changed;
         changed.extend(retired_demand_answered);
+        outputs.extend(incoming.output_keys.into_iter().map(FactKey::IncomingInputSlot));
+        changed.extend(incoming.changed_keys.into_iter().map(FactKey::IncomingInputSlot));
+        outputs.extend(receivers.output_keys.into_iter().map(FactKey::ReturnReceivers));
+        changed.extend(receivers.changed_keys.into_iter().map(FactKey::ReturnReceivers));
         let contribution_derivations = if waits.is_empty() {
             let sends = split_runtime_demand_sends(
                 &job,
@@ -895,17 +919,13 @@ impl World {
             );
             outputs.extend(sends.on_the_run);
             changed.extend(sends.on_the_run_changed);
-            outputs.extend(incoming.output_keys.into_iter().map(FactKey::IncomingInputSlot));
-            changed.extend(incoming.changed_keys.into_iter().map(FactKey::IncomingInputSlot));
             sends.apart
         } else {
-            outputs.extend(incoming.output_keys.into_iter().map(FactKey::IncomingInputSlot));
             outputs.extend(
                 runtime_demand_input_outputs
                     .into_iter()
                     .map(FactKey::RuntimeDemandInput),
             );
-            changed.extend(incoming.changed_keys.into_iter().map(FactKey::IncomingInputSlot));
             changed.extend(
                 runtime_demand_input_changed
                     .into_iter()
@@ -1141,19 +1161,6 @@ impl World {
         self.activation_inputs.get(key)
     }
 
-    pub(crate) fn entry_row_support(
-        &mut self,
-        key: &ActivationKey,
-        plan: &PatternDispatchPlan<Ty>,
-    ) -> super::dispatch_reachability::RowSupport {
-        let members = self
-            .activation_inputs
-            .get(key)
-            .and_then(ActivationInputAlternatives::collapsed_members)
-            .unwrap_or_default();
-        super::dispatch_reachability::RowSupport::from_members(&mut self.types, plan, members)
-    }
-
     /// The column-wise joined projection of the activation's input rows —
     /// correlation-blind by construction. Only for consumers whose question is
     /// genuinely per-column (transport lane typing), after semantic decisions.
@@ -1185,32 +1192,31 @@ impl World {
         self.activations.get(key).and_then(|slot| slot.analysis())
     }
 
-    /// The activation's current return EVIDENCE. `None` means the claim is
-    /// retracted or no path has produced a value yet — the ascent's bottom,
-    /// never the type `none`. Behind the settled gate, a still-`None` read
-    /// is the fixpoint fact "provably never returns" (Kleene), and only
-    /// there may consumers convert it to the empty type.
-    pub fn activation_return(&self, key: &ActivationKey) -> Option<Ty> {
+    /// What the activation last answered: a value, or why it has none. `None`
+    /// means nothing is published. Whether a missing value is a proof that
+    /// there is none is for `World::conclude_return` to say. A return
+    /// published as rows answers their join; reading it here does not count as
+    /// a reader having seen it (see `project_activation_return`).
+    pub fn activation_return(&mut self, key: &ActivationKey) -> Option<PathResult> {
         self.fact_revision(&FactKey::ReturnType(key.clone()))?;
-        self.activations.get(key).and_then(|slot| slot.return_ty().cloned())
+        self.activations.project_return(&mut self.types, key, false)
     }
 
-    pub(crate) fn project_activation_return(&mut self, key: &ActivationKey) -> Option<Ty> {
+    pub(crate) fn project_activation_return(&mut self, key: &ActivationKey) -> Option<PathResult> {
         self.fact_revision(&FactKey::ReturnType(key.clone()))?;
         self.activations.project_return(&mut self.types, key, true)
     }
 
     pub(crate) fn has_activation_return(&self, key: &ActivationKey) -> bool {
-        self.activations.get(key).is_some_and(|slot| slot.has_return_evidence())
+        self.activations.get(key).is_some_and(|slot| slot.has_return_value())
     }
 
-    pub(crate) fn call_return_projection(&mut self, key: &ActivationKey, inputs: &[Ty]) -> (FactKey, Option<Ty>) {
-        let whole_fact = FactKey::ReturnType(key.clone());
-        let Some(slot) = self.activations.get(key) else {
-            return (whole_fact, None);
-        };
+    /// The answer the callee gave for the row that covers `inputs`, and its fact,
+    /// when that is narrower than the callee's whole return.
+    pub(crate) fn call_return_row(&mut self, key: &ActivationKey, inputs: &[Ty]) -> Option<(FactKey, PathResult)> {
+        let slot = self.activations.get(key)?;
         if slot.guarded_returns().is_empty() {
-            return (whole_fact, None);
+            return None;
         }
         let mut inputs = inputs.to_vec();
         self.types.address_inputs(&mut inputs);
@@ -1222,19 +1228,16 @@ impl World {
                     .zip(guard)
                     .all(|(input, guard)| self.types.is_subtype(input, guard))
         };
-        let selected = rows
+        let (guard, answer) = rows
             .iter()
             .find(|(guard, _)| **guard == inputs)
-            .or_else(|| rows.iter().find(|(guard, _)| covered(guard)));
-        if let Some((guard, Some(answer))) = selected
-            && !slot.covers_whole_return(&self.types, *answer)
-        {
-            let fact = FactKey::ReturnForInputs(key.clone(), std::rc::Rc::clone(guard));
-            if self.has_fact(&fact) {
-                return (fact, Some(*answer));
-            }
+            .or_else(|| rows.iter().find(|(guard, _)| covered(guard)))?;
+        let value = answer.value_so_far()?;
+        if slot.covers_whole_return(&self.types, value) {
+            return None;
         }
-        (whole_fact, None)
+        let fact = FactKey::ReturnForInputs(key.clone(), std::rc::Rc::clone(guard));
+        self.has_fact(&fact).then_some((fact, *answer))
     }
 
     fn publish_return(
@@ -1284,10 +1287,10 @@ impl World {
         forwarded
     }
 
-    pub(crate) fn activation_return_evidence(&self, key: &ActivationKey) -> Option<Ty> {
+    pub(crate) fn activation_return_evidence(&self, key: &ActivationKey) -> Option<PathResult> {
         #[cfg(test)]
         self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);
-        self.activations.get(key).and_then(|slot| slot.return_ty().copied())
+        self.activations.get(key).and_then(ActivationSlot::return_answer)
     }
 
     fn conclude_activation_input_contributions(
@@ -1459,6 +1462,10 @@ impl World {
                 self.fold_clashes_against_standing_row(&activation, &mut input);
             }
             let row = ActivationInputRow::new(input.columns, input.passed);
+            let row = match input.rung {
+                Some(rung) => row.on_rung(rung),
+                None => row,
+            };
             match next.entry(activation) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(ActivationInputAlternatives::from_row(row));
@@ -1519,19 +1526,16 @@ impl World {
     }
 
     /// The callsite's published answer itself, unresolved state included.
-    pub fn callsite_resolution(&self, key: &CallSiteKey) -> Option<&CallSiteResolution<CallSiteSummary>> {
+    pub fn callsite_resolution(&self, key: &CallSiteKey) -> Option<&CallSiteAnswer> {
         #[cfg(test)]
         self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);
         self.callsites.get(key)
     }
 
-    pub fn define_callsite_targets(&mut self, key: CallSiteKey, targets: CallSiteResolution<CallSiteTargets>) -> bool {
-        self.callsite_targets.define(key, targets)
-    }
-
-    /// See [`World::callsite_summary`].
-    pub fn callsite_targets(&self, key: &CallSiteKey) -> Option<&CallSiteTargets> {
-        self.callsite_targets.resolved(key)
+    pub(crate) fn callsite_activations(&self, key: &CallSiteKey) -> impl Iterator<Item = &ActivationKey> + use<'_> {
+        self.callsite_summary(key)
+            .into_iter()
+            .flat_map(CallSiteSummary::activations)
     }
 
     pub(crate) fn executable_facts(
@@ -1542,9 +1546,18 @@ impl World {
         self.executable_facts.get(key)
     }
 
-    pub(crate) fn callable_construction_target(&self, key: &CallableConstructionTargetKey) -> Option<&ExecutableKey> {
-        self.fact_revision(&FactKey::CallableConstructionTarget(key.clone()))?;
-        self.callable_construction_targets.get(key)
+    /// Who may enter the callable, or `None` while nothing has looked.
+    pub(crate) fn unseen_caller(&self, key: &CallableConstructionKey) -> Option<&UnseenCaller> {
+        self.fact_revision(&FactKey::UnseenCaller(key.clone()))?;
+        self.unseen_callers.get(key)
+    }
+
+    pub(crate) fn callable_construction_targets(
+        &self,
+        key: &CallableConstructionTargetsKey,
+    ) -> Option<&[CallableConstructionTarget]> {
+        self.fact_revision(&FactKey::CallableConstructionTargets(key.clone()))?;
+        self.callable_construction_targets.get(key).map(Box::as_ref)
     }
 
     pub(crate) fn runtime_demand(&self, key: &ExecutableKey) -> Option<&std::rc::Rc<ExecutableRuntimeDemand>> {
@@ -2122,6 +2135,25 @@ impl World {
         self.struct_defs.get(module).map(|def| def.fields.as_slice())
     }
 
+    /// What to say of each of `written` that `module`'s struct does not
+    /// declare. Only a published struct can answer.
+    pub(crate) fn undeclared_struct_fields<'a>(
+        &self,
+        module: ModuleId,
+        written: impl Iterator<Item = &'a str>,
+    ) -> Vec<String> {
+        let Some(declared) = self.struct_def_fields(module) else {
+            return Vec::new();
+        };
+        written
+            .filter(|field| !declared.iter().any(|declared| declared == field))
+            .map(|field| {
+                let name = self.diagnosed_module_name(module);
+                format!("struct `{name}` has no field `{field}`")
+            })
+            .collect()
+    }
+
     /// Records that `module` was used as a struct from `requester`, even when
     /// the reference named no fields. `unresolved_struct_issue` uses this
     /// module-level obligation to report a non-struct module at the reference
@@ -2173,23 +2205,79 @@ impl World {
     /// Records that a raise of `kind` in `root`'s program can hand a handler
     /// `raised`, and that a value can name an exception's module: a raised
     /// exception is asked for its message through it. The facts this is news
-    /// to join `changed`.
+    /// to join `changed`. A raise every handler is already handed is not kept:
+    /// it would change nothing a handler reads.
     pub(crate) fn note_raisable(&mut self, root: RootId, kind: RaiseKind, raised: Raised, changed: &mut Vec<FactKey>) {
-        if let Raised::Exception(module) = raised
+        if let Raised::Exception { module, .. } | Raised::Declared(module) = raised
             && self.note_nameable_module(module)
         {
             changed.push(FactKey::NameableModules);
+        }
+        if self.handler_is_handed(root, kind, raised) {
+            return;
         }
         if self.raisable.entry(root).or_default().note(kind, raised) {
             changed.push(FactKey::Raisable(root));
         }
     }
 
+    /// Whether every handler of `kind` in `root`'s program is already handed
+    /// all that `raised` is. A declared exception is its declaration's shape
+    /// once that has published. Until then it covers nothing, and only what
+    /// covers every exception of its module covers it.
+    fn handler_is_handed(&mut self, root: RootId, kind: RaiseKind, raised: Raised) -> bool {
+        let Some(of_kind) = self.raisable.get(&root).map(|raisable| raisable.of(kind)) else {
+            return false;
+        };
+        if of_kind.anything_else() {
+            return true;
+        }
+        let shapes = of_kind.shapes().collect::<Vec<_>>();
+        let (Raised::Exception { module, .. } | Raised::Declared(module)) = raised else {
+            return false;
+        };
+        let is_noted = of_kind.declared().any(|declared| declared == module);
+        let declared = self
+            .struct_defs
+            .get(module)
+            .is_some()
+            .then(|| self.declared_exception(module));
+        let raised = match raised {
+            Raised::Exception { shape, .. } => shape,
+            _ => declared.unwrap_or_else(|| self.exception_ty(module)),
+        };
+        let handed = self.union_of(shapes.into_iter().chain(declared.filter(|_| is_noted)));
+        self.types.is_subtype(&raised, &handed)
+    }
+
+    /// The exception modules whose declared exception a raise of `kind` can
+    /// hand a handler in `root`'s program and `binds` binds, while no raise of
+    /// that kind hands over any other value. A reader waits for each one's
+    /// `StructDefined` before it asks `raisable_ty`.
+    pub(crate) fn raisable_declarations<'a>(
+        &'a self,
+        root: RootId,
+        kind: RaiseKind,
+        binds: &'a HandlerBinds,
+    ) -> impl Iterator<Item = ModuleId> + 'a {
+        self.raisable
+            .get(&root)
+            .map(|raisable| raisable.of(kind))
+            .filter(|of_kind| !of_kind.anything_else())
+            .into_iter()
+            .flat_map(|of_kind| of_kind.declared())
+            .filter(|module| binds.binds(*module))
+    }
+
     /// The type of what a raise of `kind` hands a handler in `root`'s
-    /// program: a struct of each exception module that program can raise, its
-    /// fields left open, and `any` once some raise hands over another value.
-    /// `None` while the program raises nothing of that kind.
-    pub(crate) fn raisable_ty(&mut self, root: RootId, kind: RaiseKind) -> Option<Ty> {
+    /// program whose clauses bind `binds`: the union of every shape of
+    /// exception that program can raise and of each declared exception it can
+    /// raise, and `any` once some raise hands over another value. A declared
+    /// exception a clause binds is its declaration's shape; one no clause
+    /// binds passes the handler unread, so it is only its module's exception,
+    /// which needs no definition. `None` while the program raises nothing of
+    /// that kind.
+    pub(crate) fn raisable_ty(&mut self, root: RootId, kind: RaiseKind, binds: &HandlerBinds) -> Option<Ty> {
         let of_kind = self.raisable.get(&root)?.of(kind);
         if of_kind.is_empty() {
             return None;
@@ -2197,16 +2285,27 @@ impl World {
         if of_kind.anything_else() {
             return Some(self.types.any());
         }
-        let exceptions = of_kind.exceptions().collect::<Vec<_>>();
-        let none = self.types.none();
-        Some(exceptions.into_iter().fold(none, |so_far, module| {
-            let exception = self.exception_ty(module);
+        let shapes = of_kind.shapes().collect::<Vec<_>>();
+        let declared = of_kind.declared().collect::<Vec<_>>();
+        let shapes = self.union_of(shapes);
+        Some(declared.into_iter().fold(shapes, |so_far, module| {
+            let exception = if binds.binds(module) {
+                self.declared_exception(module)
+            } else {
+                self.exception_ty(module)
+            };
             self.types.union(so_far, exception)
         }))
     }
 
-    /// What a value of `ty` is when raised: an exception of each module it
-    /// lists when it is surely one of them, and otherwise anything.
+    fn union_of(&mut self, tys: impl IntoIterator<Item = Ty>) -> Ty {
+        let none = self.types.none();
+        tys.into_iter().fold(none, |so_far, ty| self.types.union(so_far, ty))
+    }
+
+    /// What a value of `ty` is when raised: an exception shape for each
+    /// struct alternative it lists when it is surely an exception, and
+    /// otherwise anything.
     pub(crate) fn raised_by(&mut self, ty: &Ty) -> Vec<Raised> {
         let Some(listed) = self.types.listed_structs(ty) else {
             return vec![Raised::Anything];
@@ -2220,11 +2319,61 @@ impl World {
             let exception = self.exception_ty(*module);
             self.types.union(so_far, exception)
         });
-        if self.types.is_subtype(ty, &exceptions) {
-            modules.into_iter().map(Raised::Exception).collect()
-        } else {
-            vec![Raised::Anything]
+        if !self.types.is_subtype(ty, &exceptions) {
+            return vec![Raised::Anything];
         }
+        modules
+            .into_iter()
+            .map(|module| {
+                let exception = self.exception_ty(module);
+                let of_module = self.types.intersect(*ty, exception);
+                let shape = self.proven_exception_ty(module, &of_module);
+                Raised::Exception { module, shape }
+            })
+            .collect()
+    }
+
+    /// An exception the runtime builds of `module` from its declaration: every
+    /// declared field is present, none is typed, and the runtime adds no other
+    /// key. Its reader waits for `StructDefined(module)` first.
+    pub(crate) fn declared_exception(&mut self, module: ModuleId) -> Ty {
+        let fields = &self
+            .struct_defs
+            .get(module)
+            .expect("a declared exception's reader waits for its defexception")
+            .fields;
+        let any = self.types.any();
+        let is_exception = self.types.bool_lit(true);
+        let tys = fields
+            .iter()
+            .map(|name| if name == EXCEPTION_FIELD { is_exception } else { any })
+            .collect::<Vec<_>>();
+        closed_struct_value_ty(&self.modules, &mut self.types, module, fields, &tys)
+    }
+
+    /// A struct of `module` that says it is an exception, with each key
+    /// `value` proves present held as `any`, and no other key when `value`
+    /// holds none. A field can hold another exception, so no field's type is
+    /// kept.
+    fn proven_exception_ty(&mut self, module: ModuleId, value: &Ty) -> Ty {
+        let any = self.types.any();
+        let is_exception = self.types.bool_lit(true);
+        let mut names = Vec::new();
+        let mut tys = Vec::new();
+        for key in self.types.map_known_keys(value) {
+            let MapKey::Atom(name) = key else { continue };
+            let present = self.types.map(&[(MapKey::Atom(name.clone()), any)]);
+            if name == "__struct__" || !self.types.is_subtype(value, &present) {
+                continue;
+            }
+            tys.push(if name == EXCEPTION_FIELD { is_exception } else { any });
+            names.push(name);
+        }
+        let closed = closed_struct_value_ty(&self.modules, &mut self.types, module, &names, &tys);
+        if self.types.is_subtype(value, &closed) {
+            return closed;
+        }
+        self.struct_value_ty(module, &names, &tys)
     }
 
     /// A struct of `module` that says it is an exception, its other fields
@@ -2310,11 +2459,7 @@ impl World {
     pub(crate) fn function_declares_contract(&self, function: FunctionId) -> bool {
         match self.functions.get(function) {
             super::identity::FunctionState::Defined { surface, .. } => {
-                surface.extern_abi.is_some()
-                    || surface
-                        .attrs
-                        .iter()
-                        .any(|attr| matches!(attr, crate::ast::Attribute::Spec(_)))
+                surface.extern_abi.is_some() || !surface.specs.is_empty()
             }
             super::identity::FunctionState::Noted { source } => source.declared_root().is_some_and(|root| {
                 let heads = self.noted_source_heads(root);
@@ -2504,8 +2649,31 @@ impl World {
         self.transport_returns.get(executable)
     }
 
-    /// Publishes an executable's body layouts; true when they differ from what
+    /// Publishes an executable's materialized body; true when it differs from what
     /// was published before.
+    pub(crate) fn define_materialized(
+        &mut self,
+        executable: ExecutableKey,
+        body: std::rc::Rc<super::MaterializedExecutable>,
+    ) -> bool {
+        define_changed(&mut self.materialized, executable, body)
+    }
+
+    pub(crate) fn clear_materialized(&mut self, executable: &ExecutableKey) {
+        self.materialized.remove(executable);
+    }
+
+    pub(crate) fn remove_materialized_for_root(&mut self, root: RootId) {
+        self.materialized.retain(|key, _| key.activation.root != root);
+    }
+
+    pub(crate) fn materialized(
+        &self,
+        executable: &ExecutableKey,
+    ) -> Option<&std::rc::Rc<super::MaterializedExecutable>> {
+        self.materialized.get(executable)
+    }
+
     pub(crate) fn define_transport_body(
         &mut self,
         executable: ExecutableKey,
@@ -2526,7 +2694,7 @@ impl World {
     /// by `function`'s keying answer.
     pub(crate) fn supplies_slots_from_its_cycle(&self, function: FunctionId) -> bool {
         self.body_keying(function)
-            .is_some_and(|keying| keying.cycle_supplied != 0)
+            .is_some_and(|keying| !keying.cycle_supplied.is_empty())
     }
 
     pub(crate) fn static_callees(&self, function: FunctionId) -> &[FunctionId] {
@@ -2663,6 +2831,32 @@ impl World {
         self.namespaces.lookup(head, name).cloned()
     }
 
+    /// The value of the attribute bound as `name` in the module `head` stands in.
+    pub(crate) fn lookup_attribute(&self, head: Namespace, name: &str) -> Option<QuotedSourceRoot> {
+        self.namespaces.lookup_attribute(head, name).cloned()
+    }
+
+    pub(crate) fn unbind_attribute(&mut self, head: Namespace, name: &str) -> Namespace {
+        self.namespaces.unbind(head, name)
+    }
+
+    /// Whether `scope` has moved past the one the definition captured, so that
+    /// a name may mean there what lowering cannot read. Lowering reads no
+    /// attribute: expansion has put the value where the read was.
+    pub(crate) fn is_rebound(&self, scope: ScopeSnapshot) -> bool {
+        !self
+            .namespaces
+            .differ_only_in_attributes(scope.captured(), scope.namespace())
+    }
+
+    /// Whether lowering reads the same meanings wherever a clause of `scopes`
+    /// was written.
+    pub(crate) fn read_as_one(&self, scopes: &super::identity::ClauseScopes) -> bool {
+        scopes
+            .later()
+            .all(|later| self.namespaces.differ_only_in_attributes(scopes.at(0), later))
+    }
+
     /// The named bindings in the chain from `head`, newest first.
     pub(crate) fn namespace_bindings(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol)> {
         self.namespaces.named(head)
@@ -2738,24 +2932,21 @@ impl World {
     /// A `@type` or `@callback`, or a function with a `@spec` or an extern
     /// signature.
     fn surface_writes_declarations(&self, surface: &super::quoted_surface::ScopeSurface) -> bool {
-        let declares_type = surface.attrs.iter().any(|attr| {
-            matches!(
-                attr,
-                crate::ast::Attribute::TypeAlias(_) | crate::ast::Attribute::Callback(_)
-            )
-        });
-        declares_type
-            || surface.forms.iter().any(|form| {
-                let root = match form {
-                    super::quoted_surface::ScopeForm::Function(function) => &function.source,
-                    super::quoted_surface::ScopeForm::MacroCall(call) => &call.source,
-                    _ => return false,
-                };
-                let sources = self.source_map();
-                let sources = sources.borrow();
-                super::quoted_function::source_declares_contract(root, &sources)
-                    .expect("an indexed surface form names its heads")
-            })
+        surface.forms.iter().any(|form| {
+            let root = match form {
+                super::quoted_surface::ScopeForm::Type(_) | super::quoted_surface::ScopeForm::CallbackSpec(_) => {
+                    return true;
+                }
+                super::quoted_surface::ScopeForm::Function(function)
+                | super::quoted_surface::ScopeForm::Callback(function) => &function.source,
+                super::quoted_surface::ScopeForm::MacroCall(call) => &call.source,
+                _ => return false,
+            };
+            let sources = self.source_map();
+            let sources = sources.borrow();
+            super::quoted_function::source_declares_contract(root, &sources)
+                .expect("an indexed surface form names its heads")
+        })
     }
 
     pub(crate) fn module_has_source_state(&self, module: ModuleId) -> bool {
@@ -2788,6 +2979,14 @@ impl World {
                 None => return false,
             }
         }
+    }
+
+    /// Whether `module`'s definition starts after `position`, in one source
+    /// text. Positions in two texts, as of code a macro wrote, have no order.
+    pub(crate) fn module_is_written_after(&self, module: ModuleId, position: Span) -> bool {
+        self.modules.get(module).source().is_some_and(|source| {
+            source.span.source_version == position.source_version && source.span.start > position.start
+        })
     }
 
     /// Whether `module` is `scope` or defined inside it, in `owner`'s source:
@@ -3005,7 +3204,11 @@ impl World {
             | super::identity::FunctionState::Noted { source } => source.as_ref(),
             super::identity::FunctionState::Placeholder => return None,
         };
-        Some(ScopeSnapshot::function(source.owner_module, source.namespace, function))
+        Some(ScopeSnapshot::function(
+            source.owner_module,
+            source.namespace(),
+            function,
+        ))
     }
 
     pub(crate) fn function_arity(&self, function: FunctionId) -> usize {
@@ -3122,6 +3325,14 @@ impl World {
 
     pub(crate) fn incoming_input_sources(&self, slot: &InputSlot) -> Option<&std::rc::Rc<[IncomingInputSource]>> {
         self.incoming_input_contributions.get(slot).map(|sources| &sources.0)
+    }
+
+    /// Everyone who gets what `executable` returns, or `None` while nothing
+    /// has said who does.
+    pub(crate) fn return_receivers(&self, executable: &ExecutableKey) -> Option<&std::rc::Rc<[ReturnReceiver]>> {
+        self.return_receiver_contributions
+            .get(executable)
+            .map(|receivers| &receivers.0)
     }
 
     pub fn fact_is_settled(&self, key: &FactKey) -> bool {
@@ -3665,7 +3876,7 @@ impl World {
     }
 
     /// A protocol's own declared callback surface, read from its indexed
-    /// `defprotocol` body -- the same forms `publish_protocol_surface` walks
+    /// `defprotocol` body -- the same forms `ScopeSession::publish_protocol` walks
     /// to build the protocol's callables. Indexing runs for a whole source
     /// submission before any of it scopes, so this answers as soon as the
     /// protocol's file has been submitted, independent of where the
@@ -3854,22 +4065,37 @@ impl World {
         struct_value_ty(&self.modules, &mut self.types, module, field_names, field_tys)
     }
 
-    /// The type of `%Module{..}` written with `written` field types. Fields
-    /// take the schema's order, and a field the record leaves out is `any`.
-    /// A module with no published schema keeps the written order.
+    /// The type of the struct a literal `%Module{..}` builds: every declared
+    /// field, in the schema's order, and no other key.
+    pub(crate) fn struct_literal_ty(&mut self, module: ModuleId, field_names: &[String], field_tys: &[Ty]) -> Ty {
+        closed_struct_value_ty(&self.modules, &mut self.types, module, field_names, field_tys)
+    }
+
+    /// The type of `%Module{..}` written with `written` field types: the
+    /// fields it writes, in the schema's order. A written type holds other
+    /// keys and may lack a declared field it does not write: a value is
+    /// proven to be of it by a `%Module{}` pattern, and the pattern tests
+    /// only `__struct__` and the fields it names. A module with no published
+    /// schema keeps the written order.
     pub(crate) fn struct_record_ty(&mut self, module: ModuleId, written: Vec<(String, Ty)>) -> Ty {
-        let any = self.types.any();
         let Some(schema) = self.struct_defs.get(module) else {
             let (names, tys): (Vec<String>, Vec<Ty>) = written.into_iter().unzip();
             return struct_value_ty(&self.modules, &mut self.types, module, &names, &tys);
         };
-        let by_name: HashMap<String, Ty> = written.into_iter().collect();
-        let tys: Vec<Ty> = schema
+        let mut by_name: HashMap<String, Ty> = written.into_iter().collect();
+        let (names, tys): (Vec<String>, Vec<Ty>) = schema
             .fields
             .iter()
-            .map(|name| by_name.get(name).copied().unwrap_or(any))
-            .collect();
-        struct_value_ty(&self.modules, &mut self.types, module, &schema.fields, &tys)
+            .filter_map(|name| Some((name.clone(), by_name.remove(name)?)))
+            .unzip();
+        struct_value_ty(&self.modules, &mut self.types, module, &names, &tys)
+    }
+
+    /// The type a pattern `%Module{..}` tests before its fields: `__struct__`
+    /// is the module. Each field the pattern writes is a question of its own,
+    /// so a map that lost a field still passes this one.
+    pub(crate) fn struct_pattern_ty(&mut self, module: ModuleId) -> Ty {
+        struct_value_ty(&self.modules, &mut self.types, module, &[], &[])
     }
 
     /// The module a written name means in scope `head`. This is the one
@@ -3877,8 +4103,12 @@ impl World {
     /// struct, a call's qualifier, a capture, a type's prefix. As in Elixir,
     /// the first segment is looked up in scope and the rest are walked from
     /// what it binds; a first segment nothing binds means the name is the
-    /// root module spelled that way.
+    /// root module spelled that way. A path written from `Elixir` asks the
+    /// scope nothing.
     pub(crate) fn resolve_module_name(&mut self, head: Namespace, path: &ModuleName) -> ModuleId {
+        if let Some(module) = path.written_from_root() {
+            return self.reference_module(module);
+        }
         match self.bound_module_path(head, path) {
             Some(module) => module,
             None => self.reference_module(path.clone()),
@@ -3931,7 +4161,7 @@ impl World {
                     .clone();
                 let any = self.types.any();
                 let field_tys = vec![any; field_names.len()];
-                self.struct_module_value_ty(module, &field_names, &field_tys)
+                self.struct_value_ty(module, &field_names, &field_tys)
             }
             ImplTargetKind::Builtin(family) => builtin_value_family_ty(&mut self.types, family),
             ImplTargetKind::Nominal => self.types.nominal_protocol_target(name),
@@ -3974,15 +4204,6 @@ impl World {
             Some(family) => ImplTargetKind::Builtin(family),
             None => ImplTargetKind::Nominal,
         }
-    }
-
-    /// The struct type projected from an already-resolved field schema
-    /// (`field_names`/`field_tys` in schema order): the shared tail of both
-    /// `struct_assertion_ty` (schema read from `struct_def`) and struct-literal
-    /// type inference (schema read from the lowered field list, already
-    /// ordered against `struct_def_fields` by body lowering).
-    pub(crate) fn struct_module_value_ty(&mut self, module: ModuleId, field_names: &[String], field_tys: &[Ty]) -> Ty {
-        self.struct_value_ty(module, field_names, field_tys)
     }
 
     fn unresolved_issues(
@@ -4176,17 +4397,19 @@ impl World {
             | FactKey::ActivationAnalyzed(_)
             | FactKey::ReturnType(_)
             | FactKey::ReturnForInputs(..)
-            | FactKey::CallSiteTargets(_)
             | FactKey::Executable(_)
             | FactKey::ExecutableFacts(_)
-            | FactKey::CallableConstructionTarget(_)
+            | FactKey::CallableConstructionTargets(_)
+            | FactKey::UnseenCaller(_)
             | FactKey::RuntimeDemandInput(_)
             | FactKey::RuntimeDemand(_)
             | FactKey::RuntimeDemandInputs(_)
             | FactKey::TransportInputs(_)
             | FactKey::TransportReturn(_)
             | FactKey::TransportBody(_)
-            | FactKey::IncomingInputSlot(_) => Some(Self::unresolved_internal_issue(fact)),
+            | FactKey::IncomingInputSlot(_)
+            | FactKey::MaterializedExecutable(_)
+            | FactKey::ReturnReceivers(_) => Some(Self::unresolved_internal_issue(fact)),
         }
     }
 
@@ -4436,12 +4659,6 @@ fn claims_a_rebase_drops(
 /// re-publishes another's. A callee the publisher knows it no longer feeds
 /// (`JobEffects::withdrawn_activations`) is filtered from the conclusion's
 /// outputs by the caller of this function, not kept here.
-///
-/// `CallSiteTargets` is NOT here: every callsite the walk reaches defines its
-/// answer, unresolved and all
-/// ([`CallSiteResolution`](super::semantic::CallSiteResolution)), so silence
-/// about one is knowledge — the walk no longer reaches it — and nothing about
-/// it is preservable.
 fn preserved_analysis_claims(job: &Job, previous_output_keys: &OrderedSet<FactKey>) -> Vec<FactKey> {
     if !matches!(job, Job::AnalyzeActivation(_)) {
         return Vec::new();
@@ -4465,6 +4682,25 @@ struct RuntimeDemandSends {
     /// acyclic program's demand settles as it is published instead of waiting
     /// for the drain to break a read cycle.
     apart: Vec<fz_engine::DerivationEffects<super::drive::Derivation, DependencyKey>>,
+}
+
+/// Publishes one job's links. A concluded run replaces the links it published
+/// before, named by `previous`; a waiting run has no `previous` and only adds.
+fn publish_links<K, V>(
+    store: &mut ContributionMap<K, Job, V>,
+    types: &mut Types,
+    job: &Job,
+    previous: Option<HashSet<K>>,
+    links: HashMap<K, V>,
+) -> ContributionReplace<K>
+where
+    K: Clone + Eq + std::hash::Hash + SemanticOrd<Types>,
+    V: super::semantic::JoinContribution<Ctx = Types>,
+{
+    match previous {
+        Some(previous) => store.conclude_exact(types, job.clone(), previous, links),
+        None => store.extend(types, job.clone(), links),
+    }
 }
 
 /// The asks made of each executable's runtime demand, grouped by call cycle:
@@ -4647,18 +4883,24 @@ fn code_surface_function_match(
             },
             // Top-level expressions become the file's `main/0`, which only
             // scoping the code can publish.
-            ScopeForm::Statement(_) if function_ref.is_named("main") && function_ref.arity == 0 => {
+            ScopeForm::Statement(_) | ScopeForm::Bare(_)
+                if function_ref.is_named("main") && function_ref.arity == 0 =>
+            {
                 FunctionSurfaceMatch::Opaque
             }
             ScopeForm::Statement(_)
+            | ScopeForm::Bare(_)
             | ScopeForm::Alias(_)
             | ScopeForm::Import(_)
             | ScopeForm::Require(_)
+            | ScopeForm::Callback(_)
             | ScopeForm::Module(_)
             | ScopeForm::Protocol(_)
             | ScopeForm::ProtocolImpl(_)
             | ScopeForm::Struct(_)
             | ScopeForm::Overridable(_)
+            | ScopeForm::Type(_)
+            | ScopeForm::CallbackSpec(_)
             | ScopeForm::Attribute(_) => FunctionSurfaceMatch::None,
         };
         // `Certain` beats `Opaque` beats `None`: one certain form is enough to
@@ -4885,21 +5127,8 @@ impl World {
         std::mem::take(&mut self.quiescence_steps)
     }
 
-    /// Take the correlated-input row sets widened past
-    /// `ACTIVATION_INPUT_ROW_BUDGET` since the last drain (fz-0xp).
-    ///
-    /// `World` owns the mutation and the execution context observes it — the
-    /// same producer/drain split `take_reported_warnings` and
-    /// `take_quiescence_steps` use, and what lets a fact produced deep inside a
-    /// monotone join be reported from a `World` that holds no telemetry handle.
-    /// The count itself is kept on `Types` because that is the only handle the
-    /// join has; see `Types::activation_input_collapses`.
     pub(crate) fn display_type(&self, ty: &Ty) -> String {
         self.types.display(ty)
-    }
-
-    pub(crate) fn take_activation_input_collapses(&mut self) -> u64 {
-        self.types.take_activation_input_collapses()
     }
 
     fn take_reported_warnings(
@@ -4931,19 +5160,15 @@ impl World {
         self.activations.define_analysis(key, analysis)
     }
 
-    fn define_activation_return(&mut self, key: &ActivationKey, evidence: Option<Ty>) -> bool {
+    fn define_activation_return(&mut self, key: &ActivationKey, evidence: PathResult) -> bool {
         let rebased = self.work_graph.rebased(&Job::AnalyzeActivation(key.clone()));
         let changed = self.activations.define_return(&mut self.types, key, evidence, rebased);
         self.report_clash_folds(ClashSite::Return, key.function);
         changed
     }
 
-    pub fn define_callsite_summary(
-        &mut self,
-        key: CallSiteKey,
-        mut resolution: CallSiteResolution<CallSiteSummary>,
-    ) -> bool {
-        if let CallSiteResolution::Resolved(summary) = &mut resolution {
+    pub fn define_callsite_summary(&mut self, key: CallSiteKey, mut resolution: CallSiteAnswer) -> bool {
+        if let CallSiteAnswer::Resolved(summary) = &mut resolution {
             for target in &mut summary.targets {
                 self.types.address_inputs(&mut target.surface_inputs);
             }
@@ -4959,12 +5184,18 @@ impl World {
         define_changed(&mut self.executable_facts, key, facts)
     }
 
-    pub(crate) fn define_callable_construction_target(
+    /// Records whether an unseen caller may enter a callable; whether the
+    /// answer changed.
+    pub(crate) fn define_unseen_caller(&mut self, key: CallableConstructionKey, answer: UnseenCaller) -> bool {
+        define_changed(&mut self.unseen_callers, key, answer)
+    }
+
+    pub(crate) fn define_callable_construction_targets(
         &mut self,
-        key: CallableConstructionTargetKey,
-        target: ExecutableKey,
+        key: CallableConstructionTargetsKey,
+        targets: Box<[CallableConstructionTarget]>,
     ) -> bool {
-        define_changed(&mut self.callable_construction_targets, key, target)
+        define_changed(&mut self.callable_construction_targets, key, targets)
     }
 
     /// Records an executable's runtime demand; whether it changed.
@@ -5130,35 +5361,6 @@ impl World {
         self.struct_defs.define(module, def)
     }
 
-    pub(crate) fn note_struct_field_expectation(
-        &mut self,
-        module: ModuleId,
-        field: String,
-        requester: InterfaceRequester,
-    ) {
-        self.struct_expectations
-            .record_field(module, StructFieldExpectation { field, requester });
-    }
-
-    fn struct_field_diagnostics(&self, module: ModuleId) -> Vec<Diagnostic> {
-        let Some(def) = self.struct_defs.get(module) else {
-            return Vec::new();
-        };
-        self.struct_expectations
-            .field_expectations(module)
-            .iter()
-            .filter(|expectation| !def.fields.iter().any(|field| field == &expectation.field))
-            .map(|expectation| {
-                let module_name = self.diagnosed_module_name(module);
-                Diagnostic::error(
-                    codes::RESOLVE_UNKNOWN_STRUCT_FIELD,
-                    format!("struct `{}` has no field `{}`", module_name, expectation.field),
-                    expectation.requester.span,
-                )
-            })
-            .collect()
-    }
-
     pub(crate) fn define_protocol_dispatch(&mut self, protocol: ModuleId, dispatch: ProtocolDispatch) -> bool {
         self.protocol_dispatches.define(protocol, dispatch)
     }
@@ -5194,8 +5396,12 @@ impl World {
         self.functions.note(function, source)
     }
 
-    pub(crate) fn note_declared_callback(&mut self, owner: SourceOwner, callback: super::identity::NotedCallback) {
-        self.source_declarations.note_callback(owner, callback);
+    pub(crate) fn define_callbacks(&mut self, owner: SourceOwner, module: ModuleId, callbacks: Vec<NotedCallback>) {
+        self.source_declarations.define_callbacks(owner, module, callbacks);
+    }
+
+    pub(crate) fn declared_callbacks(&self, owner: SourceOwner) -> impl Iterator<Item = &NotedCallback> {
+        self.source_declarations.callbacks(owner)
     }
 
     pub(crate) fn note_declared_type(&mut self, owner: SourceOwner, name: &TypeName) {
@@ -5258,7 +5464,7 @@ impl World {
         let fn_source = FunctionSource {
             owner: owner_source.owner,
             owner_module: owner_source.owner_module,
-            namespace,
+            scopes: namespace.into(),
             capture_params,
             variadic: surface.variadic,
             type_predicate: None,
@@ -5587,17 +5793,13 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
     }
 
     #[cfg(test)]
-    pub fn define_activation_return(&mut self, key: &ActivationKey, evidence: Option<Ty>) -> bool {
+    pub fn define_activation_return(&mut self, key: &ActivationKey, evidence: PathResult) -> bool {
         self.publish_activation_return(key, super::semantic::ReturnEvidence::Whole(evidence))
             .into_iter()
             .any(|(fact, changed)| matches!(fact, FactKey::ReturnType(_)) && changed)
     }
 
-    pub fn define_callsite_summary(
-        &mut self,
-        key: CallSiteKey,
-        resolution: CallSiteResolution<CallSiteSummary>,
-    ) -> bool {
+    pub fn define_callsite_summary(&mut self, key: CallSiteKey, resolution: CallSiteAnswer) -> bool {
         let changed = self.world.define_callsite_summary(key.clone(), resolution);
         if changed {
             self.emit_world_key(&["fz", "compiler2", "callsite", "defined"], &key);
@@ -5698,29 +5900,6 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
             self.emit_world_key(&["fz", "compiler2", "struct_def", "defined"], &module);
         }
         changed
-    }
-
-    pub(crate) fn note_struct_field_expectation(
-        &mut self,
-        module: ModuleId,
-        field: String,
-        requester: InterfaceRequester,
-    ) -> Result<(), FatalError> {
-        self.world.note_struct_field_expectation(module, field, requester);
-        if self.world.struct_def(module).is_some() {
-            self.validate_struct_field_expectations(module)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn validate_struct_field_expectations(&self, module: ModuleId) -> Result<(), FatalError> {
-        let diagnostics = self.world.struct_field_diagnostics(module);
-        if diagnostics.is_empty() {
-            Ok(())
-        } else {
-            emit_through(self.telemetry, &diagnostics);
-            Err(FatalError)
-        }
     }
 
     pub(crate) fn refresh_protocol_dispatch(&mut self, protocol: ModuleId) -> bool {
@@ -5899,6 +6078,28 @@ fn struct_value_ty(
     field_names: &[String],
     field_tys: &[Ty],
 ) -> Ty {
+    let (name, fields) = struct_fields(modules, module, field_names, field_tys);
+    types.struct_map(&name, &fields)
+}
+
+/// The struct of `module` holding exactly `field_names` and `__struct__`.
+fn closed_struct_value_ty(
+    modules: &ModuleMap,
+    types: &mut Types,
+    module: ModuleId,
+    field_names: &[String],
+    field_tys: &[Ty],
+) -> Ty {
+    let (name, fields) = struct_fields(modules, module, field_names, field_tys);
+    types.closed_struct_map(&name, &fields)
+}
+
+fn struct_fields(
+    modules: &ModuleMap,
+    module: ModuleId,
+    field_names: &[String],
+    field_tys: &[Ty],
+) -> (ModuleName, Vec<(MapKey, Ty)>) {
     debug_assert_eq!(
         field_names.len(),
         field_tys.len(),
@@ -5913,7 +6114,7 @@ fn struct_value_ty(
         .zip(field_tys.iter().copied())
         .map(|(name, ty)| (MapKey::Atom(name.clone()), ty))
         .collect::<Vec<_>>();
-    types.struct_map(&module_name, &map_fields)
+    (module_name, map_fields)
 }
 
 /// A withdrawal the guard refused: `publisher`'s row for `callee` was withdrawn

@@ -19,12 +19,14 @@ pub mod types;
 pub use demand::DispatchDemand;
 pub use kernel::{
     ArrowMatch, ClashFold, ClashKind, KeyAt, KeyDemand, LaneUnion, LaneVariant, MapDomain, MapKeyKinds, MapTypeEntry,
-    MapTypeKey, ProtocolDomainObligation, RecursiveEquations, Ty, TyCanon, Types,
+    MapTypeKey, Part, ProtocolDomainObligation, RecursiveEquations, Ty, TyCanon, Types,
 };
 pub use types::{
     BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, MapKey, MapReading, Sigma,
     TypeVarId,
 };
+
+pub use kernel::MAX_ARITY;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use kernel::{ClosureSurfacePos, ComparisonCacheStats, InterningWorkStats, decode_closure_surface_var};

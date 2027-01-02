@@ -12,9 +12,10 @@ pub const PARSE_EXPECTED_TOKEN: DiagCode = DiagCode("parse/expected-token");
 pub const PARSE_EMPTY_CLAUSE_BODY: DiagCode = DiagCode("parse/empty-clause-body");
 pub const PARSE_DANGLING_FUNCTION_ATTR: DiagCode = DiagCode("parse/dangling-function-attr");
 pub const PARSE_INVALID_FUNCTION_DEFINITION: DiagCode = DiagCode("parse/invalid-function-definition");
-pub const PARSE_MIXED_FUNCTION_VISIBILITY: DiagCode = DiagCode("parse/mixed-function-visibility");
 pub const PARSE_SPEC_NAME_MISMATCH: DiagCode = DiagCode("parse/spec-name-mismatch");
 pub const PARSE_SPEC_ARITY_MISMATCH: DiagCode = DiagCode("parse/spec-arity-mismatch");
+/// A `def`, `fn` or capture written with more arguments than a function takes.
+pub const PARSE_TOO_MANY_ARGUMENTS: DiagCode = DiagCode("parse/too-many-arguments");
 pub const PARSE_BITSTRING_BAD_MODIFIER: DiagCode = DiagCode("parse/bitstring-bad-modifier");
 pub const PARSE_BITSTRING_BAD_SIZE: DiagCode = DiagCode("parse/bitstring-bad-size");
 pub const PARSE_CONCAT_PATTERN_OPERAND: DiagCode = DiagCode("parse/concat-pattern-operand");
@@ -31,6 +32,8 @@ pub const PARSE_STACKTRACE_PATTERN: DiagCode = DiagCode("parse/stacktrace-patter
 pub const PARSE_MISPLACED_TYPE_OPERATOR: DiagCode = DiagCode("parse/misplaced-type-operator");
 /// A call written in a pattern, with Elixir's text.
 pub const PARSE_CALL_IN_PATTERN: DiagCode = DiagCode("parse/call-in-pattern");
+/// `^` before anything but a variable in a pattern, with Elixir's text.
+pub const PARSE_INVALID_PIN: DiagCode = DiagCode("parse/invalid-pin");
 /// `%name{}` written as an expression, where Elixir only accepts a module.
 pub const PARSE_STRUCT_NAME: DiagCode = DiagCode("parse/struct-name");
 
@@ -47,6 +50,8 @@ pub const RESOLVE_MODULE_NOT_LOADED: DiagCode = DiagCode("resolve/module-not-loa
 pub const RESOLVE_MODULE_REDEFINED: DiagCode = DiagCode("resolve/module-redefined");
 /// A clause written apart from the other clauses of its name and arity.
 pub const RESOLVE_UNGROUPED_CLAUSES: DiagCode = DiagCode("resolve/ungrouped-clauses");
+/// An `alias` or `as:` that would rename `Elixir`, the root of every module.
+pub const RESOLVE_ALIAS_NAME: DiagCode = DiagCode("resolve/alias-name");
 pub const RESOLVE_TYPE_ALIAS: DiagCode = DiagCode("resolve/type-alias");
 pub const RESOLVE_UNKNOWN_STRUCT_FIELD: DiagCode = DiagCode("resolve/unknown-struct-field");
 pub const RESOLVE_NOT_A_STRUCT: DiagCode = DiagCode("resolve/not-a-struct");
@@ -77,9 +82,15 @@ pub const LOWER_UNSUPPORTED: DiagCode = DiagCode("lower/unsupported");
 pub const LOWER_UNBOUND: DiagCode = DiagCode("lower/unbound");
 pub const LOWER_TRY_ELSE_ONLY: DiagCode = DiagCode("lower/try-else-only");
 pub const LOWER_UNDEFINED_ATTRIBUTE: DiagCode = DiagCode("lower/undefined-attribute");
+pub const LOWER_UNATTACHED_DOC: DiagCode = DiagCode("lower/unattached-doc");
+pub const LOWER_REDEFINED_DOC: DiagCode = DiagCode("lower/redefined-doc");
+pub const LOWER_PRIVATE_DOC: DiagCode = DiagCode("lower/private-doc");
 pub const LOWER_INVALID_DOCUMENTATION: DiagCode = DiagCode("lower/invalid-documentation");
+pub const LOWER_NO_EFFECT: DiagCode = DiagCode("lower/no-effect");
+pub const LOWER_UNUSED_LITERAL: DiagCode = DiagCode("lower/unused-literal");
 pub const LOWER_UNUSED_VARIABLE: DiagCode = DiagCode("lower/unused-variable");
 pub const LOWER_REPEATED_UNDERSCORED_VARIABLE: DiagCode = DiagCode("lower/repeated-underscored-variable");
+pub const LOWER_UNDERSCORED_VARIABLE_READ: DiagCode = DiagCode("lower/underscored-variable-read");
 
 // ----- planner (post-.11.24) -----
 

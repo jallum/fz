@@ -18,7 +18,7 @@ use crate::compiler2::transport::{ShapeDescr, ShapeId, TransportLayout, Transpor
 use crate::compiler2::{
     BackendBody, BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendExecutable,
     BackendOpen, BackendProgram, BackendReceive, BackendStep as ProgramStep, BackendTail, CallEdge, CallTarget,
-    ClosureCallEdge, ControlDestination, ExecutableDispatch, UndefinedFunction, ValueId,
+    ClosureCallEdge, ControlDestination, EntryMap, ExecutableDispatch, UndefinedFunction, ValueId,
 };
 use crate::compiler2::{ExecutableKey, FunctionId, RunFailure};
 use crate::dispatch_matrix::pattern::{FieldTerm, LastResort, RaisedField, ReasonTerm};
@@ -511,7 +511,7 @@ impl IrInterpRuntime {
 /// The receive tail a parked process waits in.
 fn parked_receive(park: &BackendParkRecord) -> Result<&BackendReceive, String> {
     let entry = entries_for_executable(&park.executable)?
-        .get(park.entry.as_u32() as usize)
+        .get(&park.entry)
         .ok_or_else(|| format!("backend parked entry {} is out of bounds", park.entry.as_u32()))?;
     let BackendTail::Receive(receive) = &entry.tail else {
         return Err(format!("backend parked entry {} is not a receive", park.entry.as_u32()));
@@ -610,7 +610,6 @@ impl<T: Telemetry + ?Sized> Scheduler for BackendSchedulerAdapter<T> {
             runtime,
             unsafe { &mut *self.types },
             unsafe { &*self.transport },
-            unsafe { &*self.tel },
             unsafe { &*self.program },
             unsafe { &*self.module },
             closure,
@@ -787,7 +786,7 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
                 .expect("backend pid in run queue with no backend resume");
             let stack_marker = 0u8;
             unsafe { (*proc_ptr).stack_base = &stack_marker as *const u8 as usize };
-            let step = run_backend_resume(runtime, types, transport, tel, program, module, resume);
+            let step = run_backend_resume(runtime, types, transport, program, module, resume);
             unsafe { (*proc_ptr).stack_base = 0 };
             step
         };
@@ -823,11 +822,10 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
     Ok(kept_completion)
 }
 
-fn run_backend_resume<T: Telemetry + ?Sized>(
+fn run_backend_resume(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
     transport: &TransportStore,
-    tel: &T,
     program: &BackendProgram,
     module: &Module,
     resume: BackendResumeEntry,
@@ -865,7 +863,6 @@ fn run_backend_resume<T: Telemetry + ?Sized>(
                 runtime,
                 types,
                 transport,
-                tel,
                 program,
                 module,
                 executable,
@@ -886,7 +883,6 @@ fn run_backend_resume<T: Telemetry + ?Sized>(
                     runtime,
                     types,
                     transport,
-                    tel,
                     program,
                     module,
                     &executable,
@@ -954,11 +950,10 @@ fn continue_backend_value(
     }))
 }
 
-fn step_backend_executable<T: Telemetry + ?Sized>(
+fn step_backend_executable(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
     transport: &TransportStore,
-    tel: &T,
     program: &BackendProgram,
     module: &Module,
     executable: Rc<BackendExecutable>,
@@ -980,7 +975,7 @@ fn step_backend_executable<T: Telemetry + ?Sized>(
             continuations,
         ),
         BackendBody::Clauses { clauses, entries, .. } => {
-            let semantic_inputs = bind_executable_inputs(transport, types, runtime, &executable, &args)?;
+            let semantic_inputs = bind_executable_inputs(transport, types, &executable, &args)?;
             let Some(dispatch) = &executable.abi.materialized.entry_dispatch else {
                 return Err(format!(
                     "backend executable {:?} has {} clauses but no settled entry dispatch",
@@ -1033,7 +1028,6 @@ fn step_backend_executable<T: Telemetry + ?Sized>(
                 runtime,
                 types,
                 transport,
-                tel,
                 program,
                 module,
                 &executable,
@@ -1063,7 +1057,7 @@ fn step_extern_executable(
     continuations: Vec<BackendContinuation>,
 ) -> Result<BackendEvalTransition, String> {
     if let Some(dispatch) = &executable.abi.materialized.entry_dispatch {
-        let semantic_inputs = bind_executable_inputs(transport, types, runtime, executable, args)?;
+        let semantic_inputs = bind_executable_inputs(transport, types, executable, args)?;
         if select_clause(
             runtime,
             types,
@@ -1217,9 +1211,14 @@ fn select_clause(
         .iter()
         .map(|argument| {
             let layout = entry_param_layout(executable, argument.parameter)?;
-            let value = decided
-                .subject_handed(argument.subject, layout)
-                .map_err(|_| format!("winning outcome lacks subject {:?}", argument.subject))?;
+            let value = decided.subject_handed(argument.subject, layout).map_err(|_| {
+                format!(
+                    "backend executable {:?} function {}: the entry dispatch's winning outcome lacks subject {:?}",
+                    executable.key,
+                    executable.key.activation.function.as_u32(),
+                    argument.subject
+                )
+            })?;
             Ok((argument.parameter, value))
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -1285,27 +1284,25 @@ fn backend_callable_function(transport: &TransportStore, program: &BackendProgra
     }
 }
 
-fn step_eval_entry<T: Telemetry + ?Sized>(
+fn step_eval_entry(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
     transport: &TransportStore,
-    tel: &T,
     program: &BackendProgram,
     module: &Module,
     executable: &Rc<BackendExecutable>,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     entry_id: crate::compiler2::ControlEntryId,
     mut env: Frame,
     mut continuations: Vec<BackendContinuation>,
 ) -> Result<BackendEvalTransition, String> {
     runtime.counts.entries += 1;
     let entry = entries
-        .get(entry_id.as_u32() as usize)
-        .ok_or_else(|| format!("backend entry {} is out of bounds", entry_id.as_u32()))?;
+        .get(&entry_id)
+        .ok_or_else(|| format!("backend entry {} is not in its body", entry_id.as_u32()))?;
     eval_steps(
         runtime,
         types,
-        tel,
         transport,
         program,
         module,
@@ -1666,9 +1663,15 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
                         .iter()
                         .map(|argument| {
                             let layout = entry_param_layout(executable, argument.parameter)?;
-                            let value = decided
-                                .subject_handed(argument.subject, layout)
-                                .map_err(|_| format!("winning outcome lacks subject {:?}", argument.subject))?;
+                            let value = decided.subject_handed(argument.subject, layout).map_err(|_| {
+                                format!(
+                                    "backend executable {:?} function {}: a call dispatch's winning outcome lacks \
+                                         subject {:?}",
+                                    executable.key,
+                                    executable.key.activation.function.as_u32(),
+                                    argument.subject
+                                )
+                            })?;
                             Ok((argument.parameter, value))
                         })
                         .collect::<Result<Vec<_>, String>>()?;
@@ -1814,7 +1817,7 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
 fn register_bottom_handler(
     runtime: &mut IrInterpRuntime,
     transport: &TransportStore,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     executable: &Rc<BackendExecutable>,
     handler: crate::compiler2::ControlEntryId,
 ) -> Result<(), String> {
@@ -1900,10 +1903,9 @@ fn project_receive_arguments(
         .collect()
 }
 
-fn eval_steps<T: Telemetry + ?Sized>(
+fn eval_steps(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
-    _tel: &T,
     transport: &TransportStore,
     program: &BackendProgram,
     module: &Module,
@@ -2007,21 +2009,17 @@ fn eval_steps<T: Telemetry + ?Sized>(
                 in_key_order,
             } => {
                 let proc = runtime.cur_proc();
-                let mut dest = fz_map_dest_begin(proc, entries.len() as u32);
-                for (key, item) in entries {
-                    let key = env_get(transport, proc, env, *key)?;
-                    let item = env_get(transport, proc, env, *item)?;
-                    dest = interp_map_dest_put(proc, dest, key, item, "backend map")?;
-                }
-                let map = if *in_key_order {
-                    fz_map_dest_publish(proc, dest)
-                } else {
-                    fz_map_dest_freeze(proc, dest)
-                };
-                env.insert(
-                    *value,
-                    BackendBoundValue::Runtime(interp_value_from_ref_word(map, "backend map")?),
-                );
+                let entries = entries
+                    .iter()
+                    .map(|(key, item)| {
+                        Ok((
+                            env_get(transport, proc, env, *key)?,
+                            env_get(transport, proc, env, *item)?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                let map = make_map_on_proc(proc, &entries, *in_key_order)?;
+                env.insert(*value, BackendBoundValue::Runtime(map));
             }
             ProgramStep::MapUpdate {
                 value,
@@ -2333,8 +2331,8 @@ fn enter_entry(
 ) -> Result<(), String> {
     let entries = entries_for_executable(executable)?;
     let entry = entries
-        .get(entry_id.as_u32() as usize)
-        .ok_or_else(|| format!("backend entry {} is out of bounds", entry_id.as_u32()))?;
+        .get(&entry_id)
+        .ok_or_else(|| format!("backend entry {} is not in its body", entry_id.as_u32()))?;
     if !params.iter().map(|(param, _)| *param).eq(entry.params.iter().copied()) {
         return Err(format!(
             "internal error: backend entry {} takes parameters {:?}, was handed {:?}",
@@ -2770,7 +2768,7 @@ fn after_panic(
             frame.executable.key
         ));
     };
-    let entry = &entries[frame.entry.as_u32() as usize];
+    let entry = &entries[&frame.entry];
     let values = [raised.kind, raised.value, raised.reason, raised.name]
         .into_iter()
         .map(|raised| interp_value_from_stored(raised, "a raise delivered to a handler"))
@@ -2800,12 +2798,12 @@ fn after_panic(
 /// a logical one is listed once.
 fn continuation_capture_ids(
     transport: &TransportStore,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     target: crate::compiler2::ControlEntryId,
 ) -> Result<smallvec::SmallVec<[ValueId; 8]>, String> {
     let entry = entries
-        .get(target.as_u32() as usize)
-        .ok_or_else(|| format!("backend entry {} is out of bounds", target.as_u32()))?;
+        .get(&target)
+        .ok_or_else(|| format!("backend entry {} is not in its body", target.as_u32()))?;
     let mut ids: smallvec::SmallVec<[ValueId; 8]> = smallvec::SmallVec::new();
     for capture in &entry.captures {
         let absent = transport
@@ -2834,7 +2832,7 @@ fn unavailable_capture(id: ValueId) -> String {
 /// process never roots it.
 fn retain_continuation_captures(
     transport: &TransportStore,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     target: crate::compiler2::ControlEntryId,
     mut env: Frame,
 ) -> Result<Frame, String> {
@@ -2855,7 +2853,7 @@ fn retain_continuation_captures(
 /// nothing else.
 fn handler_frame_from_captures(
     transport: &TransportStore,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     handler: crate::compiler2::ControlEntryId,
     body: &Frame,
 ) -> Result<Frame, String> {
@@ -2882,7 +2880,7 @@ fn publish_backend_capture(proc: *mut Process, value: &BackendBoundValue) -> Res
     })
 }
 
-fn entries_for_executable(executable: &BackendExecutable) -> Result<&[BackendEntry], String> {
+fn entries_for_executable(executable: &BackendExecutable) -> Result<&EntryMap<BackendEntry>, String> {
     let BackendBody::Clauses { entries, .. } = &executable.body else {
         return Err(format!("backend executable {:?} is not clause-backed", executable.key));
     };
@@ -2926,7 +2924,6 @@ fn env_get_value(env: &Frame, value: ValueId) -> Result<&BackendBoundValue, Stri
 fn bind_executable_inputs(
     transport: &TransportStore,
     types: &crate::compiler2::Types,
-    _runtime: &mut IrInterpRuntime,
     executable: &BackendExecutable,
     args: &[AnyValue],
 ) -> Result<Vec<Option<BackendBoundValue>>, String> {
@@ -4098,23 +4095,12 @@ fn literal_term_value(runtime: &mut IrInterpRuntime, term: &LiteralTerm) -> Resu
         LiteralTerm::Map(entries) => {
             let in_key_order = LiteralTerm::entries_in_key_order(entries);
             let ordered = in_key_order.is_some();
-            let count = in_key_order.as_ref().map_or(entries.len(), Vec::len);
-            let mut dest = fz_map_dest_begin(proc, count as u32);
-            let mut put = |(key, value): &(LiteralTerm, LiteralTerm)| -> Result<(), String> {
-                let (key, value) = (literal_term_value(runtime, key)?, literal_term_value(runtime, value)?);
-                dest = interp_map_dest_put(proc, dest, key, value, CONTEXT)?;
-                Ok(())
-            };
-            match in_key_order {
-                Some(in_key_order) => in_key_order.into_iter().try_for_each(&mut put)?,
-                None => entries.iter().try_for_each(&mut put)?,
-            }
-            let map = if ordered {
-                fz_map_dest_publish(proc, dest)
-            } else {
-                fz_map_dest_freeze(proc, dest)
-            };
-            interp_value_from_ref_word(map, CONTEXT)
+            let written = in_key_order.unwrap_or_else(|| entries.iter().collect());
+            let entries = written
+                .into_iter()
+                .map(|(key, value)| Ok((literal_term_value(runtime, key)?, literal_term_value(runtime, value)?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            make_map_on_proc(proc, &entries, ordered)
         }
     }
 }
@@ -4282,7 +4268,27 @@ fn open_struct_step(
     Ok((AnyValue::Ref(HeapRef::new(object)?), destination))
 }
 
-fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyValue, String> {
+/// The map of `entries`. They are `in_key_order` when their keys are distinct
+/// and already sorted; otherwise the last entry of a key wins.
+pub(super) fn make_map_on_proc(
+    proc: *mut Process,
+    entries: &[(AnyValue, AnyValue)],
+    in_key_order: bool,
+) -> Result<AnyValue, String> {
+    const CONTEXT: &str = "backend map";
+    let mut dest = fz_map_dest_begin(proc, entries.len() as u32);
+    for (key, value) in entries {
+        dest = interp_map_dest_put(proc, dest, *key, *value, CONTEXT)?;
+    }
+    let map = if in_key_order {
+        fz_map_dest_publish(proc, dest)
+    } else {
+        fz_map_dest_freeze(proc, dest)
+    };
+    interp_value_from_ref_word(map, CONTEXT)
+}
+
+pub(super) fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyValue, String> {
     let process = unsafe { &mut *proc };
     let p = process.heap.alloc_zeroed_tuple(items.len());
     for (index, item) in items.iter().enumerate() {
@@ -4322,11 +4328,10 @@ fn make_closure(
     make_closure_on_proc(runtime.cur_proc(), code, denotation, arity, captures)
 }
 
-fn run_pending_dtor<T: Telemetry + ?Sized>(
+fn run_pending_dtor(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
     transport: &TransportStore,
-    tel: &T,
     program: &BackendProgram,
     module: &Module,
     closure_bits: u64,
@@ -4347,7 +4352,6 @@ fn run_pending_dtor<T: Telemetry + ?Sized>(
         runtime,
         types,
         transport,
-        tel,
         program,
         module,
         BackendResumeEntry::Executable {
@@ -4376,7 +4380,7 @@ fn backend_bit_size_value(
             let size = env_get(transport, proc, env, *value)?
                 .as_i64()
                 .ok_or_else(|| "bit size value must be an integer".to_string())?;
-            (1, size as u32 as u64)
+            (1, size.cast_unsigned())
         }
     })
 }

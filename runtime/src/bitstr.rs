@@ -174,6 +174,20 @@ impl<'a> BitSink<'a> {
         }
     }
 
+    /// Write a run of equal bits, filling its complete bytes directly.
+    pub(crate) fn write_repeated_bit(&mut self, bit: bool, n: u64) {
+        let word = if bit { u64::MAX } else { 0 };
+        let prefix = n.min(((8 - self.pos % 8) % 8) as u64);
+        self.write_bits(word, prefix as u32);
+
+        let rest = n - prefix;
+        let at = self.pos / 8;
+        let whole = (rest / 8) as usize;
+        self.dest[at..at + whole].fill(MaybeUninit::new(word as u8));
+        self.pos += whole * 8;
+        self.write_bits(word, (rest % 8) as u32);
+    }
+
     pub fn write_bytes(&mut self, bytes: &[u8]) {
         if self.pos.is_multiple_of(8) {
             let at = self.pos / 8;
@@ -304,6 +318,59 @@ pub fn apply_endian_for_read(raw: u64, total_bits: u32, endian: Endian) -> u64 {
     let tail = raw & ((1u64 << tail_bits) - 1);
     let low = reverse_low_bytes(raw >> tail_bits, bytes);
     if bytes == 8 { low } else { low | (tail << (8 * bytes)) }
+}
+
+/// Whether an integer field of this width can hold a value outside the
+/// signed integer range.
+pub fn integer_needs_range_check(width: u64, signed: bool) -> bool {
+    width > 63 + u64::from(signed)
+}
+
+/// The low word of an integer field whose full extent is present.
+pub(crate) fn integer_word_at(bytes: &[u8], pos: u64, width: u64, endian: Endian) -> u64 {
+    let low_width = width.min(64);
+    let low_pos = if endian.is_big() { pos + width - low_width } else { pos };
+    let mut reader = BitReader {
+        bytes,
+        bit_len: (pos + width) as usize,
+        pos: low_pos as usize,
+    };
+    let raw = reader
+        .read_bits(low_width as usize)
+        .expect("the field's low word is present");
+    apply_endian_for_read(raw, low_width as u32, endian)
+}
+
+/// Does the field's high part agree with the signed interpretation of
+/// its low word? The width check's caller has the entire field.
+pub(crate) fn integer_fits_at(bytes: &[u8], pos: u64, width: u64, endian: Endian, signed: bool) -> bool {
+    debug_assert!(integer_needs_range_check(width, signed));
+    let (sign_pos, high_pos) = if endian.is_big() {
+        (pos + width - 64, pos)
+    } else {
+        (pos + 56, pos + 64)
+    };
+    let sign = read_bits_at(bytes, sign_pos, 1);
+    if sign != 0 && !signed {
+        return false;
+    }
+    bits_are(bytes, high_pos, width - 64, sign)
+}
+
+/// Test a run of bits without reading unused bits at either end.
+fn bits_are(bytes: &[u8], pos: u64, width: u64, bit: u64) -> bool {
+    let prefix = ((8 - pos % 8) % 8).min(width) as u32;
+    let wanted = |n| if bit == 0 { 0 } else { (1_u64 << n) - 1 };
+    if prefix != 0 && read_bits_at(bytes, pos, prefix) != wanted(prefix) {
+        return false;
+    }
+    let start = (pos + u64::from(prefix)) / 8;
+    let remaining = width - u64::from(prefix);
+    let end = start + remaining / 8;
+    let byte = wanted(8) as u8;
+    let tail = (remaining % 8) as u32;
+    bytes[start as usize..end as usize].iter().all(|held| *held == byte)
+        && (tail == 0 || read_bits_at(bytes, end * 8, tail) == wanted(tail))
 }
 
 pub fn sign_extend(value: u64, total_bits: u32) -> i64 {

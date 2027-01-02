@@ -1,0 +1,16 @@
+#---
+# purpose: Two methods of the same protocol can each build a list around the other.
+# oracle: self
+# oracle.stamp: d82b8480ff595ad4
+#---
+defprotocol Walk do
+  def odd(x)
+  def even(x)
+end
+defimpl Walk, for: List do
+  def odd([]), do: []
+  def odd([h | t]), do: [h | Walk.even(t)]
+  def even([]), do: []
+  def even([h | t]), do: [h | Walk.odd(t)]
+end
+IO.inspect(Walk.odd([1, 2, 3]))

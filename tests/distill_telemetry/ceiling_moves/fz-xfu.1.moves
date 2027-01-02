@@ -1,0 +1,9 @@
+# Map.update/4 matches `%{^key => value}` with a pinned key whose type names no
+# fixed kind of key. That read now reads every slot of the map instead of
+# answering `any`, so `value` carries the map's value types. Runtime demand then
+# resolves one more callable surface (the `&(&1 + n)` closure Map.update calls),
+# and three lambdas take a few more analysis passes while their cycles climb from
+# the tighter start. The final activations are unchanged. Measured on its parent
+# 3969f66b7: 20,025 -> 20,030 derivations, 124,881 -> 124,909 reads handed.
+# Accepted by the user 2026-12-29.
+derivations +5

@@ -6,7 +6,7 @@ use crate::source::{SourceMap, Span};
 use crate::telemetry::TelemetryExt as _;
 
 use super::canon::function_label;
-use super::definition_time::is_evaluator_name;
+use super::definition_time::{FRAGMENT_HEAD, is_evaluator_name};
 use super::drive::{FactKey, JobEffects, ProductAddress, emit_job_diagnostic};
 use super::env_projection::CallSite;
 use super::identity::{FunctionId, ModuleId};
@@ -18,8 +18,8 @@ use super::pull::{ProductKey, ProductSessions, ProductValue};
 use super::quote_imports::{QuoteSite, annotated_definition_head, annotated_parts, is_definition_head};
 use super::quoted_function::decode_standalone_expr;
 use super::quoted_surface::{
-    MacroCallForm, ScopeForm, ScopeSurface, is_function_definition_head, is_scope_definition_head,
-    read_compiler_fragment_surface, read_scope_directive,
+    MacroCallForm, ScopeForm, ScopeSurface, is_scope_definition_head, read_compiler_fragment_surface,
+    read_scope_directive,
 };
 use super::scope::ScopeSnapshot;
 use super::source::{
@@ -245,7 +245,12 @@ pub(crate) trait QuotedExpansionCtx {
     /// What a name that stands for a value of the scope itself, as `__ENV__`
     /// does, expands to where `scope` stands, or `None` when this expansion
     /// binds no such name.
-    fn environment_splice(&mut self, _name: &str, _scope: ScopeSnapshot) -> Option<QuotedSourceRoot> {
+    fn environment_splice(
+        &mut self,
+        _name: &str,
+        _scope: ScopeSnapshot,
+        _span: Option<Span>,
+    ) -> Option<QuotedSourceRoot> {
         None
     }
 
@@ -316,7 +321,7 @@ pub(crate) trait QuotedExpansionCtx {
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
         let symbol = super::quoted_surface::attribute_symbol(name);
-        let Some(NamespaceSymbol::Splice(value)) = self.world().lookup_namespace(scope.namespace(), &symbol) else {
+        let Some(value) = self.world().lookup_attribute(scope.namespace(), &symbol) else {
             let warning = super::source_diagnostics::undefined_attribute_diagnostic(span.unwrap_or(Span::DUMMY), name);
             let (world, telemetry) = self.split();
             super::drive::ExecutionContext::new(world, telemetry).emit_warning_once(warning);
@@ -376,11 +381,11 @@ pub(crate) trait QuotedExpansionCtx {
                 {
                     return Ok(ExpandedValue::Complete(snippet.root()));
                 }
-                if let Some(snippet) = self.environment_splice(&name, scope) {
+                if let Some(snippet) = self.environment_splice(&name, scope, node.span) {
                     return Ok(ExpandedValue::Complete(snippet.root()));
                 }
             }
-            if scope.is_rebound()
+            if self.world().is_rebound(scope)
                 && let Some(module_atom) = self.rebound_alias(owner, cursor, &node, scope)?
             {
                 return Ok(ExpandedValue::Complete(module_atom));
@@ -624,7 +629,13 @@ pub(crate) trait QuotedExpansionCtx {
             emit_internal_surface_error(self.telemetry(), format!("quoted call head read failed: {error}"))
         })?;
         if head == "quote" {
-            return self.expand_quote(owner, cursor, node, scope, depth).map(Some);
+            let site = QuoteSite::quote(self.quote_context(node, scope)?);
+            return self.expand_quote(owner, cursor, node, scope, &site, depth).map(Some);
+        }
+        if head == FRAGMENT_HEAD {
+            return self
+                .expand_quote(owner, cursor, node, scope, &QuoteSite::fragment(), depth)
+                .map(Some);
         }
         if head == "when" && arity >= 2 {
             let args = self.call_args(&node.tail)?;
@@ -638,31 +649,10 @@ pub(crate) trait QuotedExpansionCtx {
         if scope.is_body() && is_scope_directive_head(&head) {
             return self.expand_lone_directive(owner, cursor, scope).map(Some);
         }
+        // What a definition holds is expanded with the function or the module it
+        // defines, in the scope that has then been reached.
         if is_scope_definition_head(&head) {
-            let args = self.call_args(&node.tail)?;
-            let mut expanded = Vec::with_capacity(args.len());
-            // A function's head names what it defines, so it is no call to
-            // expand: the function's own expansion reads its parameters.
-            let head_is_signature = is_function_definition_head(&head);
-            for (index, arg) in args.iter().enumerate() {
-                if index == 0 && head_is_signature {
-                    expanded.push(arg.root());
-                    continue;
-                }
-                let arg_scope = if head_is_signature { scope.in_body() } else { scope };
-                let value = self.expand_cursor_with_root_sugar(owner, arg, arg_scope, depth, index != 0)?;
-                match value {
-                    ExpandedValue::Complete(value) => expanded.push(value),
-                    ExpandedValue::Blocked(effects) => return Ok(Some(ExpandedValue::Blocked(effects))),
-                }
-            }
-            if expanded.iter().copied().eq(args.iter().map(QuotedSourceCursor::root)) {
-                return Ok(Some(ExpandedValue::Complete(cursor.root())));
-            }
-            let builder = owner.builder();
-            let tail = builder.list(&expanded);
-            let rebuilt = builder.tuple(&[node.head.root(), node.meta.root(), tail]);
-            return Ok(Some(ExpandedValue::Complete(rebuilt)));
+            return Ok(Some(ExpandedValue::Complete(cursor.root())));
         }
         let symbol = self.local_call_symbol(node, scope, &head, arity)?;
         let Some(symbol) = symbol else {
@@ -687,10 +677,11 @@ pub(crate) trait QuotedExpansionCtx {
             .map(Some)
     }
 
-    /// Refuses a bare call inside a function that reaches an imported macro
-    /// when the function's module defines `head/arity` itself. A call that
-    /// reaches a function is lowered, and refused there.
-    fn refuse_imported_macro_the_module_defines(
+    /// Refuses a bare name inside a function that both an import and the
+    /// function's module give a meaning, where lowering could not: the name
+    /// reaches a macro, which expansion leaves no call of, or the scope has
+    /// moved past the one lowering reads.
+    fn refuse_import_conflict(
         &mut self,
         node: &QuotedAstNode,
         scope: ScopeSnapshot,
@@ -698,9 +689,12 @@ pub(crate) trait QuotedExpansionCtx {
         arity: usize,
         callable: &BareCallable,
     ) -> Result<(), fz_engine::FatalError> {
-        let (NamespaceSymbol::Macro(_), Some(function)) = (&callable.reached, scope.function_id()) else {
+        let Some(function) = scope.function_id() else {
             return Ok(());
         };
+        if !self.world().is_rebound(scope) && !matches!(callable.reached, NamespaceSymbol::Macro(_)) {
+            return Ok(());
+        }
         let user = BareUser {
             module: scope.module_id(),
             function,
@@ -726,7 +720,7 @@ pub(crate) trait QuotedExpansionCtx {
         if imported.is_none()
             && let Some(callable) = &callable
         {
-            self.refuse_imported_macro_the_module_defines(node, scope, head, arity, callable)?;
+            self.refuse_import_conflict(node, scope, head, arity, callable)?;
         }
         let symbol = callable.map(|callable| callable.reached);
         if let Some(NamespaceSymbol::Macro(function)) = symbol
@@ -851,9 +845,8 @@ pub(crate) trait QuotedExpansionCtx {
     /// Whether lowering, which reads only the namespace the definition
     /// captured, binds the unqualified name `name/arity` to `function`.
     fn lowering_resolves_to(&mut self, scope: ScopeSnapshot, name: &str, arity: usize, function: FunctionId) -> bool {
-        let origin = scope.body_origin().unwrap_or_else(|| scope.namespace());
         matches!(
-            self.world().lookup_callable_namespace(origin, name, arity),
+            self.world().lookup_callable_namespace(scope.captured(), name, arity),
             Some(NamespaceSymbol::Function(there) | NamespaceSymbol::Callable(there)) if there == function
         )
     }
@@ -947,7 +940,7 @@ pub(crate) trait QuotedExpansionCtx {
         let new_target = if super::quoted_function::is_no_parens_call(&target_node)
             .map_err(|e| read_failed(self.telemetry(), e))?
         {
-            if !scope.is_rebound() {
+            if !self.world().is_rebound(scope) {
                 return Ok(None);
             }
             let Some(dot) = target_node
@@ -987,10 +980,16 @@ pub(crate) trait QuotedExpansionCtx {
             )
             .unwrap_or(usize::MAX);
             let imported = self.imported_module(&node.meta, wanted)?;
-            if imported.is_none() && !scope.is_rebound() {
+            if imported.is_none() && !self.world().is_rebound(scope) {
                 return Ok(None);
             }
-            let function = match call_node_symbol(self.world(), imported, scope, &name, wanted) {
+            let callable = call_node_callable(self.world(), imported, scope, &name, wanted);
+            if imported.is_none()
+                && let Some(callable) = &callable
+            {
+                self.refuse_import_conflict(&target_node, scope, &name, wanted, callable)?;
+            }
+            let function = match callable.map(|callable| callable.reached) {
                 Some(NamespaceSymbol::Callable(function)) => {
                     return Ok(Some(ExpandedValue::Blocked(Box::new(
                         self.wait_for_callable_module_interface(function),
@@ -1067,18 +1066,20 @@ pub(crate) trait QuotedExpansionCtx {
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
         let statements = self.call_args(&node.tail)?;
-        match self.walk_body_statements(owner, &statements, scope, depth)? {
+        match self.walk_body_statements(owner, &statements, node.span, scope, depth)? {
             BodyWalk::Blocked(effects) => Ok(ExpandedValue::Blocked(effects)),
             BodyWalk::Done { expanded, .. } => Ok(self.rebuild_call(owner, cursor, node, &statements, &expanded)),
         }
     }
 
     /// Expands `statements` in order, each in the scope the directives before
-    /// it have made, and answers the scope the last one leaves.
+    /// it have made, and answers the scope the last one leaves. `span` is where
+    /// the source wrote them.
     fn walk_body_statements(
         &mut self,
         owner: &QuotedSourceRoot,
         statements: &[QuotedSourceCursor],
+        span: Option<Span>,
         scope: ScopeSnapshot,
         depth: usize,
     ) -> Result<BodyWalk, fz_engine::FatalError> {
@@ -1091,10 +1092,14 @@ pub(crate) trait QuotedExpansionCtx {
                     statement: Some(statement.root()),
                     scope: None,
                 };
-                match self.expand_cursor(owner, statement, scope, depth)? {
-                    ExpandedValue::Complete(value) => expanded.push(value),
+                let value = match self.expand_cursor(owner, statement, scope, depth)? {
+                    ExpandedValue::Complete(value) => value,
                     ExpandedValue::Blocked(effects) => return Ok(BodyWalk::Blocked(effects)),
+                };
+                if !is_last {
+                    self.warn_without_effect(statement, &owner.subroot(value).cursor(), span)?;
                 }
+                expanded.push(value);
                 let handoff = std::mem::take(self.scope_handoff());
                 if handoff.statement == Some(statement.root())
                     && let Some(handed) = handoff.scope
@@ -1114,6 +1119,28 @@ pub(crate) trait QuotedExpansionCtx {
             }
         }
         Ok(BodyWalk::Done { expanded, scope })
+    }
+
+    /// Warns when `statement`, whose value nothing reads, is no more than that
+    /// value as it is written: a number, a string, a variable or an attribute.
+    /// A macro call that answers one of these does not warn, and neither does
+    /// a name like `__MODULE__`, which `expanded` shows to be no variable. A
+    /// literal carries no position, so its warning stands on its block.
+    fn warn_without_effect(
+        &mut self,
+        statement: &QuotedSourceCursor,
+        expanded: &QuotedSourceCursor,
+        block: Option<Span>,
+    ) -> Result<(), fz_engine::FatalError> {
+        let source_map = self.world().source_map();
+        let warning = without_effect_diagnostic(statement, expanded, block, &source_map.borrow()).map_err(|error| {
+            emit_internal_surface_error(self.telemetry(), format!("unread statement read failed: {error}"))
+        })?;
+        if let Some(warning) = warning {
+            let (world, telemetry) = self.split();
+            super::drive::ExecutionContext::new(world, telemetry).emit_warning_once(warning);
+        }
+        Ok(())
     }
 
     /// A macro's result, expanded where the call stands. A call that is a
@@ -1145,7 +1172,12 @@ pub(crate) trait QuotedExpansionCtx {
             Some(node) => (self.call_args(&node.tail)?, Some(node)),
             None => (vec![result.cursor()], None),
         };
-        let (expanded, ending) = match self.walk_body_statements(&result, &statements, scope, depth)? {
+        let call = invocation
+            .cursor()
+            .ast_node(&source_map.borrow())
+            .map_err(|error| emit_internal_surface_error(self.telemetry(), format!("macro call read failed: {error}")))?
+            .and_then(|node| node.span);
+        let (expanded, ending) = match self.walk_body_statements(&result, &statements, call, scope, depth)? {
             BodyWalk::Blocked(effects) => return Ok(ExpandedValue::Blocked(effects)),
             BodyWalk::Done { expanded, scope } => (expanded, scope),
         };
@@ -1371,23 +1403,24 @@ pub(crate) trait QuotedExpansionCtx {
     /// the enclosing function runs. That code expands as any other does, for
     /// its `@name` reads and macro calls. The rest of the quote stays as
     /// written, annotated with what this scope imports under each name it
-    /// mentions, as Elixir's `quote` does (see `quote_imports`).
+    /// mentions, as Elixir's `quote` does (see `quote_imports`). An unquote
+    /// fragment is data in the same way, and is not annotated.
     fn expand_quote(
         &mut self,
         owner: &QuotedSourceRoot,
         cursor: &QuotedSourceCursor,
         node: &QuotedAstNode,
         scope: ScopeSnapshot,
+        site: &QuoteSite,
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let site = QuoteSite::new(self.quote_context(node, scope)?);
         self.expand_quoted_call(
             owner,
             cursor,
             node,
             (node.meta.root(), node.tail.root()),
             scope,
-            &site,
+            site,
             depth,
         )
     }
@@ -2375,7 +2408,10 @@ fn is_quote_call(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
 }
 
 /// The name `@name` reads, when `node` is that read.
-fn attribute_read_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<Option<String>, QuotedSourceError> {
+pub(crate) fn attribute_read_name(
+    node: &QuotedAstNode,
+    sources: &SourceMap,
+) -> Result<Option<String>, QuotedSourceError> {
     if node.head.root().value_kind() != ValueKind::ATOM || node.head.atom_name()? != "@" || !is_list_like(&node.tail) {
         return Ok(None);
     }
@@ -2390,6 +2426,45 @@ fn attribute_read_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<Opti
         return Ok(None);
     }
     Ok(Some(name_node.head.atom_name()?.to_string()))
+}
+
+/// The name of the variable `node` is, when it is one.
+pub(crate) fn variable_name(node: &QuotedAstNode) -> Result<Option<crate::ast::AtomName>, QuotedSourceError> {
+    if node.head.root().value_kind() != ValueKind::ATOM || is_list_like(&node.tail) {
+        return Ok(None);
+    }
+    node.head.atom_name().map(Some)
+}
+
+/// The warning for a `statement` nothing reads that expands to `expanded`, if
+/// it is a literal, a variable or an attribute as written.
+fn without_effect_diagnostic(
+    statement: &QuotedSourceCursor,
+    expanded: &QuotedSourceCursor,
+    block: Option<Span>,
+    sources: &SourceMap,
+) -> Result<Option<Diagnostic>, QuotedSourceError> {
+    use super::source_diagnostics as diagnostics;
+
+    let block = block.unwrap_or(Span::DUMMY);
+    if statement.is_number_or_string() {
+        return diagnostics::unused_literal_diagnostic(block, statement).map(Some);
+    }
+    let Some(node) = statement.ast_node(sources)? else {
+        return Ok(None);
+    };
+    let span = node.span.unwrap_or(block);
+    if let Some(name) = attribute_read_name(&node, sources)? {
+        return Ok(Some(diagnostics::attribute_without_effect_diagnostic(span, &name)));
+    }
+    let Some(name) = variable_name(&node)? else {
+        return Ok(None);
+    };
+    let still_a_variable = match expanded.ast_node(sources)? {
+        Some(expanded) => variable_name(&expanded)?.as_ref() == Some(&name),
+        None => false,
+    };
+    Ok(still_a_variable.then(|| diagnostics::variable_without_effect_diagnostic(span, &name)))
 }
 
 /// The name of a splice-candidate variable: a compiler-reserved `__`-prefixed

@@ -1,0 +1,34 @@
+#---
+# purpose: "%{a: v} when is_integer(v) refines the map it was read from, as Elixir types it: over %{a: int | :x}, g/1 is keyed at %{a: int} and h/1 at %{a: :x}, and every value reaches the clause Elixir picks"
+# oracle: self
+# oracle.stamp: e60da68c9de7602a
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def value(0), do: 1
+  def value(_), do: :x
+
+  def classify(m) do
+    case m do
+      %{a: v} when is_integer(v) -> g(m)
+      other -> h(other)
+    end
+  end
+
+  def g(%{a: v}) when is_integer(v), do: {:int, v}
+  def g(_), do: :not_an_int
+
+  def h(%{a: :x}), do: :x
+  def h(_), do: :not_x
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1] do
+      IO.inspect(classify(%{a: value(k)}))
+    end
+  end
+end
+
+Main.main()

@@ -156,7 +156,7 @@ impl<'w> NamingWalk<'w> {
         let (world, inputs) = (self.world, self.inputs);
         let mut recipe = inputs.position_recipe(world, position);
         let demand = position_demand(&inputs.facts, &inputs.runtime, position);
-        if !inputs.asks_the_cut(world, position, &recipe, &demand) {
+        if !inputs.asks_the_cut(position, &recipe, &demand) {
             return;
         }
         let mut captures = Vec::new();
@@ -277,7 +277,7 @@ pub(super) fn derive_layouts(
             None => unanswered += 1,
         }
     }
-    let (reads, waits) = layouts.uses.into_reads_waits();
+    let (reads, waits) = layouts.uses.into_reads_waits(world);
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads,
@@ -417,18 +417,11 @@ impl LayoutInputs {
     }
 
     /// Whether deriving the layout at `position` runs its recipe through the
-    /// cut: a return with no type yet and a position nothing is demanded of
-    /// are bottom without it.
-    fn asks_the_cut(
-        &self,
-        world: &World,
-        position: &TransportPosition,
-        recipe: &TransportRecipe,
-        demand: &RuntimeDemand,
-    ) -> bool {
-        let typed = !position_aliases_caller_return(&self.facts, position)
-            || (world.has_fact(&FactKey::ReturnType(self.executable.activation.clone()))
-                && world.has_activation_return(&self.executable.activation));
+    /// cut: a return that never gives a value and a position nothing is
+    /// demanded of are bottom without it.
+    fn asks_the_cut(&self, position: &TransportPosition, recipe: &TransportRecipe, demand: &RuntimeDemand) -> bool {
+        let typed =
+            !position_aliases_caller_return(&self.facts, position) || self.facts.concluded_return().value().is_some();
         typed && !demands_nothing(demand, recipe)
     }
 
@@ -588,16 +581,15 @@ impl<'i> ExecutableLayouts<'i> {
         Some(layout)
     }
 
-    /// Whether the fact a position's type stands on has settled.
+    /// Whether the fact a position's type stands on has settled. The joined
+    /// input evidence is one of its own; every other type is among the
+    /// executable's facts.
     fn position_fact_settled(&mut self, world: &World, position: &TransportPosition) -> bool {
+        let TransportPosition::ExecutableInput { .. } = position else {
+            return true;
+        };
         let activation = self.inputs.executable.activation.clone();
-        match position {
-            TransportPosition::ExecutableInput { .. } => self.settled(world, FactKey::ActivationInputs(activation)),
-            _ if position_aliases_caller_return(&self.inputs.facts, position) => {
-                self.settled(world, FactKey::ReturnType(activation))
-            }
-            _ => true,
-        }
+        self.settled(world, FactKey::ActivationInputs(activation))
     }
 
     fn evaluate(&mut self, world: &mut World, position: &TransportPosition) -> Option<TransportLayout> {
@@ -672,13 +664,18 @@ impl<'i> ExecutableLayouts<'i> {
         let inputs = self.inputs;
         let (value, producer, flow) = local_callable_construction(&inputs.facts, &inputs.runtime, position)
             .expect("a callable value with a flow is built here");
-        let captures = callable_capture_tys(world, &inputs.facts, producer);
+        let captures = callable_capture_tys(&inputs.facts, producer);
         let demands = callable_capture_demands(flow, captures.len(), |resolution| {
             self.read_runtime_demand(world, resolution)
         });
+        let demands = demands?;
         let mut layouts = Vec::with_capacity(producer.captures.len());
-        let mut ready = demands.is_some();
-        for capture in producer.captures.iter().copied() {
+        let mut ready = true;
+        for (capture, capture_demand) in producer.captures.iter().copied().zip(&demands) {
+            if carries_nothing_of(demand, capture_demand) {
+                layouts.push(bottom_transport_layout(world));
+                continue;
+            }
             let capture = TransportPosition::Value {
                 executable: inputs.symbol.clone(),
                 value: capture,
@@ -691,14 +688,7 @@ impl<'i> ExecutableLayouts<'i> {
         if !ready {
             return None;
         }
-        let callable_ty = inputs
-            .facts
-            .analysis()
-            .value_types
-            .get(&value)
-            .copied()
-            .unwrap_or_else(|| world.types_mut().any());
-        let demands = demands.expect("ready captures have settled demands");
+        let callable_ty = inputs.facts.analysis().value_types[&value];
         Some(assemble_local_callable(
             world,
             producer,
@@ -890,6 +880,14 @@ fn cut_grounded_return(
         Some(false) => {}
         None => *blocked = true,
     }
+}
+
+/// Whether a closure asked for as `closure` carries nothing of a capture its
+/// targets ask `capture` of. A closure called only directly hands each target
+/// what it reads, as an entry is handed only the captures it reads; a
+/// first-class closure keeps every capture whole, so it always carries them.
+fn carries_nothing_of(closure: &RuntimeDemand, capture: &RuntimeDemand) -> bool {
+    !closure.callable.is_first_class() && capture.is_ignore()
 }
 
 /// Whether a position nothing is demanded of has no layout to derive from its

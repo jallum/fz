@@ -4,21 +4,22 @@ use std::collections::hash_map::Entry;
 use fz_runtime::any_value::Stored;
 use fz_runtime::process::AtomName;
 
-use crate::ast::{Attribute, DefinitionForm, TypeAliasDecl, TypeExprBody};
+use crate::ast::{DefinitionForm, SpecDecl, TypeAliasDecl, TypeExprBody};
 use crate::modules::identity::ModuleName;
 use crate::parser::lexer::Tok;
 use crate::source::{SourceMap, Span};
 
 use super::namespace::ENCLOSING_MODULE;
+use super::quoted_expander::{attribute_read_name, variable_name};
 use super::quoted_function::{decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom};
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
+use super::source_diagnostics::defined_as_another_kind;
 use super::structdef::StructDef;
 use super::token_payload;
 use crate::literal_term::LiteralTerm;
 
 #[derive(Debug, Clone)]
 pub struct ScopeSurface {
-    pub attrs: Vec<Attribute>,
     pub forms: Vec<ScopeForm>,
     /// The clauses written apart from the clauses of their own name and arity.
     pub ungrouped: Vec<UngroupedClause>,
@@ -59,6 +60,8 @@ pub enum ScopeForm {
     Require(ImportForm),
     CompilerService(CompilerServiceForm),
     Function(FunctionForm),
+    /// A protocol's `def name(args)`: a function its implementations define.
+    Callback(FunctionForm),
     Module(ModuleForm),
     Protocol(ProtocolForm),
     ProtocolImpl(ProtocolImplForm),
@@ -67,7 +70,14 @@ pub enum ScopeForm {
     Overridable(OverridableForm),
     MacroCall(MacroCallForm),
     Statement(StatementForm),
+    Bare(BareForm),
     Attribute(AttributeForm),
+    /// `@type`, `@typep` or `@opaque`.
+    Type(TypeAliasDecl),
+    /// `@callback name(T1) :: R` and `@macrocallback`: a signature the module
+    /// declares for its implementers, written as a `@spec` is and attached to
+    /// no function.
+    CallbackSpec(SpecDecl),
 }
 
 /// `@name value`: a module attribute. Every definition after it in the module
@@ -89,11 +99,28 @@ pub struct OverridableForm {
 
 /// A top-level item that is not a call: nothing can make it a definition, so
 /// it can only be an expression of the file's `main/0`. A literal carries no
-/// source position of its own, so its span is `Span::DUMMY`.
+/// source position of its own, so its span is that of the module around it,
+/// or `Span::DUMMY` outside one.
 #[derive(Debug, Clone)]
 pub struct StatementForm {
     pub source: QuotedSourceRoot,
     pub span: Span,
+}
+
+/// A number, a string, a variable or an attribute read standing as an item. It
+/// does nothing, so its value is wanted only as the last item's.
+#[derive(Debug, Clone)]
+pub struct BareForm {
+    pub statement: StatementForm,
+    pub value: BareValue,
+    pub is_last: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum BareValue {
+    Literal,
+    Variable(AtomName),
+    Attribute(String),
 }
 
 /// One `alias`: the module a name stands for. `alias Foo.{A, B}` binds one
@@ -174,6 +201,35 @@ impl FunctionForm {
         })
     }
 
+    /// The word that defines it: `def`, `defp`, `defmacro`, `defmacrop` or
+    /// `extern`.
+    pub(crate) fn kind(&self, sources: &SourceMap) -> Result<AtomName, QuotedSourceError> {
+        surface_head_name(&self.source, sources)?
+            .ok_or_else(|| QuotedSourceError::new("expected atom-headed function form"))
+    }
+
+    /// How many items the definition is made of.
+    pub(crate) fn item_count(&self) -> Result<usize, QuotedSourceError> {
+        self.clause_items().map(|items| items.len())
+    }
+
+    /// How many items the first clause ends after: the `@spec`s above it, and
+    /// itself.
+    pub(crate) fn first_clause_end(&self, sources: &SourceMap) -> Result<usize, QuotedSourceError> {
+        if self.source.cursor().ast_node(sources)?.is_some() {
+            return Ok(1);
+        }
+        let mut specs = 0;
+        for item in self.source.cursor().list_iter() {
+            let node = expect_ast_cursor_node(&item?, "grouped function item", sources)?;
+            if !node.head.atom_name()?.starts_with('@') {
+                break;
+            }
+            specs += 1;
+        }
+        Ok(specs + 1)
+    }
+
     /// The items of the definition: its one clause, or the attributes and
     /// clauses of a group.
     fn clause_items(&self) -> Result<Vec<Stored>, QuotedSourceError> {
@@ -226,8 +282,7 @@ pub struct StructForm {
 /// defines beyond what the head spells out.
 #[derive(Debug, Clone)]
 pub struct FragmentForm {
-    /// The definition, with the `@doc` and `@spec` written above it, as one
-    /// expression.
+    /// The definition, with the `@spec` written above it, as one expression.
     pub source: QuotedSourceRoot,
     /// The function the head names without running anything, when it does.
     pub head: Option<FragmentHead>,
@@ -313,7 +368,7 @@ struct PendingFunctionGroup {
 /// later. Structure is never re-parsed from source here; it emerges from the
 /// expand -> `Fz.Compiler.define` -> define pipeline.
 pub fn read_scope_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeSurface, QuotedSourceError> {
-    read_surface(source, sources)
+    read_surface(source, Span::DUMMY, sources)
 }
 
 /// Reads canonical content — the bootstrap source and any post-expansion node
@@ -326,7 +381,11 @@ pub fn read_compiler_fragment_surface(
     source: &QuotedSourceRoot,
     sources: &SourceMap,
 ) -> Result<ScopeSurface, QuotedSourceError> {
-    canonicalize_definitions(read_surface(source, sources)?, FunctionFormContext::Definition, sources)
+    canonicalize_definitions(
+        read_surface(source, Span::DUMMY, sources)?,
+        FunctionFormContext::Definition,
+        sources,
+    )
 }
 
 /// Extracts the typed definitions out of an already-read surface. A def-head
@@ -337,11 +396,7 @@ fn canonicalize_definitions(
     function_context: FunctionFormContext,
     sources: &SourceMap,
 ) -> Result<ScopeSurface, QuotedSourceError> {
-    let ScopeSurface {
-        attrs,
-        forms,
-        ungrouped,
-    } = surface;
+    let ScopeSurface { forms, ungrouped } = surface;
     let mut canonical = Vec::with_capacity(forms.len());
     for form in forms {
         match form {
@@ -355,49 +410,69 @@ fn canonicalize_definitions(
         }
     }
     Ok(ScopeSurface {
-        attrs,
         forms: canonical,
         ungrouped,
     })
 }
 
-fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeSurface, QuotedSourceError> {
-    let mut attrs = Vec::new();
+/// The forms `source`, a list of items, holds. `around` is where the scope
+/// they stand in is written, for the items that carry no position.
+fn read_surface(
+    source: &QuotedSourceRoot,
+    around: Span,
+    sources: &SourceMap,
+) -> Result<ScopeSurface, QuotedSourceError> {
     let mut forms = Vec::new();
     let mut group_order: Vec<FunctionGroupKey> = Vec::new();
     let mut groups: HashMap<FunctionGroupKey, PendingFunctionGroup> = HashMap::default();
-    let mut pending_function_attrs = Vec::new();
+    let mut pending_specs = Vec::new();
     let mut clause_order = ClauseOrder::default();
 
-    for quoted_item in source.cursor().list_iter() {
+    let mut items = source.cursor().list_iter().peekable();
+    while let Some(quoted_item) = items.next() {
         let quoted_item = quoted_item?;
         let Some(node) = quoted_item.ast_node(sources)? else {
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-            reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
-            forms.push(ScopeForm::Statement(StatementForm {
+            let statement = StatementForm {
                 source: source.subroot(quoted_item.root()),
-                span: Span::DUMMY,
-            }));
+                span: around,
+            };
+            forms.push(if quoted_item.is_number_or_string() {
+                ScopeForm::Bare(BareForm {
+                    statement,
+                    value: BareValue::Literal,
+                    is_last: items.peek().is_none(),
+                })
+            } else {
+                ScopeForm::Statement(statement)
+            });
             continue;
         };
         if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-            reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
             forms.push(build_form(source.subroot(quoted_item.root()), sources)?);
+            continue;
+        }
+        if let Some(value) = bare_value(&node, sources)? {
+            flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
+            forms.push(ScopeForm::Bare(BareForm {
+                statement: StatementForm {
+                    source: source.subroot(quoted_item.root()),
+                    span: node.span.unwrap_or(around),
+                },
+                value,
+                is_last: items.peek().is_none(),
+            }));
             continue;
         }
         let head_name = node.head.atom_name()?;
         if head_name.starts_with('@') {
             match head_name.as_str() {
-                "@doc" | "@spec" => pending_function_attrs.push(quoted_item.root()),
+                "@spec" => pending_specs.push(quoted_item.root()),
                 "@type" | "@typep" | "@opaque" | "@callback" | "@macrocallback" => {
-                    attrs.push(parse_scope_attr(&quoted_item, sources)?)
+                    flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
+                    forms.push(parse_declaration(&quoted_item, sources)?);
                 }
-                "@moduledoc" | "@typedoc" => forms.push(ScopeForm::Attribute(parse_value_attribute(
-                    source,
-                    &quoted_item,
-                    sources,
-                )?)),
                 _ => {
                     flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
                     forms.push(ScopeForm::Attribute(parse_value_attribute(
@@ -413,7 +488,7 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
         match head_name.as_str() {
             head if is_function_definition_head(head) && mentions_unquote(&quoted_item, sources)? => {
                 flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-                let mut item_roots = std::mem::take(&mut pending_function_attrs);
+                let mut item_roots = std::mem::take(&mut pending_specs);
                 item_roots.push(quoted_item.root());
                 forms.push(ScopeForm::Fragment(build_fragment_form(
                     source,
@@ -431,20 +506,21 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
                         format!("invalid `{head_name}` function head: {error}"),
                     )
                 })?;
+                if let Some((code, message)) = crate::function_surface::arity_refusal(
+                    format!("`{head_name} {}/{}`", key.name, key.arity),
+                    key.arity,
+                ) {
+                    return Err(QuotedSourceError::user(code, Some(clause_span), message));
+                }
                 clause_order.note(&key, head, clause_span);
                 let entry = match groups.entry(key) {
                     Entry::Occupied(group) => {
                         if group.get().kind != head_name.as_str() {
+                            let FunctionGroupKey { name, arity } = group.key();
                             return Err(QuotedSourceError::user(
-                                crate::diag::codes::PARSE_MIXED_FUNCTION_VISIBILITY,
+                                crate::diag::codes::RESOLVE_DUPLICATE_FUNCTION,
                                 node.span,
-                                format!(
-                                    "quoted function group `{}/{}` mixes `{}` and `{}` heads",
-                                    group.key().name,
-                                    group.key().arity,
-                                    group.get().kind,
-                                    head_name
-                                ),
+                                defined_as_another_kind(&head_name, name, *arity, &group.get().kind),
                             ));
                         }
                         group.into_mut()
@@ -457,28 +533,26 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
                         })
                     }
                 };
-                entry.item_roots.append(&mut pending_function_attrs);
+                entry.item_roots.append(&mut pending_specs);
                 entry.item_roots.push(quoted_item.root());
             }
             "extern" => {
                 flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-                let mut item_roots = std::mem::take(&mut pending_function_attrs);
+                let mut item_roots = std::mem::take(&mut pending_specs);
                 item_roots.push(quoted_item.root());
                 let grouped = source.interned_list_subroot(&item_roots);
                 forms.push(build_form(grouped, sources)?);
             }
             _ => {
                 flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-                reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
                 forms.push(build_form(source.subroot(quoted_item.root()), sources)?);
             }
         }
     }
 
     flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-    reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
+    reject_dangling_specs(source, &pending_specs, sources)?;
     Ok(ScopeSurface {
-        attrs,
         forms,
         ungrouped: clause_order.ungrouped,
     })
@@ -509,16 +583,18 @@ pub fn read_protocol_impl_body_surface(
 
 fn read_do_body_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeSurface, QuotedSourceError> {
     let body = extract_do_body_list_root(source, sources)?;
-    read_surface(&body, sources)
+    let around = source
+        .cursor()
+        .ast_node(sources)?
+        .and_then(|node| node.span)
+        .unwrap_or(Span::DUMMY);
+    read_surface(&body, around, sources)
 }
 
-/// A pending `@doc`/`@spec` attaches to the NEXT function group (or extern).
-/// Reaching a non-function form or the end of scope with attrs still pending
-/// means they attach to nothing — a source-surface error reported here,
-/// where the dangling attribute is visible, instead of degrading into a
-/// confusing unknown-export diagnostic when the described function is rooted
-/// later.
-fn reject_dangling_function_attrs(
+/// A `@spec` attaches to the next function group or extern, whatever code
+/// stands between them. One the scope ends without attaching is an error here,
+/// where it is written.
+fn reject_dangling_specs(
     source: &QuotedSourceRoot,
     pending: &[Stored],
     sources: &SourceMap,
@@ -526,20 +602,11 @@ fn reject_dangling_function_attrs(
     let Some(root) = pending.first() else {
         return Ok(());
     };
-    let attr_root = source.subroot(*root);
-    let head = attr_root
-        .cursor()
-        .ast_node(sources)?
-        .map(|node| node.head.atom_name().map(|name| name.to_string()))
-        .transpose()?
-        .unwrap_or_else(|| "@doc/@spec".to_string());
-    let span = surface_span(&attr_root, sources)?;
+    let span = surface_span(&source.subroot(*root), sources)?;
     Err(QuotedSourceError::user(
         crate::diag::codes::PARSE_DANGLING_FUNCTION_ATTR,
         Some(span),
-        format!(
-            "`{head}` does not attach to any function definition: function attributes must be followed by their function's clauses",
-        ),
+        "`@spec` does not attach to any function definition: no function follows it".to_string(),
     ))
 }
 
@@ -572,8 +639,11 @@ fn build_definition_form(
     sources: &SourceMap,
 ) -> Result<ScopeForm, QuotedSourceError> {
     Ok(match head {
+        "def" if matches!(function_context, FunctionFormContext::ProtocolCallback) => {
+            ScopeForm::Callback(parse_function_form(source, function_context, sources)?)
+        }
         head if is_function_definition_head(head) => {
-            ScopeForm::Function(parse_function_form(source, function_context, sources)?)
+            ScopeForm::Function(parse_function_form(source, FunctionFormContext::Definition, sources)?)
         }
         "defmodule" => ScopeForm::Module(parse_module_form(source, sources)?),
         "defprotocol" => ScopeForm::Protocol(parse_protocol_form(source, sources)?),
@@ -747,6 +817,20 @@ fn mentions_unquote_splicing(parameters: &QuotedSourceCursor, sources: &SourceMa
         }
     }
     Ok(false)
+}
+
+/// The variable or attribute an item reads, when it does only that.
+fn bare_value(node: &QuotedAstNode, sources: &SourceMap) -> Result<Option<BareValue>, QuotedSourceError> {
+    if let Some(name) = attribute_read_name(node, sources)? {
+        return Ok(Some(BareValue::Attribute(name)));
+    }
+    Ok(bare_variable(node)?.map(BareValue::Variable))
+}
+
+/// The variable an item is, when it is one. A `__NAME__` may stand for the
+/// module or its environment, which only expansion knows.
+fn bare_variable(node: &QuotedAstNode) -> Result<Option<AtomName>, QuotedSourceError> {
+    Ok(variable_name(node)?.filter(|name| !name.starts_with("__")))
 }
 
 fn build_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeForm, QuotedSourceError> {
@@ -992,29 +1076,40 @@ fn mentions_code_alias(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Resu
     })
 }
 
-/// Whether `name` is an attribute that documents.
-pub(crate) fn is_documentation_attribute(name: &str) -> bool {
-    matches!(name, "doc" | "moduledoc" | "typedoc")
+/// An attribute that documents: a definition, the module itself, or a type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Documentation {
+    Doc,
+    Moduledoc,
+    Typedoc,
 }
 
-/// The `@doc` attributes written above a grouped function's clauses, each as
-/// the attribute form it is.
-pub(crate) fn function_doc_attributes(
-    function_source: &QuotedSourceRoot,
-    sources: &SourceMap,
-) -> Result<Vec<AttributeForm>, QuotedSourceError> {
-    if function_source.cursor().ast_node(sources)?.is_some() {
-        return Ok(Vec::new());
+impl Documentation {
+    /// The one the attribute `name` is, or `None` for any other attribute.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        [Self::Doc, Self::Moduledoc, Self::Typedoc]
+            .into_iter()
+            .find(|documentation| documentation.name() == name)
     }
-    let mut docs = Vec::new();
-    for item in function_source.cursor().list_iter() {
-        let item = item?;
-        let node = expect_ast_cursor_node(&item, "grouped function item", sources)?;
-        if node.head.atom_name()? == "@doc" {
-            docs.push(parse_value_attribute(function_source, &item, sources)?);
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Doc => "doc",
+            Self::Moduledoc => "moduledoc",
+            Self::Typedoc => "typedoc",
         }
     }
-    Ok(docs)
+}
+
+/// Whether running `code` reads the attribute `name`.
+pub(crate) fn reads_attribute(
+    code: &QuotedSourceCursor,
+    name: &str,
+    sources: &SourceMap,
+) -> Result<bool, QuotedSourceError> {
+    visit_running_nodes(code, sources, &mut |node| {
+        Ok(attribute_read_name(node, sources)?.is_some_and(|read| read.as_str() == name))
+    })
 }
 
 /// Whether `value` is what documentation holds, as Elixir's
@@ -1029,7 +1124,7 @@ pub(crate) fn is_documentation_value(value: &QuotedSourceCursor) -> Result<bool,
     })
 }
 
-fn parse_scope_attr(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Attribute, QuotedSourceError> {
+fn parse_declaration(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<ScopeForm, QuotedSourceError> {
     let node = expect_ast_cursor_node(cursor, "scope attribute", sources)?;
     let head = node.head.atom_name()?;
     let Some(value) = node.tail.list_iter().next().transpose()? else {
@@ -1039,19 +1134,22 @@ fn parse_scope_attr(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
     };
     let span = node.span.unwrap_or(Span::DUMMY);
     match head.as_str() {
-        "@type" | "@typep" | "@opaque" => decode_type_alias_attr(&value, span, sources),
-        "@callback" | "@macrocallback" => decode_spec_decl(&value, sources).map(Attribute::Callback),
+        "@type" | "@typep" | "@opaque" => {
+            decode_type_alias(&value, head.as_str() == "@typep", span, sources).map(ScopeForm::Type)
+        }
+        "@callback" | "@macrocallback" => decode_spec_decl(&value, sources).map(ScopeForm::CallbackSpec),
         other => Err(QuotedSourceError::new(format!(
             "unsupported quoted scope attribute `{other}`"
         ))),
     }
 }
 
-fn decode_type_alias_attr(
+fn decode_type_alias(
     payload: &QuotedSourceCursor,
+    is_private: bool,
     span: Span,
     sources: &SourceMap,
-) -> Result<Attribute, QuotedSourceError> {
+) -> Result<TypeAliasDecl, QuotedSourceError> {
     let mut tokens = token_payload::decode_tokens(payload, sources)?.into_iter().peekable();
 
     let name = match tokens.next().map(|token| token.tok) {
@@ -1116,13 +1214,14 @@ fn decode_type_alias_attr(
         ));
     }
 
-    Ok(Attribute::TypeAlias(TypeAliasDecl {
+    Ok(TypeAliasDecl {
         name,
         name_span: span,
+        is_private,
         params,
         body_tokens: TypeExprBody(body_tokens),
         span,
-    }))
+    })
 }
 
 /// The `alias`, `import` or `require` a quoted node is, or `None` for any
@@ -1393,11 +1492,6 @@ pub(crate) fn validate_protocol_callback_clause(
     sources: &SourceMap,
 ) -> Result<(AtomName, usize), QuotedSourceError> {
     let definition_head = node.head.atom_name()?;
-    if definition_head != "def" {
-        return Err(QuotedSourceError::new(format!(
-            "protocol callback must use `def`, got `{definition_head}`"
-        )));
-    }
     let mut args = node.tail.list_iter();
     let (Some(head), None) = (args.next(), args.next()) else {
         return Err(QuotedSourceError::new(format!(

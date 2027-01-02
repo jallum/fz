@@ -1,0 +1,22 @@
+Main.lit/1[map] | @115-121 | direct | Main.has/1(%S{:a: any}) => binary => binary
+Main.lit/1[map] | @133-141 | direct | Main.lacks/1(%S{} & not(%{:a: any})) => binary => binary
+Main.lit/1[%S{:a: int, :b: int}] | @115-121 | direct | Main.has/1(%S{:a: int, :b: int}) => binary => binary
+Main.main/0[] | @434-452 | direct | IO.puts/1(binary) => :ok => :ok
+Main.main/0[] | @442-451 | direct | Main.lit/1(%S{:a: int, :b: int}) => binary => binary
+Main.main/0[] | @457-491 | direct | IO.puts/1(binary) => :ok => :ok
+Main.main/0[] | @465-490 | direct | Main.lit/1(map) => binary => binary
+Main.main/0[] | @469-489 | direct | Map.delete/2(%S{:a: int, :b: int}, :a) => map => map
+Main.main/0[] | @496-521 | direct | IO.puts/1(binary) => :ok => :ok
+Main.main/0[] | @504-520 | direct | Main.pinned/2(%S{:a: int, :b: int}, :a) => binary => binary
+Main.main/0[] | @526-567 | direct | IO.puts/1(binary) => :ok => :ok
+Main.main/0[] | @534-566 | direct | Main.pinned/2(map, :a) => binary => binary
+Main.main/0[] | @541-561 | direct | Map.delete/2(%S{:a: int, :b: int}, :a) => map => map
+Main.main/0[] | @572-599 | direct | IO.inspect/1({:field, int}) => {:field, int} => {:field, int}
+Main.main/0[] | @583-598 | direct | Main.field/1(%S{:a: int, :b: int}) => {:field, int} => {:field, int}
+Main.main/0[] | @604-643 | direct | IO.inspect/1(:no_field | {:field, any}) => :no_field | {:field, any} => :no_field | {:field, any}
+Main.main/0[] | @615-642 | direct | Main.field/1(map) => :no_field | {:field, any} => :no_field | {:field, any}
+Main.main/0[] | @621-641 | direct | Map.delete/2(%S{:a: int, :b: int}, :a) => map => map
+Main.pinned/2[map, :a] | @220-226 | direct | Main.has/1(%S{:a: any}) => binary => binary
+Main.pinned/2[map, :a] | @238-246 | direct | Main.lacks/1(%S{} & not(%{:a: any})) => binary => binary
+Main.pinned/2[%S{:a: int, :b: int}, :a] | @220-226 | direct | Main.has/1(%S{:a: int, :b: int}) => binary => binary
+main/0[] | @655-666 | direct | Main.main/0() => :no_field | {:field, any} => :no_field | {:field, any}

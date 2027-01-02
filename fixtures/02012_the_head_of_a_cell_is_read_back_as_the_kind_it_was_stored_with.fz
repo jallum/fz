@@ -1,9 +1,8 @@
 #---
 # purpose: "The head of a list cell reads back as the value stored, whether it is an integer, a float, an atom, a tuple, a binary, a list or a map, as in Elixir"
-# kind: run
 # root: main/0
 # oracle: self
-# oracle.stamp: 47a916d08d01b5d4
+# oracle.stamp: baca61ff800c06be
 #---
 defmodule Main do
   def first([h | _]), do: h

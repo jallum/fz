@@ -1,0 +1,15 @@
+#---
+# purpose: A closure called through the value it is returns what its body builds. The closure arrives in a message, so it is called as a value, and it builds a tuple of one field: the call answers the tuple, not the field.
+# oracle: self
+# oracle.stamp: 8559f6c062f19d87
+#---
+defmodule Main do
+  def main() do
+    send(self(), fn x -> {x} end)
+    receive do
+      g -> IO.inspect(g.(1))
+    end
+  end
+end
+
+Main.main()

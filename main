@@ -1,0 +1,324 @@
+backend_program
+  entry x4
+  atoms
+    :false
+    :first
+    :nil
+    :true
+  executable x0
+    key Kernel.fz_self/0[] need=Value
+    return fp[opid] pid
+    param_reprs []
+    effects observable
+    return_layout lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]
+    entry_dispatch
+      clause_ids [0]
+      plan
+        inputs 0
+        subjects
+          s0 input 0
+        graph root=n1
+          n0 fail
+          n1 outcome o0 proofs=[] projections=[]
+        outcomes
+          o0 body=0 <generated> bindings=[]
+        raises Elixir.FunctionClauseError {function: :fz_self, arity: 0, module: :Elixir.Kernel} for :function_clause
+    runtime_demand
+      callable_activation_inputs
+        captures=[] surface=() own_surface_calls=[]
+      return whole callable(unnamed=[] targets=[] opaque=false escape=false)
+    body
+      extern fz fz_self
+        params [] variadic=false
+        ret Scalar(Opaque(ValueKind(9)))
+        contract () -> fp[opid] pid where []
+  executable x1
+    key Kernel.fz_send/2[fp[opid] pid, fp[int] int] need=Value
+    return fp[a:nil] :nil
+    param_reprs [ValueRef, RawInt]
+    effects observable
+    semantic_inputs
+      0 lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]
+      1 lane(Value:fp[int] int) carrier=Absent tys=[fp[int] int] reprs=[RawInt]
+    return_layout nothing carrier=Absent tys=[] reprs=[]
+    entry_dispatch
+      clause_ids [0]
+      plan
+        inputs 2
+        subjects
+          s0 input 0
+          s1 input 1
+        graph root=n0
+          n0 outcome o0 proofs=[] projections=[]
+        outcomes
+          o0 body=0 @runtime:Kernel.fz:25692-25743 bindings=[]
+        raises Elixir.FunctionClauseError {function: :fz_send, arity: 2, module: :Elixir.Kernel} for :function_clause
+    runtime_demand
+      callable_activation_inputs
+        captures=[] surface=(fp[opid] pid, fp[int] int) own_surface_calls=[]
+      return ignore callable(unnamed=[] targets=[] opaque=false escape=false)
+      input 0 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      input 1 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+    body
+      extern fz fz_send
+        params [Opaque(ValueKind(9)), StoredValue] variadic=false
+        ret Scalar(Unit)
+        contract (fp[opid] pid, fp[any] any) -> fp[a:nil] :nil where []
+  executable x2
+    key Kernel.self/0[] need=Value
+    return fp[opid] pid
+    param_reprs []
+    effects observable
+    return_layout lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]
+    entry_dispatch
+      clause_ids [0]
+      plan
+        inputs 0
+        subjects
+          s0 input 0
+        graph root=n1
+          n0 fail
+          n1 outcome o0 proofs=[] projections=[]
+        outcomes
+          o0 body=0 <generated> bindings=[]
+        raises Elixir.FunctionClauseError {function: :self, arity: 0, module: :Elixir.Kernel} for :function_clause
+    values
+      v0 : - / lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]
+    runtime_demand
+      callable_activation_inputs
+        captures=[] surface=() own_surface_calls=[]
+      return whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      values
+        v0 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      call_args
+        cs0 
+    body
+      clause 0 @runtime:Kernel.fz:25190-25215
+        params []
+        arguments []
+        entry e0
+      entry e0 @runtime:Kernel.fz:25206-25215
+        origin clause
+        params []
+        physical_params []
+        tail direct_call v0 cs0 args=[] -> return
+          direct callee=x0 return_flow=tail marshals=Some([])
+  executable x3
+    key Kernel.send/2[fp[opid] pid, fp[int] int] need=Value
+    return fp[int] int
+    param_reprs [ValueRef, RawInt]
+    effects observable
+    semantic_inputs
+      0 lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]
+      1 lane(Value:fp[int] int) carrier=Absent tys=[fp[int] int] reprs=[RawInt]
+    return_layout nothing carrier=Absent tys=[] reprs=[]
+    entry_dispatch
+      clause_ids [0]
+      plan
+        inputs 2
+        subjects
+          s0 input 0
+          s1 input 1
+        graph root=n0
+          n0 outcome o0 proofs=[] projections=[]
+        outcomes
+          o0 body=0 @runtime:Kernel.fz:25615-25618 bindings=[pid=s0 @runtime:Kernel.fz:25615-25618, msg=s1 @runtime:Kernel.fz:25620-25623]
+          o1 body=1 @runtime:Kernel.fz:25519-25602 bindings=[]
+        raises Elixir.FunctionClauseError {function: :send, arity: 2, module: :Elixir.Kernel} for :function_clause
+    values
+      v0 : fp[opid] pid / lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]
+      v1 : fp[int] int / lane(Value:fp[int] int) carrier=Absent tys=[fp[int] int] reprs=[RawInt]
+      v2 : fp[a:nil] :nil / nothing carrier=Absent tys=[] reprs=[]
+    runtime_demand
+      callable_activation_inputs
+        captures=[] surface=(fp[opid] pid, fp[int] int) own_surface_calls=[]
+      return ignore callable(unnamed=[] targets=[] opaque=false escape=false)
+      input 0 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      input 1 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      values
+        v0 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v1 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      clause_param_reads
+        v0 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v1 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      entry_captures
+        e0 ignore callable(unnamed=[] targets=[] opaque=false escape=false)
+      call_args
+        cs0 whole callable(unnamed=[] targets=[] opaque=false escape=false), whole callable(unnamed=[] targets=[] opaque=false escape=false)
+    body
+      clause 0 @runtime:Kernel.fz:25606-25688
+        params [v0, v1]
+        arguments []
+        entry e0
+      entry e0 @runtime:Kernel.fz:25682-25683
+        origin clause
+        params []
+        physical_params []
+        tail direct_call v2 cs0 args=[v0, v1] -> deliver e1
+          direct callee=x1 return_flow=deliver(nothing carrier=Absent tys=[] reprs=[]) e1 marshals=Some([Opaque(ValueKind(9)), StoredValue])
+      entry e1 @runtime:Kernel.fz:25682-25683
+        origin delivered_resume v2 nothing carrier=Absent tys=[] reprs=[]
+        params []
+        captures
+          v1 nothing carrier=Absent tys=[] reprs=[]
+        physical_params []
+        tail value v1 -> return
+  executable x4
+    key __entry__/0[] need=Value
+    return fp[a:first] :first
+    param_reprs []
+    effects observable
+    return_layout lane(Value:fp[a:first] :first) carrier=Absent tys=[fp[a:first] :first] reprs=[RawAtom]
+    entry_dispatch
+      clause_ids [0]
+      plan
+        inputs 0
+        subjects
+          s0 input 0
+        graph root=n1
+          n0 fail
+          n1 outcome o0 proofs=[] projections=[]
+        outcomes
+          o0 body=0 <generated> bindings=[]
+        raises Elixir.FunctionClauseError {function: :__entry__, arity: 0} for :function_clause
+    values
+      v0 : fp[a:first] :first / lane(Value:fp[a:first] :first) carrier=Absent tys=[fp[a:first] :first] reprs=[RawAtom]
+      v1 : - / lane(Value:fp[any] any) carrier=Absent tys=[fp[any] any] reprs=[Stored]
+      v2 : - / lane(Value:fp[any] any) carrier=Absent tys=[fp[any] any] reprs=[Stored]
+      v3 : - / lane(Value:fp[any] any) carrier=Absent tys=[fp[any] any] reprs=[Stored]
+      v4 : - / lane(Value:fp[any] any) carrier=Absent tys=[fp[any] any] reprs=[Stored]
+    runtime_demand
+      callable_activation_inputs
+        captures=[] surface=() own_surface_calls=[]
+      return whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      values
+        v0 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v1 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v2 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v3 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v? whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v? whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      entry_captures
+        e0 
+        e1 
+        e2 
+        e3 
+      call_args
+        cs0 
+        cs? whole callable(unnamed=[] targets=[] opaque=false escape=false)
+    body
+      clause 0 <generated>
+        params []
+        arguments []
+        entry e0
+      entry e0 <generated>
+        origin clause
+        params []
+        physical_params []
+        tail try body=e1 handler=e3
+      entry e1 <generated>
+        origin branch
+        params []
+        physical_params []
+        tail direct_call v0 cs0 args=[] -> deliver e2
+          direct callee=x5 return_flow=deliver(lane(Value:fp[a:first] :first) carrier=Absent tys=[fp[a:first] :first] reprs=[RawAtom]) e2 marshals=None
+      entry e2 <generated>
+        origin delivered_resume v0 lane(Value:fp[a:first] :first) carrier=Absent tys=[fp[a:first] :first] reprs=[RawAtom]
+        params []
+        physical_params []
+        pop_handler
+        tail value v0 -> return
+      entry e3 <generated>
+        origin branch
+        params [v1, v2, v3, v4]
+        physical_params []
+        tail unreachable
+  executable x5
+    key main/0[] need=Value
+    return fp[a:first] :first
+    param_reprs []
+    effects observable
+    return_layout lane(Value:fp[a:first] :first) carrier=Absent tys=[fp[a:first] :first] reprs=[RawAtom]
+    entry_dispatch
+      clause_ids [0]
+      plan
+        inputs 0
+        subjects
+          s0 input 0
+        graph root=n1
+          n0 fail
+          n1 outcome o0 proofs=[] projections=[]
+        outcomes
+          o0 body=0 <generated> bindings=[]
+        raises Elixir.FunctionClauseError {function: :main, arity: 0} for :function_clause
+    values
+      v0 : fp[opid] pid / lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]
+      v1 : fp[int] int / lane(Value:fp[int] int) carrier=Absent tys=[fp[int] int] reprs=[RawInt]
+      v2 : fp[int] int / nothing carrier=Absent tys=[] reprs=[]
+      v3 : fp[a:first] :first / lane(Value:fp[a:first] :first) carrier=Absent tys=[fp[a:first] :first] reprs=[RawAtom]
+    runtime_demand
+      callable_activation_inputs
+        captures=[] surface=() own_surface_calls=[]
+      return whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      values
+        v0 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v1 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v3 whole callable(unnamed=[] targets=[] opaque=false escape=false)
+        v? whole callable(unnamed=[] targets=[] opaque=false escape=false)
+      entry_captures
+        e0 
+        e1 
+        e2 
+        e3 
+      call_args
+        cs0 
+        cs1 whole callable(unnamed=[] targets=[] opaque=false escape=false), whole callable(unnamed=[] targets=[] opaque=false escape=false)
+    body
+      clause 0 @/Users/j5n/Workspace/fz-probes/sc8329/recv.fz:0-87
+        params []
+        arguments []
+        entry e0
+      entry e0 @/Users/j5n/Workspace/fz-probes/sc8329/recv.fz:83-84
+        origin clause
+        params []
+        physical_params []
+        tail direct_call v0 cs0 args=[] -> deliver e1
+          direct callee=x2 return_flow=deliver(lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]) e1 marshals=None
+      entry e1 @/Users/j5n/Workspace/fz-probes/sc8329/recv.fz:83-84
+        origin delivered_resume v0 lane(Value:fp[opid] pid) carrier=Absent tys=[fp[opid] pid] reprs=[ValueRef]
+        params []
+        physical_params []
+        v1 = const 1
+        tail direct_call v2 cs1 args=[v0, v1] -> deliver e2
+          direct callee=x3 return_flow=deliver(nothing carrier=Absent tys=[] reprs=[]) e2 marshals=None
+      entry e2 @/Users/j5n/Workspace/fz-probes/sc8329/recv.fz:83-84
+        origin delivered_resume v2 nothing carrier=Absent tys=[] reprs=[]
+        params []
+        physical_params []
+        tail receive
+          bindings pinned=[] prepared=[]
+          clauses
+            o0 -> e3 []
+            o1 -> e4 []
+          dest -> return
+          plan
+            inputs 1
+            subjects
+              s0 input 0
+            graph root=n1
+              n0 fail
+              n1 outcome o0 proofs=[] projections=[]
+            outcomes
+              o0 body=0 @/Users/j5n/Workspace/fz-probes/sc8329/recv.fz:49-50 bindings=[]
+              o1 body=1 @/Users/j5n/Workspace/fz-probes/sc8329/recv.fz:65-77 bindings=[]
+      entry e3 @/Users/j5n/Workspace/fz-probes/sc8329/recv.fz:49-60
+        origin receive_outcome
+        params []
+        physical_params []
+        v3 = const :first
+        tail value v3 -> return
+      entry e4 @/Users/j5n/Workspace/fz-probes/sc8329/recv.fz:65-77
+        origin branch
+        params []
+        physical_params []
+        tail unreachable

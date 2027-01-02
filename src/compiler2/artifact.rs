@@ -27,10 +27,13 @@ use crate::source::Span;
 use fz_runtime::process::AtomName;
 
 use super::body::{
-    CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DispatchBindings, LoweredBitField, LoweredBody,
-    LoweredExtern, OutcomeEdge, ReceiveAfter, ValueId,
+    CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DispatchBindings, LoweredBitField, LoweredExtern,
+    OutcomeEdge, ReceiveAfter, ValueId,
 };
+use super::id_map::EntryMap;
 use super::identity::{ExecutableKey, FieldRecipe, FunctionId};
+use super::param_set::ParamSet;
+use super::pruned_body::PrunedBody;
 use super::semantic::{ExecutableRuntimeDemand, UndefinedFunction};
 use super::transport::{
     BoundaryId, CallableConstructionOwner, CallableId, ExecutableSymbol, LaneId, ShapeDescr, ShapeId, TransportCarrier,
@@ -199,29 +202,17 @@ pub struct MaterializedExecutable {
     pub return_ty: Ty,
     pub runtime_demand: Rc<ExecutableRuntimeDemand>,
     pub position_layouts: TransportLayouts,
-    pub original_entry_ids: Vec<ControlEntryId>,
     pub value_types: ValueMap<Ty>,
     pub effects: EffectSummary,
     /// Struct schemas this pruned executable can construct, test, or name in
     /// its type surface, kept as typed compiler identities until root packaging.
     pub(crate) struct_modules: Box<[fz_runtime::module_name::ModuleName]>,
-    pub body: LoweredBody,
+    pub body: PrunedBody,
     /// The wire ABI this executable's function resolved on its contract,
     /// once it names an extern. `None` for an ordinary function, whose
     /// `body` above carries its clauses instead.
     pub extern_wire: Option<LoweredExtern>,
     pub call_edges: HashMap<CallSiteId, MaterializedCallEdge>,
-}
-
-impl MaterializedExecutable {
-    /// The id transport positions use for the body's entry `entry`: the id it
-    /// had before unreachable entries were pruned and the rest renumbered.
-    pub fn original_entry_id(&self, entry: ControlEntryId) -> ControlEntryId {
-        self.original_entry_ids
-            .get(entry.as_u32() as usize)
-            .copied()
-            .unwrap_or(entry)
-    }
 }
 
 /// One callsite's materialized edge, and what kind of callsite it is.
@@ -1309,11 +1300,15 @@ impl BackendExecutable {
             return_ty,
             runtime_demand: Rc::new(ExecutableRuntimeDemand::for_values(0)),
             position_layouts: transport.position_layouts.clone(),
-            original_entry_ids: Vec::new(),
             value_types: ValueMap::for_values(Self::TEST_VALUE_COUNT),
             effects: EffectSummary::default(),
             struct_modules: Box::default(),
-            body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), Self::TEST_VALUE_COUNT),
+            body: PrunedBody::keeping_all(&super::body::LoweredBody::clauses(
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Self::TEST_VALUE_COUNT,
+            )),
             extern_wire: None,
             call_edges: HashMap::default(),
         });
@@ -1343,7 +1338,7 @@ impl BackendExecutable {
             value_count: Self::TEST_VALUE_COUNT,
             body: BackendBody::Clauses {
                 clauses: Vec::new(),
-                entries: Vec::new(),
+                entries: EntryMap::numbered([]),
                 generated: Vec::new(),
             },
             construction_wrappers: Box::default(),
@@ -1360,7 +1355,7 @@ pub enum BackendBody {
     },
     Clauses {
         clauses: Vec<BackendClause>,
-        entries: Vec<BackendEntry>,
+        entries: EntryMap<BackendEntry>,
         generated: Vec<FunctionId>,
     },
 }
@@ -1540,7 +1535,8 @@ pub(crate) enum EntryTransfer {
 }
 
 impl BackendTail {
-    /// Every entry this tail can hand control to, and how control gets there.
+    /// Every entry this tail names, and how control gets there. A decision
+    /// names the entry of an outcome its plan can no longer win, too.
     pub(crate) fn transfers(&self) -> Vec<(ControlEntryId, EntryTransfer)> {
         let delivered = |dest: &ControlDestination, transfer| match dest {
             ControlDestination::Return => Vec::new(),
@@ -1557,10 +1553,7 @@ impl BackendTail {
                 (*then_entry, EntryTransfer::Direct),
                 (*else_entry, EntryTransfer::Direct),
             ],
-            Self::Dispatch { dispatch, .. } => dispatch
-                .successors()
-                .map(|entry| (entry, EntryTransfer::Direct))
-                .collect(),
+            Self::Dispatch { dispatch, .. } => dispatch.targets().map(|entry| (entry, EntryTransfer::Direct)).collect(),
             Self::Receive(receive) => receive
                 .outcomes
                 .iter()
@@ -1818,33 +1811,13 @@ fn same_lane_repr(world: &mut super::world::World, from: LaneId, to: LaneId) -> 
     AbiValueRepr::for_ty(world, from) == AbiValueRepr::for_ty(world, to)
 }
 
-/// Which parameters of an executable it only reads. Bit `i` is parameter `i`;
-/// a parameter past the mask's width is never borrowed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct BorrowedParams(u64);
-
-impl BorrowedParams {
-    pub const ALL: Self = Self(u64::MAX);
-
-    pub fn contains(self, position: usize) -> bool {
-        position < u64::BITS as usize && self.0 & (1 << position) != 0
-    }
-
-    pub fn with(self, position: usize) -> Self {
-        if position < u64::BITS as usize {
-            Self(self.0 | 1 << position)
-        } else {
-            self
-        }
-    }
-}
-
 /// What the effects product answers for one executable: its transitive
 /// effects, and which of its parameters it only reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExecutableSummary {
     pub effects: EffectSummary,
-    pub borrowed: BorrowedParams,
+    /// Which parameters of the executable it only reads.
+    pub borrowed: ParamSet,
 }
 
 #[cfg(test)]
@@ -1852,7 +1825,7 @@ impl From<EffectSummary> for ExecutableSummary {
     fn from(effects: EffectSummary) -> Self {
         Self {
             effects,
-            borrowed: BorrowedParams::default(),
+            borrowed: ParamSet::default(),
         }
     }
 }

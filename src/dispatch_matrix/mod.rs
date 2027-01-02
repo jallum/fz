@@ -52,8 +52,10 @@
 //! rediscover it.
 
 use crate::ast::{BitType, Endian};
+use crate::fast_hash::{HashMap, HashSet};
 use crate::fz_ir::{BitMatchField, BitSizeIr};
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::Hash;
 
 pub(crate) mod demand;
 pub(crate) mod joins;
@@ -129,10 +131,26 @@ pub(crate) struct DispatchArm<TypeHandle> {
     pub(crate) id: ArmId,
     pub(crate) questions: Vec<RegionQuestion<TypeHandle>>,
     pub(crate) evidence: EdgeEvidence<TypeHandle>,
-    pub(crate) outcome: OutcomeId,
+    pub(crate) target: ArmTarget,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl<TypeHandle> DispatchArm<TypeHandle> {
+    fn predicates(&self) -> impl Iterator<Item = &RegionPredicate<TypeHandle>> {
+        self.questions.iter().map(|question| &question.predicate)
+    }
+}
+
+/// Where a winning arm leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArmTarget {
+    Outcome(OutcomeId),
+    /// The decision ends with no outcome, as when no arm matches: the
+    /// construct's miss, or the plan's last resort. Arms before it still win
+    /// first, and arms after it never see what it matched.
+    Miss,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct RegionPredicate<TypeHandle> {
     pub(crate) subject: SubjectId,
     pub(crate) region: Region<TypeHandle>,
@@ -144,10 +162,13 @@ impl<TypeHandle> RegionPredicate<TypeHandle> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Region<TypeHandle> {
     Type(TypeHandle),
     Equal(ComparisonValue),
+    /// The value is an integer, and one of these: what an `or` of `===` tests
+    /// of one subject against integer constants asks, as one question.
+    IntegerIn(IntegerSet),
     TupleArity(u32),
     List(ListRegion),
     MapKind,
@@ -207,6 +228,32 @@ impl ProjectedProperty {
 
 impl<TypeHandle> Region<TypeHandle> {}
 
+/// Distinct integers, in ascending order.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct IntegerSet(Box<[i64]>);
+
+impl IntegerSet {
+    pub(crate) fn new(values: impl IntoIterator<Item = i64>) -> Self {
+        let mut values: Vec<i64> = values.into_iter().collect();
+        values.sort_unstable();
+        values.dedup();
+        Self(values.into_boxed_slice())
+    }
+
+    pub(crate) fn values(&self) -> &[i64] {
+        &self.0
+    }
+
+    pub(crate) fn contains(&self, value: i64) -> bool {
+        self.0.binary_search(&value).is_ok()
+    }
+
+    /// The integers in either set.
+    pub(crate) fn union(&self, other: &Self) -> Self {
+        Self::new(self.0.iter().chain(other.0.iter()).copied())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum ComparisonValue {
     Const(GroundValue),
@@ -216,24 +263,13 @@ pub(crate) enum ComparisonValue {
     Subject(SubjectId),
 }
 
-impl ComparisonValue {
-    /// The value itself when the source wrote it, and nothing when it is
-    /// whatever a pinned variable or an earlier subject holds at run time.
-    pub(crate) fn as_const(&self) -> Option<&GroundValue> {
-        match self {
-            Self::Const(value) => Some(value),
-            Self::Pinned(_) | Self::Subject(_) => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ListRegion {
     Empty,
     Cons,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct BitstringShape {
     /// The field whose end is where `fields` begin; none at the start of the
     /// bitstring.
@@ -289,10 +325,10 @@ impl BitstringFieldShape {
         })
     }
 
-    /// Whether the field spans whole bytes by what the pattern says alone
+    /// The bits the field spans past a whole byte, when the pattern says
     /// (`crate::ast::bit_remainder`). An unsized `bits` is the rest and says
     /// nothing.
-    pub(crate) fn spans_whole_bytes(&self) -> bool {
+    pub(crate) fn remainder(&self) -> Option<u64> {
         use crate::ast::BitSizeKnowledge;
         let size = match &self.size {
             None => BitSizeKnowledge::Absent,
@@ -302,7 +338,7 @@ impl BitstringFieldShape {
             }
             Some(BitstringFieldSize::PinnedByteSize(_)) => BitSizeKnowledge::ByteSizeOf,
         };
-        crate::ast::bit_remainder(self.kind, size, self.unit, false) == Some(0)
+        crate::ast::bit_remainder(self.kind, size, self.unit, false)
     }
 }
 
@@ -515,6 +551,8 @@ pub(crate) struct DispatchGraph<TypeHandle> {
     test_count: usize,
     /// Whether some decision ends with no outcome, found when the graph is built.
     can_fail: bool,
+    /// The outcomes some decision ends with, found when the graph is built.
+    winnable: BTreeSet<OutcomeId>,
     /// The nodes two or more edges of reachable tests lead to: where decisions
     /// that took different paths meet again. Found when the graph is built.
     joins: BTreeSet<GraphNodeId>,
@@ -573,6 +611,11 @@ impl<TypeHandle> DispatchGraph<TypeHandle> {
     /// Whether some decision ends with no outcome.
     pub(crate) fn can_fail(&self) -> bool {
         self.can_fail
+    }
+
+    /// Whether some decision ends with `outcome`.
+    pub(crate) fn can_win(&self, outcome: OutcomeId) -> bool {
+        self.winnable.contains(&outcome)
     }
 
     /// Whether two or more edges of reachable tests lead to `id`.
@@ -862,7 +905,7 @@ pub(crate) enum GuardLeaf {
     Pinned(PinnedValueId),
 }
 
-pub(crate) fn compile_dispatch_matrix<TypeHandle: Clone + Eq>(
+pub(crate) fn compile_dispatch_matrix<TypeHandle: Clone + Eq + Hash>(
     matrix: DispatchMatrix<TypeHandle>,
     inputs: PlanInputs<'_, TypeHandle>,
 ) -> Result<CompiledDispatchGraph<TypeHandle>, DispatchCompileError> {
@@ -874,7 +917,7 @@ pub(crate) fn compile_dispatch_matrix<TypeHandle: Clone + Eq>(
     compile_ordered_arms(arms, subjects, inputs)
 }
 
-fn compile_ordered_arms<TypeHandle: Clone + Eq>(
+fn compile_ordered_arms<TypeHandle: Clone + Eq + Hash>(
     ordered_arms: Vec<DispatchArm<TypeHandle>>,
     subjects: Vec<Subject>,
     inputs: PlanInputs<'_, TypeHandle>,
@@ -885,16 +928,48 @@ fn compile_ordered_arms<TypeHandle: Clone + Eq>(
     };
     let mut builder = DispatchGraphBuilder::typed(subjects, inputs);
     let fallback = fallback_node(&mut builder, &mut stats);
-    let states = ordered_arms
-        .iter()
+    let states = winnable_arms(&ordered_arms)
+        .into_iter()
         .map(|arm| ArmCompileState {
             arm,
             questions: &arm.questions,
         })
         .collect::<Vec<_>>();
-    let root = compile_arm_sequence(&states, fallback, &mut builder, &mut stats);
+    let root = compile_arm_sequence(&states, fallback, fallback, &mut builder, &mut stats);
     let graph = builder.build(root).map_err(DispatchCompileError::InvalidGraph)?;
     Ok(CompiledDispatchGraph { graph, stats })
+}
+
+/// The arms a value can win. An arm that asks every question an earlier arm
+/// asks matches only what that arm already took. This is a fact about the
+/// questions, so it holds where no type can say what the earlier arm took: the
+/// type of `1` is every integer.
+fn winnable_arms<TypeHandle: Eq + Hash>(arms: &[DispatchArm<TypeHandle>]) -> Vec<&DispatchArm<TypeHandle>> {
+    let mut askers: HashMap<&RegionPredicate<TypeHandle>, usize> = HashMap::default();
+    for predicate in arms.iter().flat_map(DispatchArm::predicates) {
+        *askers.entry(predicate).or_default() += 1;
+    }
+    let mut winnable = Vec::with_capacity(arms.len());
+    // Each winnable arm, under the question of its own that fewest arms ask:
+    // the arms it covers ask that one too, and few others do.
+    let mut by_rarest: HashMap<_, Vec<&DispatchArm<TypeHandle>>> = HashMap::default();
+    for arm in arms {
+        let asked = arm.predicates().collect::<HashSet<_>>();
+        let covered = asked
+            .iter()
+            .filter_map(|predicate| by_rarest.get(predicate))
+            .flatten()
+            .any(|earlier| earlier.predicates().all(|predicate| asked.contains(predicate)));
+        if covered {
+            continue;
+        }
+        winnable.push(arm);
+        let Some(rarest) = arm.predicates().min_by_key(|predicate| askers[predicate]) else {
+            break;
+        };
+        by_rarest.entry(rarest).or_default().push(arm);
+    }
+    winnable
 }
 
 fn fallback_node<TypeHandle: Clone + Eq>(
@@ -905,9 +980,12 @@ fn fallback_node<TypeHandle: Clone + Eq>(
     builder.add_node(DispatchNode::Fail)
 }
 
+/// The decision over `arms`, going to `fallback` when none matches. `fail` is
+/// the plan's one fail node, where an arm that leads to the miss ends.
 fn compile_arm_sequence<TypeHandle: Clone + Eq>(
     arms: &[ArmCompileState<'_, TypeHandle>],
     fallback: GraphNodeId,
+    fail: GraphNodeId,
     builder: &mut DispatchGraphBuilder<'_, TypeHandle>,
     stats: &mut DispatchCompileStats,
 ) -> GraphNodeId {
@@ -915,7 +993,7 @@ fn compile_arm_sequence<TypeHandle: Clone + Eq>(
         return fallback;
     };
     let Some(first_question) = first.questions.first().cloned() else {
-        return outcome_node(first.arm, builder, stats);
+        return arm_leaf(first.arm, fail, builder, stats);
     };
 
     let shared_count = arms
@@ -924,7 +1002,7 @@ fn compile_arm_sequence<TypeHandle: Clone + Eq>(
         .count();
     if shared_count > 1 {
         stats.shared_prefix_tests += 1;
-        let after_shared = compile_arm_sequence(&arms[shared_count..], fallback, builder, stats);
+        let after_shared = compile_arm_sequence(&arms[shared_count..], fallback, fail, builder, stats);
         let stripped = arms[..shared_count]
             .iter()
             .map(|arm| ArmCompileState {
@@ -932,35 +1010,41 @@ fn compile_arm_sequence<TypeHandle: Clone + Eq>(
                 questions: &arm.questions[1..],
             })
             .collect::<Vec<_>>();
-        let on_match = compile_arm_sequence(&stripped, after_shared, builder, stats);
+        let on_match = compile_arm_sequence(&stripped, after_shared, fail, builder, stats);
         return test_node(first_question, on_match, after_shared, builder, stats);
     }
 
-    let on_miss = compile_arm_sequence(&arms[1..], fallback, builder, stats);
-    compile_single_arm(first, on_miss, builder, stats)
+    let on_miss = compile_arm_sequence(&arms[1..], fallback, fail, builder, stats);
+    compile_single_arm(first, on_miss, fail, builder, stats)
 }
 
 fn compile_single_arm<TypeHandle: Clone + Eq>(
     arm: &ArmCompileState<'_, TypeHandle>,
     on_miss: GraphNodeId,
+    fail: GraphNodeId,
     builder: &mut DispatchGraphBuilder<'_, TypeHandle>,
     stats: &mut DispatchCompileStats,
 ) -> GraphNodeId {
-    let mut current = outcome_node(arm.arm, builder, stats);
+    let mut current = arm_leaf(arm.arm, fail, builder, stats);
     for question in arm.questions.iter().rev() {
         current = test_node(question.clone(), current, on_miss, builder, stats);
     }
     current
 }
 
-fn outcome_node<TypeHandle: Clone + Eq>(
+/// Where an arm that has matched goes: its outcome, or the plan's fail.
+fn arm_leaf<TypeHandle: Clone + Eq>(
     arm: &DispatchArm<TypeHandle>,
+    fail: GraphNodeId,
     builder: &mut DispatchGraphBuilder<'_, TypeHandle>,
     stats: &mut DispatchCompileStats,
 ) -> GraphNodeId {
+    let ArmTarget::Outcome(outcome) = arm.target else {
+        return fail;
+    };
     stats.outcome_nodes += 1;
     builder.add_node(DispatchNode::Outcome {
-        outcome: arm.outcome,
+        outcome,
         evidence: arm.evidence.clone(),
     })
 }
@@ -1055,9 +1139,27 @@ impl<TypeHandle: Clone + Eq> DispatchMatrixBuilder<TypeHandle> {
             id,
             questions,
             evidence,
-            outcome: outcome_id,
+            target: ArmTarget::Outcome(outcome_id),
         });
         *self.outcome_uses.entry(outcome_id).or_default() += 1;
+        Ok(id)
+    }
+
+    /// An arm that ends the decision with no outcome when its questions hold.
+    pub(crate) fn add_miss_arm_questions(
+        &mut self,
+        questions: Vec<RegionQuestion<TypeHandle>>,
+    ) -> Result<ArmId, DispatchMatrixError> {
+        for question in &questions {
+            self.ensure_question_subjects(question)?;
+        }
+        let id = ArmId(self.arms.len() as u32);
+        self.arms.push(DispatchArm {
+            id,
+            questions,
+            evidence: EdgeEvidence::empty(),
+            target: ArmTarget::Miss,
+        });
         Ok(id)
     }
 
@@ -1165,6 +1267,7 @@ impl<'a, TypeHandle: Clone + Eq> DispatchGraphBuilder<'a, TypeHandle> {
         }
         let mut test_count = 0;
         let mut can_fail = false;
+        let mut winnable = BTreeSet::new();
         let mut in_degree = vec![0u32; self.nodes.len()];
         visit_reachable(&self.nodes, root, |_, node| match node {
             DispatchNode::Test { on_match, on_miss, .. } => {
@@ -1173,7 +1276,9 @@ impl<'a, TypeHandle: Clone + Eq> DispatchGraphBuilder<'a, TypeHandle> {
                 in_degree[on_miss.target.0 as usize] += 1;
             }
             DispatchNode::Fail => can_fail = true,
-            DispatchNode::Outcome { .. } => {}
+            DispatchNode::Outcome { outcome, .. } => {
+                winnable.insert(*outcome);
+            }
         });
         let joins = (0..self.nodes.len())
             .filter(|&index| in_degree[index] >= 2)
@@ -1187,6 +1292,7 @@ impl<'a, TypeHandle: Clone + Eq> DispatchGraphBuilder<'a, TypeHandle> {
             asked: self.asked,
             test_count,
             can_fail,
+            winnable,
             joins,
         })
     }
@@ -1336,6 +1442,7 @@ fn demand_for_region<TypeHandle>(
         Region::TupleArity(_) => DispatchDemand::TupleFields(BTreeMap::new()),
         Region::Type(ty) if literal_blind(ty) => DispatchDemand::Class,
         Region::Equal(ComparisonValue::Const(constant)) if !constant.is_atom() => DispatchDemand::Class,
+        Region::IntegerIn(_) => DispatchDemand::Class,
         Region::Equal(_)
         | Region::Type(_)
         | Region::MapKind

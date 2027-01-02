@@ -1,0 +1,11 @@
+#---
+# purpose: "a private clause does not join a public function, whatever stands between them: the function was defined as one kind, and the later clause says another"
+# expect: diagnostic
+#---
+defmodule Twice do
+  def f(1), do: :one
+  alias String, as: Text
+  defp f(2), do: Text.upcase("two")
+end
+
+def main(), do: dbg(Twice.f(1))

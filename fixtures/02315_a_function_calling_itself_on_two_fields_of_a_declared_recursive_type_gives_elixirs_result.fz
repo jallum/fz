@@ -1,8 +1,7 @@
 #---
 # purpose: an evaluator declared over a recursive type of tagged tuples calls itself on both operands of a node, and a tree built three levels deep evaluates to what Elixir gives
-# kind: run
 # oracle: self
-# oracle.stamp: e7233b7ca57f5203
+# oracle.stamp: 9f3821635862a3ad
 #---
 defmodule Main do
   @type expr :: {:num, integer()} | {:add, expr(), expr()} | {:mul, expr(), expr()}

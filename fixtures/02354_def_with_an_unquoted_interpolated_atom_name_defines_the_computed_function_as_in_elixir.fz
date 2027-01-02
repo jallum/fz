@@ -1,8 +1,7 @@
 #---
 # purpose: "def unquote(:\"call_#{name}\")(v) inside a quote defines the function whose name the interpolation builds, as in Elixir: for atom, integer and string values and for a name with two interpolations, and each is callable afterwards"
-# kind: run
 # oracle: self
-# oracle.stamp: 0216692df8b58446
+# oracle.stamp: fc8a258eace1acd4
 #---
 defmodule Gen do
   defmacro define(names) do

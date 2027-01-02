@@ -98,7 +98,7 @@ jobs:
       - name: Show how long the distiller's compile took
         if: always() && github.event_name == 'push'
         run: |
-          # The distiller test leaves its drive's wall time in cargo's per-test output directory; the drive limit is wall-clock.
+          # The distiller test leaves its drive's wall and CPU time in cargo's per-test output directory; the drive limit is CPU time.
           find target -name distiller_compile_drive_time.md -exec cat {} + >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'

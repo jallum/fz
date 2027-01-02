@@ -122,14 +122,14 @@ fn a_negated_type_test_is_the_question_for_the_complement_type_and_no_guard() {
 }
 
 #[test]
-fn an_or_of_type_tests_is_one_row_whose_guard_is_the_or() {
+fn an_or_of_type_tests_is_one_type_question_over_their_union() {
     let plan = planned().plan("either", 1);
 
-    assert_eq!(plan.guards.len(), 1, "the disjunction is the guard the row runs");
+    assert!(plan.guards.is_empty(), "is_integer(x) or is_binary(x) keeps no guard");
     assert_eq!(
         type_question_count(&plan),
-        0,
-        "neither is_integer(x) nor is_binary(x) is asked as a type of its own"
+        1,
+        "x is asked once, whether it is an integer or a binary"
     );
 }
 
@@ -167,15 +167,18 @@ fn a_spec_form_predicate_narrows_the_body_as_is_integer_does() {
 }
 
 #[test]
-fn a_negated_or_of_two_live_tests_stays_the_one_guard() {
+fn a_negated_or_of_two_type_tests_is_the_complement_of_their_union() {
     let plan = planned_from(1897).plan("shape", 1);
 
-    assert_eq!(
-        plan.guards.len(),
-        1,
-        "the or is one row's guard, and a not of it has no complements to ask"
+    assert!(
+        plan.guards.is_empty(),
+        "is_list(x) or is_map(x) is one type question, and not of it is its complement"
     );
-    assert_eq!(type_question_count(&plan), 0, "no complement is asked");
+    assert_eq!(
+        type_question_count(&plan),
+        1,
+        "x is asked once, whether it is neither a list nor a map"
+    );
 }
 
 #[test]
@@ -205,4 +208,52 @@ fn a_negated_conjunction_with_a_comparison_stays_the_one_guard() {
         "the comparison has no complement, so not (..) stays whole"
     );
     assert_eq!(type_question_count(&plan), 0, "no type question is lifted");
+}
+
+/// Helpers whose clauses ask an atom literal, a cons cell and a function's
+/// arity, each negated in a guard.
+const NEGATIONS: &str = r#"
+def ok?(:ok), do: true
+def ok?(_), do: false
+
+def nonempty?([_ | _]), do: true
+def nonempty?(_), do: false
+
+def not_ok(x) when not ok?(x), do: :other
+def not_ok(_), do: :ok
+
+def empty_or_other(l) when not nonempty?(l), do: :not_cons
+def empty_or_other(_), do: :cons
+
+def not_pair_fun(f) when not is_function(f, 2), do: :other
+def not_pair_fun(_), do: :pair
+
+def main() do
+  {not_ok(:ok), not_ok(1), empty_or_other([]), empty_or_other([1]),
+   not_pair_fun(fn a, _ -> a end), not_pair_fun(1)}
+end
+"#;
+
+fn planned_negations() -> Planned {
+    let drive = Drive::source("negations.fz", NEGATIONS);
+    let plans = EntryDispatchCapture::new();
+    plans.install(drive.telemetry());
+    Planned {
+        settled: drive.settle(),
+        plans,
+    }
+}
+
+/// A run-time type test can ask for every value but one atom, every value but
+/// a non-empty list, and every value but the functions of two arguments, so
+/// `not` of an equality with an atom, of a cons test and of a function's
+/// arity is the one type question of the complement.
+#[test]
+fn a_negated_atom_equality_cons_or_arity_test_is_the_question_for_the_complement_type_and_no_guard() {
+    let planned = planned_negations();
+    for name in ["not_ok", "empty_or_other", "not_pair_fun"] {
+        let plan = planned.plan(name, 1);
+        assert!(plan.guards.is_empty(), "{name}/1 keeps no guard");
+        assert_eq!(type_question_count(&plan), 1, "{name}/1 asks the complement type");
+    }
 }

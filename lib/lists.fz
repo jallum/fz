@@ -18,6 +18,8 @@ defmodule :lists do
 
   @doc """
   Returns the elements of `list` in reverse order, followed by `tail`.
+  An empty `list` returns `tail` itself. With a non-empty `list` and a
+  scalar `tail`, the result is an improper list ending in that scalar.
 
   ## Examples
 
@@ -26,7 +28,7 @@ defmodule :lists do
 
   """
   @spec reverse([], u) :: u when u: var
-  @spec reverse(nonempty_list(t), u) :: nonempty_maybe_improper_list(t, u) when t: var, u: var
+  @spec reverse(nonempty_list(t), u) :: non_empty_list(t, u) when t: var, u: var
   def reverse([], tail), do: tail
   def reverse([head | rest], tail), do: reverse(rest, [head | tail])
 

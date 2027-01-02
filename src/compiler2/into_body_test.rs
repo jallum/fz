@@ -36,6 +36,12 @@ fn a_recursive_list_tail_call_is_derived_into_the_open_tail() {
     assert!(recipes.contains(&FieldRecipe::ListTail), "{recipes:?}");
 }
 
+#[test]
+fn a_protocol_call_back_to_its_own_implementation_fills_the_open_tail() {
+    let recipes = into_needs(&needs_of_fixture(2490));
+    assert!(recipes.contains(&FieldRecipe::ListTail), "{recipes:?}");
+}
+
 /// A tuple field, like a list tail, is written by the callee.
 #[test]
 fn a_recursive_tuple_field_call_is_derived_into_the_open_field() {
@@ -74,6 +80,14 @@ fn a_field_no_destination_can_name_is_never_a_site() {
     );
 }
 
+/// A call that never returns writes nothing, so no executable of a program
+/// whose constructors only wait for such calls builds into a field.
+#[test]
+fn a_call_that_never_returns_is_given_no_field_to_write() {
+    let recipes = into_needs(&needs_of_fixture(2428));
+    assert!(recipes.is_empty(), "{recipes:?}");
+}
+
 /// An executable derived to build into a field returns nothing: every path
 /// ends in a fill, and it takes the destination as one more input.
 #[test]
@@ -93,7 +107,7 @@ fn a_derived_body_ends_every_path_in_a_fill_and_takes_the_destination() {
         };
         assert!(
             entries
-                .iter()
+                .values()
                 .any(|entry| entry.steps.iter().any(|step| matches!(step, BackendStep::Fill { .. }))),
             "a derived body fills the destination"
         );

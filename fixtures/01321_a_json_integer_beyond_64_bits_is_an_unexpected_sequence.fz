@@ -1,6 +1,5 @@
 #---
 # purpose: integers are 64-bit, so a JSON integer past either end is an unexpected sequence at the number's offset, and the 64-bit ends themselves decode
-# kind: run
 #---
 #
 # Elixir decodes these as big integers; fz has none. The scan still reads

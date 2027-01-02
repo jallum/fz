@@ -14,7 +14,6 @@ use every_door::on_every_door;
 
 const CALLS: &str = r#"
 defmodule M do
-  @spec take(term(), (term(), map() -> iodata())) :: iodata()
   def take(x, _f) when is_binary(x), do: x
   def take(_x, f), do: f.(1, %{})
 
@@ -66,7 +65,7 @@ def spawned(value) do
       {:DOWN, ^ref, :process, ^pid, reason} -> {:spawned, reason}
     end
   rescue
-    _error -> :refused
+    _error in ArgumentError -> :refused
   end
 end
 
@@ -203,7 +202,8 @@ fn mapping_a_list_that_arrived_in_a_message_with_an_atom_raises_badfun_for_the_a
 
 /// A value the compiler has typed as a number, and a function it has typed as
 /// taking one argument that is called with two, raise too: they are rescued
-/// where they were once a fault of the compiler or of the process.
+/// where they were once a fault of the compiler or of the process. `M.take/2`
+/// has no callback contract, so the test reaches the invocation itself.
 #[test]
 fn a_call_the_compiler_can_see_is_wrong_raises_instead_of_faulting() {
     prints(
@@ -274,12 +274,9 @@ fn calling_one_of_two_functions_of_different_arities_raises_badarity_for_the_one
     );
 }
 
-/// A function value reaches the runtime without a compiled call when a process
-/// is spawned from it. A function of no arguments that arrived in a message
-/// runs and ends normally; a value that is no function, or a function that
-/// takes an argument, is refused by the caller with an error it can rescue,
-/// and nothing is started. (Elixir refuses with `ArgumentError`; fz's refusal
-/// is the spawn function's own parameter check, the same on every door.)
+/// A zero-argument callback received in a message runs under a monitor and
+/// ends normally. With any other received value, `spawn_monitor/1` raises
+/// `ArgumentError` in the caller, so the test can continue without a child.
 #[test]
 fn spawning_a_value_that_arrived_in_a_message_runs_a_function_of_no_arguments_and_refuses_the_rest() {
     prints(

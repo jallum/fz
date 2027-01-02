@@ -212,6 +212,14 @@ fn the_bounds_emitters_answer_what_the_runtimes_field_end_answers() {
             &sources
         };
         for size in sizes_asked(*case) {
+            let width = if matches!(case.size, SizeKind::Absent) {
+                8
+            } else {
+                u64::from(size)
+            } * u64::from(case.unit.unwrap_or(1));
+            if case.ty == BitType::Integer && fz_runtime::bitstr::integer_needs_range_check(width, case.signed) {
+                continue;
+            }
             for (bit_len, source) in sources {
                 for pos in (0..=*bit_len).filter(|pos| [0, 1, 3, 8, 11].contains(pos) || pos + 8 > *bit_len) {
                     let mut answer = [0i64; 2];

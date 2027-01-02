@@ -35,19 +35,23 @@
 //! (`function`, `module`, `lowered_body`, `backend_program`, ...) plus the
 //! raw capture accessors for a test that needs to walk every record.
 
+use super::WalkOutcome;
 use super::artifact::NativeProgram;
+use super::callsite_dispatch::CallDestinations;
 use super::drive::{DependencyKey, JobEffects};
 use super::dump::DumpStage;
 use super::pull::{ProductKey, ProductSettlement, ProductValue};
+use super::semantic::ReturnEvidence;
+use super::world::ConcludedReturn;
 use super::{
     ActivationKey, BackendProgram, CallSiteKey, CallSiteSummary, CodeSubmission, Compiler2, ExecutableNeed, FactKey,
-    FunctionId, FunctionRef, Job, LoweredBody, ModuleId, RootId, RootSubmission, Ty, World,
+    FunctionId, FunctionRef, Job, LoweredBody, ModuleId, PathResult, RootId, RootSubmission, Ty, World,
 };
 use crate::dispatch_matrix::pattern::{PatternDispatchPlan, PatternGuardDispatch};
 use crate::exec::runtime::DbgCapture;
 use crate::fast_hash::{HashMap, HashSet};
 use crate::modules::identity::ModuleName;
-use crate::telemetry::{ConfiguredTelemetry, Value};
+use crate::telemetry::{Capture, ConfiguredTelemetry, Event, EventKind, Value};
 use fz_engine::{AppliedStep, DriveOutcome};
 use std::cell::RefCell;
 use std::env;
@@ -391,6 +395,49 @@ impl Settled {
     pub(crate) fn dbg(&self) -> &DbgCapture {
         &self.captures.dbg
     }
+
+    /// The input types `Main.<name>/1` is keyed at, one displayed row per
+    /// analysed activation: where what a caller's pattern proved shows.
+    pub(crate) fn rows_keyed_at(&self, name: &str) -> std::collections::BTreeSet<String> {
+        self.rows_of_arity_keyed_at(name, 1)
+    }
+
+    /// The input types `Main.<name>/<arity>` is keyed at, as `rows_keyed_at`.
+    pub(crate) fn rows_of_arity_keyed_at(&self, name: &str, arity: u64) -> std::collections::BTreeSet<String> {
+        let function = function_id_in_module(self.functions(), self.modules(), "Main", name, arity);
+        let world = self.world();
+        self.return_types()
+            .records_for_function(self.root(), function)
+            .into_iter()
+            .filter(|record| world.activation_analysis(&record.activation).is_some())
+            .filter_map(|record| {
+                let inputs = world.activation_input_types(&record.activation)?;
+                Some(
+                    inputs
+                        .iter()
+                        .map(|ty| self.compiler().display_ty_for_test(*ty))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            })
+            .collect()
+    }
+
+    /// Asserts each of `helpers` is keyed at exactly one row, `expected`.
+    pub(crate) fn assert_keyed_only_at(&self, helpers: &[&str], expected: &str, intent: &str) {
+        let wrong: Vec<String> = helpers
+            .iter()
+            .filter_map(|helper| {
+                let rows = self.rows_keyed_at(helper);
+                (rows != std::collections::BTreeSet::from([expected.to_string()]))
+                    .then(|| format!("{helper}/1 is keyed at {rows:?}"))
+            })
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "{intent}: each helper is keyed at exactly ({expected}), but {wrong:?}"
+        );
+    }
 }
 
 pub(crate) fn output_facts(effects: &JobEffects) -> OutputFacts {
@@ -497,6 +544,12 @@ pub(crate) struct ModuleCapture {
 
 pub(crate) struct CallsiteCapture {
     defs: CallsiteDefs,
+}
+
+/// Every routing decision lowering takes: the executable a callsite sits in,
+/// and where its calls go.
+pub(crate) struct CallsiteRouteCapture {
+    routes: Rc<RefCell<Vec<(crate::compiler2::ExecutableKey, CallDestinations)>>>,
 }
 
 pub(crate) struct ReturnTypeCapture {
@@ -875,6 +928,28 @@ impl CallsiteCapture {
     }
 }
 
+impl CallsiteRouteCapture {
+    pub(crate) fn new() -> Self {
+        Self {
+            routes: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    pub(crate) fn install(&self, telemetry: &ConfiguredTelemetry) {
+        let routes = Rc::clone(&self.routes);
+        telemetry.attach_raw_event3::<crate::compiler2::World, crate::compiler2::ExecutableKey, CallDestinations, _>(
+            &["fz", "compiler2", "callsite", "routed"],
+            move |_, _, _, _, executable, destinations| {
+                routes.borrow_mut().push((executable.clone(), destinations.clone()));
+            },
+        );
+    }
+
+    pub(crate) fn all(&self) -> Vec<(crate::compiler2::ExecutableKey, CallDestinations)> {
+        self.routes.borrow().clone()
+    }
+}
+
 impl ReturnTypeCapture {
     pub(crate) fn new() -> Self {
         Self {
@@ -887,7 +962,10 @@ impl ReturnTypeCapture {
         telemetry.attach_raw_event2::<crate::compiler2::World, ActivationKey, _>(
             &["fz", "compiler2", "return_type", "defined"],
             move |_, _, _, world, activation| {
-                let Some(return_ty) = world.activation_return_evidence(activation) else {
+                let Some(return_ty) = world
+                    .activation_return_evidence(activation)
+                    .and_then(PathResult::value_so_far)
+                else {
                     return;
                 };
                 defs.borrow_mut().push(ReturnTypeRecord {
@@ -929,12 +1007,11 @@ impl ReturnTypeCapture {
             .collect()
     }
 
-    /// The distinct activation keys under `root_id` that ever earned a settled
-    /// (`Some`) return through `return_type.defined`. Intersecting this with the
-    /// `activation_analysis.defined` keys keeps only converged activations —
-    /// mid-convergence intermediates that never settle a return drop out — a
-    /// telemetry-only stand-in for `world.activation_return(..).is_some()` where
-    /// the test drives through `Compiler2` and has no direct `World` handle.
+    /// The distinct activation keys under `root_id` whose return ever had a
+    /// value, by `return_type.defined`; [`ReturnTypeCapture::install`] keeps no
+    /// other answer. Intersecting this with the `activation_analysis.defined`
+    /// keys drops the mid-convergence activations that never got one. It serves
+    /// a test that drives through `Compiler2` and has no `World` to ask.
     pub(crate) fn settled_activations(&self, root_id: crate::compiler2::RootId) -> HashSet<ActivationKey> {
         self.defs
             .borrow()
@@ -1412,6 +1489,18 @@ pub(crate) fn named_module_id(world: &crate::compiler2::World, modules: &[Module
         .unwrap_or_else(|| panic!("indexed module `{name}`"))
 }
 
+/// Runs on a thread with the stack the `fz2` binary's main thread has: a body
+/// of a thousand terms nests that deep in the front end, more than a test
+/// thread's default stack holds.
+pub(crate) fn on_compiler_stack<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(work)
+        .expect("spawn the compiling thread")
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 /// Runs `work` on a thread with the stack Rust gives a spawned thread
 /// (2 MiB), for a test that pins how deep a walk of the compiler goes.
 pub(crate) fn on_a_small_stack<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
@@ -1438,8 +1527,61 @@ pub(crate) fn settle_only(world: &mut World, tel: &ConfiguredTelemetry, fact: &F
     }
 }
 
+/// The type a settled program concluded that `activation` returns: all of it,
+/// or the test fails naming what is left open.
+pub(crate) fn concluded_value(world: &mut World, activation: &ActivationKey) -> Ty {
+    match world.conclude_return(&ConfiguredTelemetry::new(), activation) {
+        Ok(ConcludedReturn::Value(ty)) => ty,
+        other => panic!("a settled return should have a whole value: {other:?}"),
+    }
+}
+
+/// Records each semantic walk of `tel` in `walks`: the activation it walked, how
+/// many entries it visited, and the kind and the reason of the answer it came to.
+pub(crate) fn capture_semantic_walks(tel: &ConfiguredTelemetry, walks: &Capture) {
+    let recorder = walks.handler();
+    tel.attach_raw_event3::<ActivationKey, ReturnEvidence, WalkOutcome, _>(
+        &["fz", "compiler2", "semantic", "walk"],
+        move |name, span_id, parent_span_id, activation, evidence, walked| {
+            let (kind, why) = answered_kind(evidence);
+            recorder.handle(&Event {
+                name,
+                kind: EventKind::Event,
+                measurements: &crate::measurements! { entries_walked: walked.entries_walked, scope_bindings: walked.scope_bindings },
+                metadata: &crate::metadata! {
+                    function_id: u64::from(activation.function.as_u32()),
+                    root_id: u64::from(activation.root.as_u32()),
+                    arrow: u64::from(activation.arrow.as_u32()),
+                    return_kind: kind.to_string(),
+                    return_why: why.to_string(),
+                    return_withheld: walked.withheld,
+                },
+                span_id,
+                parent_span_id,
+            });
+        },
+    );
+}
+
+/// The kind and the reason of a walk's answer. Of a function that answers row by
+/// row, whether any row gave a value and whether any is open.
+fn answered_kind(evidence: &ReturnEvidence) -> (&'static str, &'static str) {
+    let rows = match evidence {
+        ReturnEvidence::Whole(answer) => return answer.kind(),
+        ReturnEvidence::Guarded(rows) => rows,
+    };
+    let answers = || rows.iter().map(|(_, answer)| *answer);
+    let given = answers()
+        .find_map(PathResult::value_so_far)
+        .map_or_else(|| answers().next().unwrap_or(PathResult::NO_PATH), PathResult::Value);
+    answers()
+        .filter_map(PathResult::open)
+        .fold(given, PathResult::left_open)
+        .kind()
+}
+
 /// The `entries_walked` each captured walk event reports.
-pub(crate) fn entries_walked(walks: &crate::telemetry::Capture) -> Vec<u64> {
+pub(crate) fn entries_walked(walks: &Capture) -> Vec<u64> {
     walks
         .events()
         .iter()

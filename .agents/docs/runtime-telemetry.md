@@ -96,6 +96,14 @@ process marked shared (see [any-value](any-value.md), "Shared Lists, Structs
 And Binaries"). `binaries_shared` and `old_targets_copied` are memory counters:
 a program that does not count memory (see [Counting](#counting)) writes the
 string `"disabled"` for both, not a zero.
+`write_line` renders the process's continuation region after them, always,
+because the region counts as it goes: `region_peak_chunks` and
+`region_peak_bytes` (the most chunks and bytes the region held at once in this
+life) and `region_live_bytes` (the bytes of frames still live at the exit, zero
+for a process that returned through every frame it pushed). A process that never
+pushed a frame reports zero for all three. `continuation_allocs` and
+`continuation_bytes` of the allocation statistics count the frames compiled code
+builds, wherever they are placed.
 `old_targets_copied` counts the
 writes in place that found their target in an old block and went to a copy: a
 list cell, a struct or a body frame a collection had kept
@@ -519,13 +527,17 @@ major collection's from-space is every block (`Heap::next_generation`):
 - `live_bytes`: bytes the heap holds once the pass finished: what earlier
   collections kept (old bytes a minor pass left) plus what this
   pass copied, so after a major pass it equals `copied_bytes`; dead old data a
-  minor pass cannot see is included until a major pass reclaims it;
+  minor pass cannot see is included until a major pass reclaims it. The bytes of
+  the process's live continuation frames, as they stand when the pass runs
+  (`Region::live_bytes`), are added to it;
 - `young_bytes`: bytes the heap allocated or received since its previous collection, by
   fill (`Heap::young_bytes`): what `Heap::should_gc` compared with the budget
   when the collection became due. A process runs its whole quantum before the
   boundary asks, so it can be many times `young_budget`;
-- `young_budget`: the young bytes at which the collection was due: the old
-  bytes, at most the largest pooled block and at least `BUDGET_FLOOR` (4096);
+- `young_budget`: the young bytes at which the collection was due: three times
+  the last minor collection's work (bytes copied plus frame bytes walked outside
+  the heap), at least an eighth of the old bytes and at least `BUDGET_FLOOR`
+  (4096);
 - `received_bytes`: the bytes of `young_bytes` that receives brought in, the fill of
   the gift blocks `Heap::graft` parked since the previous collection;
 - `young_binary_bytes`: capacity of the shared binary buffers the heap made or received since
@@ -558,6 +570,14 @@ major collection's from-space is every block (`Heap::next_generation`):
   left adds no block.
 - `open_holes`: destinations whose field was still open when the pass finished,
   the length of the list the next minor pass reads first (`Heap::open_holes`);
+- `root_frames`: frames of the process's continuation region the pass walked as
+  roots and forwarded the slots of. A major pass walks every live frame; a minor
+  pass walks only the frames no earlier pass walked, so beneath a deep stack it
+  counts the frames pushed since the last pass;
+- `root_frames_passed_over`: frames a minor pass read and skipped because an
+  earlier pass had walked them. The walk goes from the newest chunk and stops
+  after the first chunk that held a walked frame, so this is bounded by one
+  chunk's frames however deep the stack;
 - `stub_visits`: off-heap chain links the pass followed. Every BinRef and resource
   stub on a chain the pass examines is visited once by the sweep (a view is not on a chain): the young chain for
   a minor pass, the young and old chains for a major pass. Summed by `generation`, it
@@ -571,7 +591,10 @@ major collection's from-space is every block (`Heap::next_generation`):
   had returned (pooled and exact blocks, heaps and gift segments) plus the bytes
   of every off-heap binary block not yet freed (`bits::shared_bin_alloc_with`
   adds the whole block, header + capacity + 1; `shared_bin_destructor_heap`
-  subtracts it); idle bytes are
+  subtracts it) and the bytes of every chunk a process's continuation region holds
+  (a pooled chunk is a block like any other; a shell's first chunk counts through
+  `embedded_chunk_allocated` and `embedded_chunk_freed`; live or retained alike);
+  idle bytes are
   the capacity of the blocks resting in the pool's free lists. The pool owns
   the counters (`Footprint` in `runtime/src/heap/block_pool.rs`), so the
   runtime reads one authority. `Footprint.peak_in_use_bytes`, rendered on

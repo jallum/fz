@@ -127,21 +127,6 @@ enum ExternOption {
     Reads(Stored),
 }
 
-enum StructName {
-    Path(Vec<String>),
-    /// `__MODULE__` and the `.Upper` segments after it, if any.
-    EnclosingModule(Vec<String>),
-    /// A variable (`%module{}`), `_` or a pinned variable (`%^module{}`): the
-    /// quoted form Elixir reads, which only a pattern can use.
-    Binder(StructBinder),
-}
-
-enum StructBinder {
-    Variable(String),
-    Underscore,
-    Pinned(String),
-}
-
 struct BlockEnd {
     body: Stored,
     /// Where the last body line ends.
@@ -244,7 +229,7 @@ impl<'t> FrontDoorParser<'t> {
     /// any expression, as in Elixir.
     fn parse_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
         match self.peek() {
-            Tok::At => self.parse_attribute_item(module_path),
+            Tok::At if self.at_attribute_value(2) => self.parse_attribute_item(module_path),
             Tok::Alias => self.parse_alias(),
             Tok::Import => self.parse_import_like("import", Tok::Import),
             Tok::Require => self.parse_import_like("require", Tok::Require),
@@ -256,6 +241,13 @@ impl<'t> FrontDoorParser<'t> {
             Tok::Defmacro => self.parse_defmacro_item(module_path),
             _ => Ok(self.parse_expr(module_path, &[])?.root),
         }
+    }
+
+    /// Whether the token at `offset`, which follows `@name`, begins a value the
+    /// attribute is set to. It does where it would begin the argument of a call
+    /// to `name`, with parentheses or without; otherwise `@name` is read.
+    fn at_attribute_value(&self, offset: usize) -> bool {
+        self.starts_no_parens_arg_at(offset) || (*self.peek_at(offset) == Tok::LParen && !self.space_before_at(offset))
     }
 
     /// `@name value`. A type or spec attribute holds its tokens, read by the
@@ -296,25 +288,6 @@ impl<'t> FrontDoorParser<'t> {
         let kw = self.parse_defmacro_body(module_path)?;
         let meta = self.meta(start.merge(self.prev_span()))?;
         Ok(self.builder.call("defmacro", &meta, &[head, kw]))
-    }
-
-    fn parse_protocol_body_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
-        match self.peek() {
-            Tok::At => self.parse_attribute_item(module_path),
-            Tok::Ident(name) if name == "def" => self.parse_item_macro_call(module_path),
-            other => self.err(format!(
-                "compiler2 quoted front door expected protocol callback or attribute, got {:?}",
-                other
-            )),
-        }
-    }
-
-    fn parse_item_macro_call(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
-        let expr = self.parse_expr(module_path, &[])?;
-        if !self.builder.root(expr.root).cursor().trusted_builder_ast_call()? {
-            return self.err("expected an item-level macro call");
-        }
-        Ok(expr.root)
     }
 
     /// `alias`, `import`, `require` and `defmacro` where an expression stands,
@@ -537,12 +510,7 @@ impl<'t> FrontDoorParser<'t> {
         let meta = self.meta(start)?;
         let alias = self.builder.alias(&meta, &segments_ref(&name_path));
         self.expect(&Tok::Do, "`do`")?;
-        self.skip_newlines();
-        let mut items = Vec::new();
-        while !self.peek_is(&Tok::End) {
-            items.push(self.parse_protocol_body_item(module_path)?);
-            self.require_newline_or_terminator(&[Tok::End], "unexpected protocol item without a newline")?;
-        }
+        let items = self.parse_items_until(&[Tok::End], module_path, Self::parse_item)?;
         self.expect(&Tok::End, "`end`")?;
         let span = start.merge(self.prev_span());
         let body_meta = self.meta(span)?;
@@ -639,10 +607,10 @@ impl<'t> FrontDoorParser<'t> {
             return self.err("expected extern return type after `::`");
         }
         let ret = token_payload::encode_tokens(&self.builder, ret)?;
-        let option = if self.eat(&Tok::Comma) {
-            Some(self.parse_extern_option(&abi)?)
+        let (borrows, option) = if self.eat(&Tok::Comma) {
+            self.parse_extern_options(&abi)?
         } else {
-            None
+            (false, None)
         };
         let mut constraints = Vec::new();
         if self.eat(&Tok::When) {
@@ -682,6 +650,9 @@ impl<'t> FrontDoorParser<'t> {
         if !constraints.is_empty() {
             entries.push((self.builder.atom("when"), self.builder.list(&constraints)));
         }
+        if borrows {
+            entries.push((self.builder.atom("borrows"), self.builder.bool(true)));
+        }
         match option {
             Some(ExternOption::Raises {
                 exception,
@@ -708,20 +679,48 @@ impl<'t> FrontDoorParser<'t> {
         ))
     }
 
-    /// The one option an extern may carry after its return type: `raises:`
+    /// What an extern says after its return type: `borrows: true`, when what it
+    /// is given comes back at most in its result, or one other option. One that
+    /// borrows can still fail, so `raises:` may follow it. `projects:` and
+    /// `reads:` already say as much, and `delivers:` says the opposite.
+    fn parse_extern_options(&mut self, abi: &str) -> Result<(bool, Option<ExternOption>), FrontDoorError> {
+        self.skip_newlines();
+        if !matches!(self.peek(), Tok::KwKey(key) if key == "borrows") {
+            return Ok((false, Some(self.parse_extern_option(abi)?)));
+        }
+        self.advance();
+        if !self.eat(&Tok::True) {
+            let got = describe_token(self.bump());
+            return self.err(format!(
+                "`borrows:` takes `true`: an extern that does not say so may keep or pass on what it is given, got {got}"
+            ));
+        }
+        if !self.eat(&Tok::Comma) {
+            return Ok((true, None));
+        }
+        self.skip_newlines();
+        match self.bump() {
+            Tok::KwKey(key) if key == "raises" => Ok((true, Some(self.parse_extern_raises(abi)?))),
+            other => Err(self.error(format!(
+                "only `raises:` goes with `borrows: true`, got {}",
+                describe_token(other)
+            ))),
+        }
+    }
+
+    /// The one option an extern may carry besides `borrows:`: `raises:`
     /// for a result that can fail, `delivers:` for a call that hands its
     /// argument to the nearest handler, `projects:` for a call that reads
     /// one property of its argument and nothing else, or `reads:` for a call
     /// that lists the keys, values or entries of its map.
     fn parse_extern_option(&mut self, abi: &str) -> Result<ExternOption, FrontDoorError> {
-        self.skip_newlines();
         match self.bump() {
             Tok::KwKey(key) if key == "raises" => self.parse_extern_raises(abi),
             Tok::KwKey(key) if key == "delivers" => self.parse_extern_delivers(),
             Tok::KwKey(key) if key == "projects" => self.parse_extern_projects(),
             Tok::KwKey(key) if key == "reads" => self.parse_extern_reads(),
             other => Err(self.error(format!(
-                "expected `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got {}; an extern takes one of them",
+                "expected `borrows:`, `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got {}",
                 describe_token(other)
             ))),
         }
@@ -950,24 +949,8 @@ impl<'t> FrontDoorParser<'t> {
             // none of the arms below match it and the loop falls through
             // to `break`, handing the boundary to the caller's
             // `skip_newlines` (the block/`eoe` layer).
-            if self.peek_is(&Tok::LParen) && !self.space_before_at(0) {
-                lhs = self.finish_call(lhs, module_path, scope)?;
-                continue;
-            }
-            if self.peek_is(&Tok::Dot) && self.peek_is_at(1, &Tok::LParen) {
-                lhs = self.finish_closure_call(lhs, module_path, scope)?;
-                continue;
-            }
-            if self.peek_is(&Tok::Dot) && self.names_enclosing_module(&lhs) && self.dot_then_upper() {
-                lhs = self.finish_enclosing_module_alias(lhs)?;
-                continue;
-            }
-            if self.peek_is(&Tok::Dot) {
-                lhs = self.finish_remote_target(lhs)?;
-                continue;
-            }
-            if self.peek_is(&Tok::LBrack) && !self.space_before_at(0) {
-                lhs = self.finish_bracket_access(lhs, module_path, scope)?;
+            if self.postfix_follows() {
+                lhs = self.finish_postfix(lhs, module_path, scope)?;
                 continue;
             }
             if self.peek_is(&Tok::Eq) {
@@ -1060,6 +1043,30 @@ impl<'t> FrontDoorParser<'t> {
             lhs = ParsedExpr::plain(self.builder.call(op, &meta, &[lhs.root, rhs.root]), span);
         }
         Ok(lhs)
+    }
+
+    /// Whether a call, a dot or a bracket access applies to what was just read.
+    fn postfix_follows(&self) -> bool {
+        match self.peek() {
+            Tok::Dot => true,
+            Tok::LParen | Tok::LBrack => !self.space_before_at(0),
+            _ => false,
+        }
+    }
+
+    fn finish_postfix(
+        &mut self,
+        lhs: ParsedExpr<'t>,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<ParsedExpr<'t>, FrontDoorError> {
+        match self.peek() {
+            Tok::LParen => self.finish_call(lhs, module_path, scope),
+            Tok::LBrack => self.finish_bracket_access(lhs, module_path, scope),
+            _ if self.peek_is_at(1, &Tok::LParen) => self.finish_closure_call(lhs, module_path, scope),
+            _ if self.names_enclosing_module(&lhs) && self.dot_then_upper() => self.finish_enclosing_module_alias(lhs),
+            _ => self.finish_remote_target(lhs),
+        }
     }
 
     fn parse_prefix(&mut self, module_path: &[String], scope: &[String]) -> Result<ParsedExpr<'t>, FrontDoorError> {
@@ -1176,7 +1183,7 @@ impl<'t> FrontDoorParser<'t> {
                 Ok(ParsedExpr::direct_name(root, start, Cow::Borrowed("defstruct")))
             }
             other => Err(FrontDoorError::syntax(
-                format!("unsupported expression prefix in compiler2 front door: {:?}", other),
+                format!("expected an expression, got {:?}", other),
                 start,
             )),
         }
@@ -1224,7 +1231,7 @@ impl<'t> FrontDoorParser<'t> {
             segments.push(match piece {
                 StringPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
                 StringPiece::Interpolation(tokens) => {
-                    let value = self.parse_embedded_expr(tokens, module_path, scope)?;
+                    let value = self.parse_interpolation(tokens, module_path, scope)?;
                     let text = self.interpolation_to_string(value, &meta);
                     let binary = self.builder.user_variable("binary", &meta);
                     self.builder.call("::", &meta, &[text, binary])
@@ -1266,8 +1273,9 @@ impl<'t> FrontDoorParser<'t> {
             .call_callee(callee, &meta, &[name, self.builder.atom("utf8")]))
     }
 
-    /// The expression a `#{...}` holds, read from its own tokens.
-    fn parse_embedded_expr(
+    /// The block a `#{...}` holds, read from its own tokens. An empty one is
+    /// an empty block, whose value is `nil`.
+    fn parse_interpolation(
         &mut self,
         tokens: &'t [Token],
         module_path: &[String],
@@ -1276,9 +1284,22 @@ impl<'t> FrontDoorParser<'t> {
         let mut inner = FrontDoorParser::building_into(tokens, self.builder.clone());
         inner.emit_type_payloads = self.emit_type_payloads;
         inner.allow_extern_symbol_folding = self.allow_extern_symbol_folding;
-        let expr = inner.parse_expr(module_path, scope)?;
-        inner.expect(&Tok::Eof, "the end of the interpolation")?;
-        Ok(expr.root)
+        let block = inner.parse_interpolated_block(module_path, scope);
+        self.warnings.append(&mut inner.warnings);
+        block
+    }
+
+    fn parse_interpolated_block(&mut self, module_path: &[String], scope: &[String]) -> Result<Stored, FrontDoorError> {
+        self.skip_eoe()?;
+        let block = self.parse_block_lines(
+            None,
+            &[Tok::Eof],
+            "unexpected token in an interpolation",
+            None,
+            module_path,
+            scope,
+        )?;
+        Ok(block.body)
     }
 
     fn parse_prefix_operator(
@@ -1565,67 +1586,46 @@ impl<'t> FrontDoorParser<'t> {
         scope: &[String],
         start: Span,
     ) -> Result<ParsedExpr<'t>, FrontDoorError> {
-        let name = self.parse_struct_name()?;
+        let name = self.parse_struct_name(module_path, scope)?;
         self.expect(&Tok::LBrace, "`{`")?;
         let entries = self.parse_map_entries(module_path, scope, false)?;
         self.expect(&Tok::RBrace, "`}`")?;
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        let alias = match name {
-            StructName::Path(path) => self.builder.alias(&meta, &segments_ref(&path)),
-            StructName::Binder(binder) => self.struct_binder_node(binder, &meta),
-            StructName::EnclosingModule(rest) => {
-                let module = self.builder.user_variable(ENCLOSING_MODULE, &meta);
-                if rest.is_empty() {
-                    module
-                } else {
-                    self.enclosing_module_alias(&meta, module, &rest)
-                }
-            }
-        };
         let map = self.builder.call("%{}", &meta, &entries);
-        Ok(ParsedExpr::plain(self.builder.call("%", &meta, &[alias, map]), span))
+        Ok(ParsedExpr::plain(
+            self.builder.call("%", &meta, &[name.root, map]),
+            span,
+        ))
     }
 
-    fn struct_binder_node(&self, binder: StructBinder, meta: &QuotedSourceMetadata) -> Stored {
-        match binder {
-            StructBinder::Variable(name) => self.builder.user_variable(&name, meta),
-            StructBinder::Underscore => self.builder.user_variable("_", meta),
-            StructBinder::Pinned(name) => {
-                let variable = self.builder.user_variable(&name, meta);
-                self.builder.call("^", meta, &[variable])
-            }
-        }
-    }
-
-    /// The struct a `%Name{}` names: a module path, `__MODULE__` for the
-    /// module the expression stands in, or, in a pattern, a variable, `_` or a
-    /// pin that stands for the module.
-    fn parse_struct_name(&mut self) -> Result<StructName, FrontDoorError> {
+    /// The expression between `%` and `{`. Any operand is read, as Elixir reads
+    /// it: which ones name a struct is known only once macros and `unquote` have
+    /// run. An operand ends where its dots and calls do, so the `{` after it is
+    /// the struct's own even when a space stands before it.
+    fn parse_struct_name(
+        &mut self,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<ParsedExpr<'t>, FrontDoorError> {
+        let start = self.cur_span();
         match self.peek() {
-            Tok::Underscore => {
-                self.advance();
-                return Ok(StructName::Binder(StructBinder::Underscore));
-            }
+            Tok::LParen => return Err(FrontDoorError::syntax("expected %{ to define a map, got: %(", start)),
+            Tok::LBrack => return Err(FrontDoorError::syntax("expected %{ to define a map, got: %[", start)),
             Tok::Caret => {
                 self.advance();
-                return match self.bump() {
-                    Tok::Ident(name) => Ok(StructName::Binder(StructBinder::Pinned(name.clone()))),
-                    other => self.err(format!("expected a variable after `^`, got {:?}", other)),
-                };
-            }
-            Tok::Ident(name) if name != ENCLOSING_MODULE => {
-                let name = name.clone();
-                self.advance();
-                return Ok(StructName::Binder(StructBinder::Variable(name)));
+                let pinned = self.parse_struct_name(module_path, scope)?;
+                let span = start.merge(pinned.span);
+                let meta = self.meta(span)?;
+                return Ok(ParsedExpr::plain(self.builder.call("^", &meta, &[pinned.root]), span));
             }
             _ => {}
         }
-        if matches!(self.peek(), Tok::Ident(name) if name == ENCLOSING_MODULE) {
-            self.advance();
-            return Ok(StructName::EnclosingModule(self.parse_dotted_upper_segments()?));
+        let mut name = self.parse_prefix(module_path, scope)?;
+        while self.postfix_follows() {
+            name = self.finish_postfix(name, module_path, scope)?;
         }
-        self.parse_upper_path("struct").map(StructName::Path)
+        Ok(name)
     }
 
     fn parse_bitstring_literal(
@@ -1671,13 +1671,14 @@ impl<'t> FrontDoorParser<'t> {
         scope: &[String],
         start: Span,
     ) -> Result<ParsedExpr<'t>, FrontDoorError> {
-        self.skip_newlines();
-        let clauses = if matches!(self.peek(), Tok::End | Tok::Eof) {
-            Vec::new()
-        } else {
-            let head = self.parse_param_head(None, module_path, scope)?;
-            self.parse_clause_list(ClauseKind::Params, head, &[Tok::End, Tok::Eof], module_path, scope)?
-        };
+        self.skip_eoe()?;
+        match self.peek() {
+            Tok::End => return self.err("syntax error before: `end`"),
+            Tok::Eof => return self.err("expected `end`, got Eof"),
+            _ => {}
+        }
+        let head = self.parse_param_head(None, module_path, scope)?;
+        let clauses = self.parse_clause_list(ClauseKind::Params, head, &[Tok::End, Tok::Eof], module_path, scope)?;
         self.expect(&Tok::End, "`end`")?;
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
@@ -1926,16 +1927,16 @@ impl<'t> FrontDoorParser<'t> {
         scope: &[String],
     ) -> Result<BlockEnd, FrontDoorError> {
         let mut exprs = Vec::new();
-        let mut block_end = self.cur_span();
-        let mut last_span = block_end;
+        let mut last_span = self.cur_span();
+        let mut first_span = None;
         let mut next = first;
         let mut next_head = None;
         loop {
             if let Some(line) = next.take() {
                 last_span = line.span;
+                first_span.get_or_insert(line.span);
                 exprs.push(line.root);
                 self.require_newline_or_terminator(terminators, missing_separator)?;
-                block_end = self.prev_span();
             }
             if terminators.iter().any(|terminator| self.peek_is(terminator)) {
                 break;
@@ -1951,7 +1952,8 @@ impl<'t> FrontDoorParser<'t> {
                 },
             }
         }
-        let body = self.block_body(exprs, block_end)?;
+        let block_span = first_span.map_or(last_span, |first| first.merge(last_span));
+        let body = self.block_body(exprs, block_span)?;
         Ok(BlockEnd {
             body,
             span: last_span,
@@ -1959,11 +1961,11 @@ impl<'t> FrontDoorParser<'t> {
         })
     }
 
-    fn block_body(&mut self, mut exprs: Vec<Stored>, block_end: Span) -> Result<Stored, FrontDoorError> {
+    fn block_body(&mut self, mut exprs: Vec<Stored>, span: Span) -> Result<Stored, FrontDoorError> {
         if exprs.len() == 1 {
             return Ok(exprs.pop().expect("single block expr"));
         }
-        let meta = self.meta(block_end)?;
+        let meta = self.meta(span)?;
         Ok(self.builder.call("__block__", &meta, &exprs))
     }
 
@@ -2125,7 +2127,9 @@ impl<'t> FrontDoorParser<'t> {
 
     /// The body after a clause's `->`. A body that is missing, or is only a
     /// `;`, is the empty `__block__` with Elixir's warning; a `;` directly
-    /// before the next head ends the empty body and hands that head on.
+    /// before the next head ends the empty body and hands that head on. A `->`
+    /// there leaves the body empty too, and is itself a syntax error, since
+    /// nothing ended the clause it would follow.
     fn parse_clause_body(
         &mut self,
         kind: ClauseKind,
@@ -2144,6 +2148,10 @@ impl<'t> FrontDoorParser<'t> {
         }
         if had_semi {
             return self.empty_clause_body_before_next_head(kind, arrow, module_path, scope);
+        }
+        if self.peek_is(&Tok::Arrow) {
+            self.empty_clause_body(arrow)?;
+            return self.err("syntax error before: `->`");
         }
         let first_line = self.parse_expr(module_path, scope)?;
         self.parse_block_lines(
@@ -2191,9 +2199,10 @@ impl<'t> FrontDoorParser<'t> {
     /// `->` follows it. A parameter line is a head when `,`, `when` or `->`
     /// follows its first expression, since no body line can continue that
     /// way; a line opening with a parenthesis group is a head when the group
-    /// is followed by `when` or `->`. A line that opens with `->` is a syntax
-    /// error, as in Elixir, whose tokenizer drops the line end before `->`:
-    /// only a section's first clause may have no head.
+    /// is followed by `when` or `->`. A line that opens with `->` heads a
+    /// parameter clause without parameters when a `;` ended the line before. A
+    /// line end alone does not, as in Elixir, whose tokenizer drops the line
+    /// end before `->`, so there it is a syntax error.
     fn parse_clause_line(
         &mut self,
         kind: ClauseKind,
@@ -2202,6 +2211,9 @@ impl<'t> FrontDoorParser<'t> {
     ) -> Result<ClauseLine<'t>, FrontDoorError> {
         self.with_comma_unbound(|parser| {
             if parser.peek_is(&Tok::Arrow) {
+                if matches!(kind, ClauseKind::Params) && parser.follows_semicolon() {
+                    return Ok(ClauseLine::Head(parser.parse_param_head(None, module_path, scope)?));
+                }
                 return parser.err("syntax error before: `->`");
             }
             match kind {
@@ -2713,6 +2725,16 @@ impl<'t> FrontDoorParser<'t> {
         Ok(())
     }
 
+    /// Whether a `;` separates the cursor from the line before it, with or
+    /// without line ends beside it.
+    fn follows_semicolon(&self) -> bool {
+        self.toks[..self.pos]
+            .iter()
+            .rev()
+            .find(|token| !matches!(token.tok, Tok::Newline))
+            .is_some_and(|token| matches!(token.tok, Tok::Semi))
+    }
+
     fn skip_eoe(&mut self) -> Result<(), FrontDoorError> {
         self.skip_newlines();
         if self.peek_is(&Tok::Semi) {
@@ -2732,6 +2754,14 @@ impl<'t> FrontDoorParser<'t> {
         let tokens = self.toks[range]
             .iter()
             .filter(|token| !matches!(token.tok, Tok::Newline));
+        if let Some(Token {
+            tok: Tok::ColonColon,
+            span,
+            ..
+        }) = tokens.clone().next_back()
+        {
+            return Err(FrontDoorError::syntax("expected type expression after `::`", *span));
+        }
         Ok(token_payload::encode_tokens(&self.builder, tokens)?)
     }
 
@@ -2843,15 +2873,44 @@ impl<'t> FrontDoorParser<'t> {
     }
 
     fn starts_no_parens_arg(&self) -> bool {
-        if !self.space_before_at(0) {
+        self.starts_no_parens_arg_at(0)
+    }
+
+    fn starts_no_parens_arg_at(&self, offset: usize) -> bool {
+        if !self.space_before_at(offset) {
             return false;
         }
-        match self.peek() {
-            Tok::Minus | Tok::Plus => !self.space_before_at(1),
-            // `x % y` is the modulus; `x %Point{}` starts a struct argument.
-            Tok::Percent => !self.space_before_at(1) && matches!(self.peek_at(1), Tok::Upper(_)),
+        match self.peek_at(offset) {
+            Tok::Minus | Tok::Plus => !self.space_before_at(offset + 1),
+            // `x % y` and `x %y` are the modulus; `x %Point{}`,
+            // `x %__MODULE__{}` and `x %unquote(m){}` start a struct argument.
+            Tok::Percent => {
+                !self.space_before_at(offset + 1)
+                    && match self.peek_at(offset + 1) {
+                        Tok::Upper(_) => true,
+                        Tok::Ident(name) => name == ENCLOSING_MODULE || self.braces_follow_name_at(offset + 2),
+                        _ => false,
+                    }
+            }
             Tok::KwKey(_) | Tok::ComputedKwKey(_) => true,
             tok => tok.starts_expression(),
+        }
+    }
+
+    /// Whether a name that ends at `offset`, with the parenthesised arguments it
+    /// may have, has a `{` after it.
+    fn braces_follow_name_at(&self, offset: usize) -> bool {
+        let mut offset = offset;
+        let mut depth = 0usize;
+        loop {
+            match self.peek_at(offset) {
+                Tok::LParen => depth += 1,
+                Tok::RParen if depth > 0 => depth -= 1,
+                Tok::Eof => return false,
+                tok if depth == 0 => return *tok == Tok::LBrace,
+                _ => {}
+            }
+            offset += 1;
         }
     }
 

@@ -14,10 +14,12 @@ mod equality;
 
 use std::ops::{ControlFlow, Range};
 
-use super::TyCtx;
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
-use super::sigs::{ConsSig, ListSig, TupleSig};
+use super::emptiness::{Factor, Met};
+use super::sigs::{ListSig, TupleSig};
+use super::{Ty, TyCtx};
 
 /// One axis of a rectangle: a set of values with the operations the walk needs.
 pub(super) trait Coordinate: Sized {
@@ -255,13 +257,12 @@ impl<C: Coordinate> Pieces<C> for Projection<'_, C> {
 /// arity, and contributes the coordinates of `wanted` that it has. A clause
 /// with no positive holds tuples of every arity, and arities beyond its
 /// negatives leave every coordinate unconstrained: that is `any`.
-pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wanted: Range<usize>) -> Option<Vec<Descr>> {
+pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wanted: Range<usize>) -> Vec<Descr> {
     let mut fields = vec![Descr::none(); wanted.len()];
-    let mut found = false;
     for clause in &d.tuples {
         let Some(clause_arity) = arity.or_else(|| clause.pos.first().map(|p| p.elems.len())) else {
             fields.fill(Descr::any());
-            return Some(fields);
+            return fields;
         };
         let held = wanted.start..wanted.end.min(clause_arity);
         if held.is_empty() || clause.pos.iter().any(|p| p.elems.len() != clause_arity) {
@@ -273,17 +274,22 @@ pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wante
             let slot = &mut fields[i - wanted.start];
             *slot = slot.union(cx, &joined);
         }
-        found = true;
     }
-    found.then_some(fields)
+    fields
 }
 
 /// Removing a list's first cell leaves its terminator or more cells, all in `elem`.
 pub(super) fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
-    if let Some(tail) = cons.tail {
+    if let Some(tail) = cons.tail() {
         return cx.descr(&tail).clone();
     }
-    Descr::non_empty_list_of(cons.elem, cons.last).union(cx, cx.descr(&cons.last))
+    summary_tails(cx, cons.elem(), cons.last())
+}
+
+/// What follows the first cell of a list whose cells lie in `elem` and which
+/// ends in `last`.
+pub(super) fn summary_tails(cx: TyCtx<'_>, elem: Ty, last: Ty) -> Descr {
+    Descr::non_empty_list_of(elem, last).union(cx, cx.descr(&last))
 }
 
 const HEAD: usize = 0;
@@ -300,31 +306,29 @@ pub(super) fn list_clause_pieces<V: Pieces<Descr>>(
         .neg
         .iter()
         .filter_map(|sig| sig.cons)
-        .map(|cons| (cx.descr(&cons.head), cell_tails(cx, cons)))
+        .map(|cons| (cx.descr(&cons.head()), cell_tails(cx, cons)))
         .collect();
     let cuts: Vec<[&Descr; 2]> = cuts.iter().map(|(heads, tails)| [*heads, tails]).collect();
     if let [sig] = clause.pos.as_slice()
         && let Some(cons) = sig.cons
-        && let Some(tail) = cons.tail
+        && let Some(tail) = cons.tail()
     {
-        if cx.coordinate_empty(&cons.head) || cx.coordinate_empty(&tail) {
+        if cx.coordinate_empty(&cons.head()) || cx.coordinate_empty(&tail) {
             return ControlFlow::Continue(());
         }
-        return inhabited_pieces(cx, &[cx.descr(&cons.head), cx.descr(&tail)], &cuts, visitor);
+        return inhabited_pieces(cx, &[cx.descr(&cons.head()), cx.descr(&tail)], &cuts, visitor);
     }
-    let mut heads = Descr::any();
-    let mut tails = Descr::any();
-    for positive in &clause.pos {
-        let Some(cons) = positive.cons else {
-            return ControlFlow::Continue(());
-        };
-        heads = heads.intersect(cx.descr(&cons.head));
-        tails = tails.intersect(&cell_tails(cx, cons));
+    if clause.pos.iter().any(|positive| positive.cons.is_none()) {
+        return ControlFlow::Continue(());
     }
+    let cells = || clause.pos.iter().filter_map(|positive| positive.cons);
+    let heads = Met::of(cx, cells().map(|cell| Factor::Type(cell.head())).collect());
+    let tails = Met::of(cx, cells().map(Factor::tails_of).collect());
+    let (heads, tails) = (heads.descr(cx), tails.descr(cx));
     if heads.is_empty(cx) || tails.is_empty(cx) {
         return ControlFlow::Continue(());
     }
-    inhabited_pieces(cx, &[&heads, &tails], &cuts, visitor)
+    inhabited_pieces(cx, &[heads, tails], &cuts, visitor)
 }
 
 fn list_clause_coordinate(cx: TyCtx<'_>, clause: &Conj<ListSig>, coordinate: usize) -> Descr {
@@ -388,18 +392,19 @@ impl Endings<'_> {
             .pos
             .iter()
             .filter_map(|sig| sig.cons)
-            .map(|cons| cx.descr(&cons.head));
+            .map(|cons| cx.descr(&cons.head()));
         let cells = clause
             .pos
             .iter()
             .filter_map(|sig| sig.cons)
-            .map(|cons| cx.descr(&cons.elem));
+            .map(|cons| cx.descr(&cons.elem()));
         let heads = heads.fold(Descr::any(), |met, head| met.intersect(head));
         let cells = cells.fold(Descr::any(), |met, cell| met.intersect(cell));
         for cons in clause.neg.iter().filter_map(|sig| sig.cons) {
-            let covers = heads.diff(cx.descr(&cons.head)).is_empty(cx) && cells.diff(cx.descr(&cons.elem)).is_empty(cx);
+            let covers =
+                heads.diff(cx.descr(&cons.head())).is_empty(cx) && cells.diff(cx.descr(&cons.elem())).is_empty(cx);
             if covers {
-                ends = ends.diff(cx.descr(&cons.last));
+                ends = ends.diff(cx.descr(&cons.last()));
             }
         }
         ends
@@ -409,35 +414,30 @@ impl Endings<'_> {
 fn meet_of_lasts(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Option<Descr> {
     let mut ends = Descr::any_terminator();
     for positive in &clause.pos {
-        ends = ends.intersect(cx.descr(&positive.cons?.last));
+        ends = ends.intersect(cx.descr(&positive.cons?.last()));
     }
     Some(ends)
 }
 
-fn join_list_clauses(cx: TyCtx<'_>, d: &Descr, read: impl Fn(&Conj<ListSig>) -> Descr) -> Option<Descr> {
-    if d.lists.is_empty() {
-        return None;
-    }
-    Some(
-        d.lists
-            .iter()
-            .fold(Descr::none(), |joined, clause| joined.union(cx, &read(clause))),
-    )
+fn join_list_clauses(cx: TyCtx<'_>, d: &Descr, read: impl Fn(&Conj<ListSig>) -> Descr) -> Descr {
+    d.lists
+        .iter()
+        .fold(Descr::none(), |joined, clause| joined.union(cx, &read(clause)))
 }
 
-/// The first cells of `d`'s non-empty lists, or `None` when `d` has no list axis.
-pub(super) fn list_heads(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+/// The first cells of `d`'s non-empty lists: `none` when `d` has no list axis.
+pub(super) fn list_heads(cx: TyCtx<'_>, d: &Descr) -> Descr {
     join_list_clauses(cx, d, |clause| list_clause_coordinate(cx, clause, HEAD))
 }
 
-/// What follows the first cell of `d`'s non-empty lists, or `None` when `d` has
-/// no list axis.
-pub(super) fn list_tails(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+/// What follows the first cell of `d`'s non-empty lists: `none` when `d` has no
+/// list axis.
+pub(super) fn list_tails(cx: TyCtx<'_>, d: &Descr) -> Descr {
     join_list_clauses(cx, d, |clause| list_clause_coordinate(cx, clause, TAIL))
 }
 
-/// What `d`'s non-empty lists end in, or `None` when `d` has no list axis.
-pub(super) fn list_endings(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+/// What `d`'s non-empty lists end in: `none` when `d` has no list axis.
+pub(super) fn list_endings(cx: TyCtx<'_>, d: &Descr) -> Descr {
     join_list_clauses(cx, d, |clause| list_clause_ending(cx, clause))
 }
 

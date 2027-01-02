@@ -128,12 +128,8 @@ fn a_literal_mixing_atom_and_binary_keys_names_the_atom_and_types_the_binaries()
     let binary = types.str_t();
     let by_binary = types.value_at(&mixed, &KeyAt::OfType(binary));
 
-    assert_eq!(
-        named,
-        Some(int),
-        "`:a` is a required field holding the int written for it"
-    );
-    assert_eq!(by_binary, Some(int), "the binary key's value is the domain's type");
+    assert_eq!(named, int, "`:a` is a required field holding the int written for it");
+    assert_eq!(by_binary, int, "the binary key's value is the domain's type");
 }
 
 #[test]

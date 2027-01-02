@@ -1,0 +1,14 @@
+#---
+# purpose: "a callback an implementation writes as a def and again as a defp is refused where the second one is written, as in any module"
+# expect: diagnostic
+#---
+defprotocol Size do
+  def size(value)
+end
+
+defimpl Size, for: Integer do
+  def size(value), do: value
+  defp size(value), do: value + 1
+end
+
+IO.inspect(Size.size(3))

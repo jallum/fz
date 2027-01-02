@@ -1,6 +1,5 @@
 #---
 # purpose: "a loop that tail-calls its own function yields at its quantum and resumes with its current values, so a second process runs while the loop is still going"
-# kind: run
 #---
 #
 # `Loop.sum/2` is a two-clause function that calls itself in tail position forty

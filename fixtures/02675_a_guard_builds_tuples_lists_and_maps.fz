@@ -1,0 +1,62 @@
+#---
+# purpose: "a guard may build a tuple, a list or a map from what it reads and compare it, order it or ask about it; a part that raises fails the guard"
+# oracle: self
+# oracle.stamp: 40442179723f0bc6
+#---
+defmodule M do
+  def pair(x, y) when {x, y} == {1, 2}, do: :equal
+  def pair(x, y) when {x, y} < {1, 2}, do: :before
+  def pair(_, _), do: :after
+
+  def strict(x, y) when {x, [y]} === {1, [2]}, do: :taken
+  def strict(_, _), do: :skipped
+
+  def listed(x, y) when x == [1, y], do: :proper
+  def listed(x, y) when x == [1 | y], do: :tail
+  def listed(_, _), do: :skipped
+
+  def mapped(x, y) when x == %{a: y}, do: :atom_key
+  def mapped(x, y) when x == %{y => 1, 2 => [y]}, do: :read_key
+  def mapped(x, y) when x == %{y => 1, :a => 7}, do: :last_entry_wins
+  def mapped(_, _), do: :skipped
+
+  def one_of(x, y) when {x, y} in [{1, 2}, {3, 4}], do: :taken
+  def one_of(_, _), do: :skipped
+
+  def nested(x, y) when {hd(x), %{k: y}} == {1, %{k: [2]}}, do: :taken
+  def nested(_, _), do: :skipped
+
+  def built(x) when map_size(%{}) == 0 and map_size(%{x => 1, :a => 2}) == 1, do: :key
+  def built(x) when hd([x, 1]) == :c and tuple_size({x}) == 1, do: :other
+  def built(_), do: :skipped
+
+  defguard origin(x, y) when {x, y} == {0, 0}
+  def at(x, y) when origin(x, y), do: :origin
+  def at(_, _), do: :elsewhere
+
+  def cased(x, y) do
+    case x do
+      z when {z, y} == {1, 2} -> :taken
+      _ -> :skipped
+    end
+  end
+
+  def received(x, y) do
+    send(self(), x)
+
+    receive do
+      z when [z, y] == [1, %{a: 2}] -> :taken
+      _ -> :skipped
+    end
+  end
+end
+
+IO.inspect({M.pair(1, 2), M.pair(1.0, 2), M.pair(0, 9), M.pair(1, 3)})
+IO.inspect({M.strict(1, 2), M.strict(1.0, 2), M.strict(1, 2.0)})
+IO.inspect({M.listed([1, 2], 2), M.listed([1, 2], [2]), M.listed([1 | 2], 2), M.listed([1], [2])})
+IO.inspect({M.mapped(%{a: 5}, 5), M.mapped(%{:z => 1, 2 => [:z]}, :z), M.mapped(%{a: 7}, :a), M.mapped(%{}, 0)})
+IO.inspect({M.one_of(1, 2), M.one_of(3, 4), M.one_of(1, 4)})
+IO.inspect({M.nested([1], [2]), M.nested([], [2]), M.nested(:x, [2]), M.nested([1], 2)})
+IO.inspect({M.built(:a), M.built(:c), M.built(:d)})
+IO.inspect({M.at(0, 0), M.at(0, 1)})
+IO.inspect({M.cased(1, 2), M.cased(2, 1), M.received(1, %{a: 2}), M.received(1, %{a: 3})})

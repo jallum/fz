@@ -1,0 +1,44 @@
+Main.guarded/2[int | :ok, binary | :e] | @365-384 | direct | Main.integer_first/2(int, binary | :e) => {:integer_first, int, binary | :e} => {:integer_first, int, binary | :e}
+Main.guarded/2[int | :ok, binary | :e] | @396-410 | direct | Main.other_first/1(:ok) => {:other_first, :ok} => {:other_first, :ok}
+Main.h/2[int, :e] | @601-606 | direct | Kernel.+/2(int, int) => int => int
+Main.integer_first/2[int, binary | :e] | @704-709 | direct | Kernel.+/2(int, int) => int => int
+Main.items/2[int | :ok, binary | :e] | @224-228 | direct | Main.g/1(:ok) => {:g, :ok} => {:g, :ok}
+Main.items/2[int | :ok, binary | :e] | @246-253 | direct | Main.h/2(int, :e) => {:h, int, :e} => {:h, int, :e}
+Main.items/2[int | :ok, binary | :e] | @265-272 | direct | Main.k/2(int, binary) => {:k, int, int} => {:k, int, int}
+Main.k/2[int, binary] | @635-640 | direct | Kernel.+/2(int, int) => int => int
+Main.k/2[int, binary] | @642-654 | direct | Kernel.byte_size/1(binary) => int => int
+Main.main/0[] | @867-888 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @874-887 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @894-1027 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...] => [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]
+Main.main/0[] | @894-1027 | direct | Enum.reverse/1([{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]) => [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...] => [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]
+Main.main/0[] | @907-912 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @1033-1062 | direct | IO.inspect/1({:a_second, int} | {:other_second, binary}) => {:a_second, int} | {:other_second, binary} => {:a_second, int} | {:other_second, binary}
+Main.main/0[] | @1044-1061 | direct | Main.unpaired/1({:a, int} | {:b, binary}) => {:a_second, int} | {:other_second, binary} => {:a_second, int} | {:other_second, binary}
+Main.main/0[] | @1053-1060 | direct | Main.t_of/1(int) => {:a, int} | {:b, binary} => {:a, int} | {:b, binary}
+Main.main/0[] | @1067-1100 | direct | IO.inspect/1({:a_second, int} | {:other_second, binary}) => {:a_second, int} | {:other_second, binary} => {:a_second, int} | {:other_second, binary}
+Main.main/0[] | @1078-1099 | direct | Main.unpaired/1({:a, int} | {:b, binary}) => {:a_second, int} | {:other_second, binary} => {:a_second, int} | {:other_second, binary}
+Main.main/0[] | @1087-1098 | direct | Main.t_of/1(int) => {:a, int} | {:b, binary} => {:a, int} | {:b, binary}
+Main.main/0[] | @1092-1097 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @894-1027 | direct | Enum.reduce/3([int, ...], [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...], (a2_p0, a2_p1 -> a2_r)) => [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...] => [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]
+Main.main/0#lambda@0/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @924-929 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, int, []] | @894-1027 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...] => [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]
+Main.main/0#lambda@0/2[int, int, []] | @924-929 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2#lambda@1/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @940-975 | direct | IO.inspect/1({:g, :ok} | {:h, int, :e} | {:k, int, int}) => {:g, :ok} | {:h, int, :e} | {:k, int, int} => {:g, :ok} | {:h, int, :e} | {:k, int, int}
+Main.main/0#lambda@0/2#lambda@1/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @951-974 | direct | Main.items/2(int | :ok, binary | :e) => {:g, :ok} | {:h, int, :e} | {:k, int, int} => {:g, :ok} | {:h, int, :e} | {:k, int, int}
+Main.main/0#lambda@0/2#lambda@1/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @957-964 | direct | Main.x_of/1(int) => int | :ok => int | :ok
+Main.main/0#lambda@0/2#lambda@1/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @966-973 | direct | Main.y_of/1(int) => binary | :e => binary | :e
+Main.main/0#lambda@0/2#lambda@1/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @982-1019 | direct | IO.inspect/1({:other_first, :ok} | {:integer_first, int, binary | :e}) => {:other_first, :ok} | {:integer_first, int, binary | :e} => {:other_first, :ok} | {:integer_first, int, binary | :e}
+Main.main/0#lambda@0/2#lambda@1/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @993-1018 | direct | Main.guarded/2(int | :ok, binary | :e) => {:other_first, :ok} | {:integer_first, int, binary | :e} => {:other_first, :ok} | {:integer_first, int, binary | :e}
+Main.main/0#lambda@0/2#lambda@1/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @1001-1008 | direct | Main.x_of/1(int) => int | :ok => int | :ok
+Main.main/0#lambda@0/2#lambda@1/2[int, int, [{:other_first, :ok} | {:integer_first, int, binary | :e}, ...]] | @1010-1017 | direct | Main.y_of/1(int) => binary | :e => binary | :e
+Main.main/0#lambda@0/2#lambda@1/2[int, int, []] | @940-975 | direct | IO.inspect/1({:g, :ok} | {:h, int, :e} | {:k, int, int}) => {:g, :ok} | {:h, int, :e} | {:k, int, int} => {:g, :ok} | {:h, int, :e} | {:k, int, int}
+Main.main/0#lambda@0/2#lambda@1/2[int, int, []] | @951-974 | direct | Main.items/2(int | :ok, binary | :e) => {:g, :ok} | {:h, int, :e} | {:k, int, int} => {:g, :ok} | {:h, int, :e} | {:k, int, int}
+Main.main/0#lambda@0/2#lambda@1/2[int, int, []] | @957-964 | direct | Main.x_of/1(int) => int | :ok => int | :ok
+Main.main/0#lambda@0/2#lambda@1/2[int, int, []] | @966-973 | direct | Main.y_of/1(int) => binary | :e => binary | :e
+Main.main/0#lambda@0/2#lambda@1/2[int, int, []] | @982-1019 | direct | IO.inspect/1({:other_first, :ok} | {:integer_first, int, binary | :e}) => {:other_first, :ok} | {:integer_first, int, binary | :e} => {:other_first, :ok} | {:integer_first, int, binary | :e}
+Main.main/0#lambda@0/2#lambda@1/2[int, int, []] | @993-1018 | direct | Main.guarded/2(int | :ok, binary | :e) => {:other_first, :ok} | {:integer_first, int, binary | :e} => {:other_first, :ok} | {:integer_first, int, binary | :e}
+Main.main/0#lambda@0/2#lambda@1/2[int, int, []] | @1001-1008 | direct | Main.x_of/1(int) => int | :ok => int | :ok
+Main.main/0#lambda@0/2#lambda@1/2[int, int, []] | @1010-1017 | direct | Main.y_of/1(int) => binary | :e => binary | :e
+Main.unpaired/1[{:a, int} | {:b, binary}] | @499-510 | direct | Main.a_second/1(int) => {:a_second, int} => {:a_second, int}
+Main.unpaired/1[{:a, int} | {:b, binary}] | @522-537 | direct | Main.other_second/1(binary) => {:other_second, binary} => {:other_second, binary}
+main/0[] | @1112-1123 | direct | Main.main/0() => {:a_second, int} | {:other_second, binary} => {:a_second, int} | {:other_second, binary}

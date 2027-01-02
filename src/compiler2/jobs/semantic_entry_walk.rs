@@ -3,16 +3,68 @@
 //! stack.
 
 use super::*;
-use crate::compiler2::body::{ControlDispatch, ControlEntryId, LoweredReceive, OutcomeEdge};
+use crate::compiler2::body::{
+    BodyTables, BuiltItem, ControlDispatch, ControlEntryId, LoweredReceive, OutcomeEdge, WaysIn,
+};
 use crate::compiler2::dispatch_reachability::project_subject;
 use crate::compiler2::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 
-/// Everything one walk of an activation's entries reads and writes.
+/// One incoming edge can carry several rows. Only a unique starting
+/// path followed by exclusive deliveries proves the entry is visited once.
+pub(super) enum EntryScope {
+    Linear(LinearScope),
+    Projected(ProjectedScope),
+}
+
+impl EntryScope {
+    pub(super) fn start(paths: usize, count: usize, row: Rc<[MapReach]>) -> Self {
+        if paths == 1 {
+            Self::Linear(Scope {
+                held: ValueMap::for_values(count),
+                int_constants: BTreeMap::new(),
+                entered: BTreeMap::new(),
+                row,
+            })
+        } else {
+            Self::Projected(ProjectedScope {
+                row,
+                ..Default::default()
+            })
+        }
+    }
+
+    fn transfers(&self, ways: WaysIn) -> bool {
+        matches!(self, Self::Linear(_)) && ways.deliveries == 1 && ways.branches == 0
+    }
+}
+
+impl std::ops::Deref for EntryScope {
+    type Target = SemanticValues;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Linear(scope) => scope,
+            Self::Projected(scope) => scope,
+        }
+    }
+}
+
+impl std::ops::DerefMut for EntryScope {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Linear(scope) => scope,
+            Self::Projected(scope) => scope,
+        }
+    }
+}
+
+type Incoming = (ControlEntryId, EntryScope);
+
 pub(super) struct EntryWalker<'a, 'u, T> {
     pub(super) world: &'a mut World,
     pub(super) tel: &'a T,
     pub(super) entries: &'a [LoweredEntry],
+    pub(super) tables: &'a BodyTables,
     pub(super) walks: &'a mut EntryWalkTable,
     pub(super) value_types: &'a mut ValueTypes,
     pub(super) calls: &'a mut Vec<CallEmission>,
@@ -24,17 +76,15 @@ pub(super) struct EntryWalker<'a, 'u, T> {
 /// and what its tail waits on.
 pub(super) struct EntryVisit<'a> {
     entry: ControlEntryId,
-    /// The scope it was entered with, which keys its answer.
-    scope: SemanticValues,
-    /// Where its claims begin.
-    mark: usize,
+    /// Only another arrival can ask for the answer and replay its claims.
+    memo: Option<(ProjectedScope, usize)>,
     stage: Stage<'a>,
 }
 
 enum Stage<'a> {
     /// Its steps are applied; its tail has not started. It holds the values
     /// they leave.
-    Start(SemanticValues),
+    Start(EntryScope),
     Waiting(Waiting<'a>),
 }
 
@@ -45,7 +95,7 @@ enum Waiting<'a> {
     /// An `if`'s then-arm.
     Then {
         else_entry: ControlEntryId,
-        values: SemanticValues,
+        values: EntryScope,
     },
     /// The last entry of a branching tail: its answer joins `with`, the
     /// answer of everything walked before it.
@@ -53,43 +103,37 @@ enum Waiting<'a> {
         with: PathResult,
     },
     Arms(Arms<'a>),
-    Try(TryArms),
+    Try(TryArms<'a>),
 }
 
 /// What a tail does next: wait on an entry it enters with a scope, or answer.
-type Next<'a> = Resumed<Waiting<'a>, (ControlEntryId, SemanticValues), PathResult>;
+type Next<'a> = Resumed<Waiting<'a>, Incoming, PathResult>;
 
 impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
-    type Arg = (ControlEntryId, SemanticValues);
+    type Arg = Incoming;
     type Answer = PathResult;
     type Visit = EntryVisit<'a>;
     type Stop = WalkStop;
 
-    fn enter(&mut self, (entry_id, scope): (ControlEntryId, SemanticValues)) -> EnterResult<Self> {
-        // A join reached again with the same scope answers with the evidence
-        // it already recorded -- walking it again would record nothing new
-        // (`merge_value_types` and every call-emission join are idempotent on
-        // equal input), so the second arrival just takes the stored answer.
-        if let Some(answer) = self.walks.get(entry_id, &scope) {
-            self.walk.claims.selected.extend_from_slice(&answer.claims);
-            return Ok(Entered::Answered(answer.ty));
-        }
-        let mark = self.walk.claims.selected.len();
+    fn enter(&mut self, (entry_id, scope): Incoming) -> EnterResult<Self> {
         let entry = &self.entries[entry_id.as_u32() as usize];
-        let mut local = scope.clone();
-        apply_steps(
-            self.world,
-            &entry.steps,
-            &mut local,
-            self.calls,
-            self.activation,
-            self.walk,
-        )?;
-        merge_value_types(self.world, self.value_types, &local);
+        let memo = match &scope {
+            EntryScope::Linear(_) => None,
+            EntryScope::Projected(scope) => {
+                if let Some(answer) = self.walks.get(entry_id, scope) {
+                    self.walk.claims.selected.extend_from_slice(&answer.claims);
+                    return Ok(Entered::Answered(answer.ty));
+                }
+                self.walks.scope_bindings += scope.held.len() as u64;
+                Some((scope.clone(), self.walk.claims.selected.len()))
+            }
+        };
+        let mut local = scope;
+        apply_steps(self.world, &entry.steps, &mut local, self.activation, self.walk)?;
+        self.publish_entry_types(entry, &local);
         Ok(Entered::Walking(EntryVisit {
             entry: entry_id,
-            scope,
-            mark,
+            memo,
             stage: Stage::Start(local),
         }))
     }
@@ -111,19 +155,8 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
                 Resumed::Enter(visit, arg)
             }
             Resumed::Answered(answer) => {
-                // What an entry answers depends only on the entry and the
-                // scope flowing in, so the walk table records it under both.
-                let mut claims = self.walk.claims.selected[visit.mark..].to_vec();
-                claims.sort_unstable();
-                claims.dedup();
-                self.walks.record(
-                    visit.entry,
-                    visit.scope,
-                    EntryAnswer {
-                        ty: answer,
-                        claims: claims.into_boxed_slice(),
-                    },
-                );
+                self.walks
+                    .record(visit.entry, visit.memo, answer, &self.walk.claims.selected);
                 Resumed::Answered(answer)
             }
         })
@@ -131,15 +164,36 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
 }
 
 impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
+    fn publish_entry_types(&mut self, entry: &LoweredEntry, local: &EntryScope) {
+        match local {
+            EntryScope::Projected(scope) => {
+                self.walks.scope_bindings += scope.held.len() as u64;
+                merge_value_types(self.world, self.value_types, scope);
+            }
+            EntryScope::Linear(local) => {
+                let definitions = entry.steps.iter().flat_map(crate::compiler2::body::step_defined_values);
+                for value in entry.origin.input_value().into_iter().chain(definitions) {
+                    self.walks.scope_bindings += 1;
+                    if let Some(ty) = value_ty(local, value) {
+                        merge_value_type(self.world, self.value_types, value, ty);
+                    }
+                }
+            }
+        }
+    }
+
     /// What a tail waiting on an entry does once that entry has answered.
     fn go_on(&mut self, waiting: Waiting<'a>, answer: PathResult) -> Next<'a> {
         match waiting {
             Waiting::Delivered => Resumed::Answered(answer),
             Waiting::Then { else_entry, values } => {
                 let scope = entry_scope(self.entries, else_entry, &values, None, &[]);
-                Resumed::Enter(Waiting::Join { with: answer }, (else_entry, scope))
+                Resumed::Enter(
+                    Waiting::Join { with: answer },
+                    (else_entry, EntryScope::Projected(scope)),
+                )
             }
-            Waiting::Join { with } => Resumed::Answered(join_path_results(self.world, with, answer)),
+            Waiting::Join { with } => Resumed::Answered(join_path_results(self.world.types_mut(), with, answer)),
             Waiting::Arms(mut arms) => {
                 arms.absorb(self.world, self.walk, answer);
                 self.advance_arms(arms)
@@ -155,24 +209,30 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         &mut self,
         entry_id: ControlEntryId,
         tail: &'a LoweredTail,
-        values: SemanticValues,
+        values: EntryScope,
     ) -> Result<Next<'a>, WalkStop> {
         match tail {
-            LoweredTail::Value { value, dest } => Ok(self.deliver_value(dest, *value, &values)),
+            LoweredTail::Value { value, dest } => Ok(self.deliver_value(dest, *value, values)),
             LoweredTail::DirectCall {
                 value,
                 callsite,
                 callee,
                 args,
                 dest,
-            } => self.direct_call(*value, *callsite, callee, args, dest, &values),
+            } => {
+                let result = self.direct_call(*callsite, callee, args, &values)?;
+                Ok(self.deliver_call_return(dest, *value, result, values))
+            }
             LoweredTail::ClosureCall {
                 value,
                 callsite,
                 callee,
                 args,
                 dest,
-            } => self.closure_call(*value, *callsite, *callee, args, dest, &values),
+            } => {
+                let result = self.closure_call(*callsite, *callee, args, &values)?;
+                Ok(self.deliver_call_return(dest, *value, result, values))
+            }
             LoweredTail::If {
                 then_entry, else_entry, ..
             } => {
@@ -181,7 +241,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                     else_entry: *else_entry,
                     values,
                 };
-                Ok(Resumed::Enter(waiting, (*then_entry, scope)))
+                Ok(Resumed::Enter(waiting, (*then_entry, EntryScope::Projected(scope))))
             }
             LoweredTail::Dispatch {
                 inputs,
@@ -198,14 +258,17 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 let arms = self.start_receive(receive, values);
                 Ok(self.advance_arms(arms))
             }
-            LoweredTail::Try { body, handler, .. } => {
+            LoweredTail::Try {
+                body, handler, binds, ..
+            } => {
                 let scope = entry_scope(self.entries, *body, &values, None, &[]);
                 let waiting = Waiting::Try(TryArms {
                     handler: *handler,
+                    binds,
                     values,
                     raised: None,
                 });
-                Ok(Resumed::Enter(waiting, (*body, scope)))
+                Ok(Resumed::Enter(waiting, (*body, EntryScope::Projected(scope))))
             }
             // Control no execution reaches contributes no value: the join
             // identity, not a type.
@@ -215,55 +278,55 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
 
     fn direct_call(
         &mut self,
-        value: ValueId,
         callsite: CallSiteId,
         callee: &DirectCallee,
         args: &[CallArg],
-        dest: &ControlDestination,
         values: &SemanticValues,
-    ) -> Result<Next<'a>, WalkStop> {
+    ) -> Result<PathResult, WalkStop> {
+        if call_inputs_unknown(values, callee.module_value(), args) {
+            return Ok(self.call_awaits_an_input(callsite));
+        }
         let Some(arg_types) = args
             .iter()
             .map(|arg| value_ty(values, arg.value))
             .collect::<Option<Vec<_>>>()
         else {
-            self.calls.push(reached_but_unresolved(self.activation, callsite));
-            return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::DirectCallOperand)));
+            return Ok(self.reached_without(callsite, UnknownWhy::DirectCallOperand));
         };
-        let (emission, call_return) = if call_inputs_unknown(values, callee.module_value(), args) {
-            self.calls.push(reached_but_unresolved(self.activation, callsite));
-            (None, CallReturn::awaited(self.walk.uses))
-        } else {
-            match callee {
-                DirectCallee::Function(callee) => resolve_direct_call(
+        let (emission, call_return) = match callee {
+            DirectCallee::Function(callee) => resolve_direct_call(
+                self.world,
+                self.tel,
+                self.activation,
+                callsite,
+                *callee,
+                arg_types,
+                &mut self.walk.call(callsite, values),
+            )?,
+            DirectCallee::ModuleValue {
+                module,
+                function,
+                struct_argument,
+            } => {
+                let Some(module_ty) = value_ty(values, *module) else {
+                    return Ok(self.reached_without(callsite, UnknownWhy::ModuleValueOperand));
+                };
+                resolve_module_value_call(
                     self.world,
                     self.tel,
                     self.activation,
                     callsite,
-                    *callee,
+                    module_ty,
+                    function,
                     arg_types,
+                    *struct_argument,
                     &mut self.walk.call(callsite, values),
-                )?,
-                DirectCallee::ModuleValue { module, function } => {
-                    let Some(module_ty) = value_ty(values, *module) else {
-                        self.calls.push(reached_but_unresolved(self.activation, callsite));
-                        return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::ModuleValueOperand)));
-                    };
-                    resolve_module_value_call(
-                        self.world,
-                        self.tel,
-                        self.activation,
-                        callsite,
-                        module_ty,
-                        function,
-                        arg_types,
-                        &mut self.walk.call(callsite, values),
-                    )?
-                }
+                )?
             }
         };
         let call_return = narrow_forwarded_read(
             self.world,
+            self.tel,
             self.activation,
             callsite,
             emission.as_ref(),
@@ -281,43 +344,38 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             emission.passed_as(&passed);
             self.calls.push(emission);
         }
-        Ok(self.deliver_call_return(dest, value, call_return, values))
+        Ok(call_return)
     }
 
     fn closure_call(
         &mut self,
-        value: ValueId,
         callsite: CallSiteId,
         callee: ValueId,
         args: &[CallArg],
-        dest: &ControlDestination,
         values: &SemanticValues,
-    ) -> Result<Next<'a>, WalkStop> {
+    ) -> Result<PathResult, WalkStop> {
+        if call_inputs_unknown(values, Some(callee), args) {
+            return Ok(self.call_awaits_an_input(callsite));
+        }
         let (Some(callee_ty), Some(arg_types)) = (
             value_ty(values, callee),
             args.iter()
                 .map(|arg| value_ty(values, arg.value))
                 .collect::<Option<Vec<_>>>(),
         ) else {
-            self.calls.push(reached_but_unresolved(self.activation, callsite));
-            return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::ClosureCallOperand)));
+            return Ok(self.reached_without(callsite, UnknownWhy::ClosureCallOperand));
         };
-        let (emission, call_return) = if call_inputs_unknown(values, Some(callee), args) {
-            self.calls.push(reached_but_unresolved(self.activation, callsite));
-            (None, CallReturn::awaited(self.walk.uses))
-        } else {
-            resolve_closure_call(
-                self.world,
-                self.tel,
-                self.activation,
-                callsite,
-                callee_ty,
-                arg_types,
-                &mut self.walk.call(callsite, values),
-            )?
-        };
+        let (emission, call_return) = resolve_closure_call(
+            self.world,
+            self.tel,
+            self.activation,
+            callsite,
+            callee_ty,
+            arg_types,
+            &mut self.walk.call(callsite, values),
+        )?;
         if let Some(mut emission) = emission {
-            let settled = matches!(emission.resolution, CallSiteResolution::Resolved(_))
+            let settled = matches!(emission.resolution, CallSiteAnswer::Resolved(_))
                 || callee_is_a_dynamic_edge(self.world, callee_ty)
                 || callee_takes_no_call_of_arity(self.world.types(), callee_ty, args.len());
             if settled {
@@ -331,44 +389,71 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             emission.passed_as(&passed);
             self.calls.push(emission);
         }
-        Ok(self.deliver_call_return(dest, value, call_return, values))
+        Ok(call_return)
     }
 
-    /// Delivers a resolved call's [`CallReturn`] into the walk that reached it.
+    /// A call one of whose inputs nobody knows yet cannot be resolved: it is
+    /// reached and answers that it waits, and the walk goes on past it.
+    fn call_awaits_an_input(&mut self, callsite: CallSiteId) -> PathResult {
+        let call_return = awaited(self.walk.uses);
+        self.calls
+            .push(reached_but_unresolved(self.activation, callsite, call_return));
+        call_return
+    }
+
+    /// What a call answers when one of its operands has no type in scope.
+    fn reached_without(&mut self, callsite: CallSiteId, why: UnknownWhy) -> PathResult {
+        let answer = PathResult::Unknown(why);
+        self.calls
+            .push(reached_but_unresolved(self.activation, callsite, answer));
+        answer
+    }
+
+    /// Hands what a call answers to the walk that reached it. A value goes on
+    /// to the rest of the path. Where the call may also answer something nobody
+    /// knows, what the path answers from that value is open for the same reason.
+    /// Where it still waits for something, for one of its targets or for all, it
+    /// hands on no value: the wait ends with this run made again.
     fn deliver_call_return(
         &mut self,
         dest: &ControlDestination,
         value: ValueId,
-        call_return: CallReturn,
-        values: &SemanticValues,
+        call_return: PathResult,
+        mut values: EntryScope,
     ) -> Next<'a> {
-        let delivered_ty = match call_return {
-            CallReturn::Known(ty) => ty,
-            CallReturn::Awaited => {
-                self.walk.mark_unknown();
-                any_ty(self.world)
-            }
-            CallReturn::Unknown(why) => return Resumed::Answered(PathResult::Unknown(why)),
-            CallReturn::NeverReturns(why) => return Resumed::Answered(PathResult::NeverReturns(why)),
-        };
-        let mut delivered = values.clone();
-        delivered.insert(value, delivered_ty);
-        if matches!(call_return, CallReturn::Awaited) {
-            delivered.mark_unknown(value);
+        if call_return.open() == Some(UnknownWhy::Awaited) {
+            values.insert_unknown(value);
+            return self.deliver_value(dest, value, values);
         }
-        merge_value_types(self.world, self.value_types, &delivered);
-        self.deliver_value(dest, value, &delivered)
+        let Some(ty) = call_return.value_so_far() else {
+            return Resumed::Answered(call_return);
+        };
+        values.insert(value, ty);
+        merge_value_type(self.world, self.value_types, value, ty);
+        let next = self.deliver_value(dest, value, values);
+        let Some(why) = call_return.open() else {
+            return next;
+        };
+        let with = PathResult::Unknown(why);
+        match next {
+            Resumed::Answered(answer) => Resumed::Answered(join_path_results(self.world.types_mut(), with, answer)),
+            Resumed::Enter(_, arg) => Resumed::Enter(Waiting::Join { with }, arg),
+        }
     }
 
-    fn deliver_value(&mut self, dest: &ControlDestination, value: ValueId, values: &SemanticValues) -> Next<'a> {
-        // The value may have picked up its unknown mark anywhere upstream in
-        // this entry's steps, not only at a call tail, so a plain `Value` tail
-        // delivering it flags the run too.
+    fn deliver_value(&mut self, dest: &ControlDestination, value: ValueId, values: EntryScope) -> Next<'a> {
+        // An unknown value goes on into the entry that continues the body, so
+        // a later call that does not read it is still reached on this walk.
+        // Returned, it is what the path answers: nobody knows it yet.
         if values.is_unknown(value) {
             self.walk.mark_unknown();
+            return match dest {
+                ControlDestination::Return => Resumed::Answered(PathResult::Unknown(UnknownWhy::Awaited)),
+                ControlDestination::Deliver(entry_id) => self.enter_delivered(*entry_id, value, values),
+            };
         }
         // No evidence for the delivered value means no evidence for the path.
-        let Some(delivered) = value_ty(values, value) else {
+        let Some(delivered) = value_ty(&values, value) else {
             return Resumed::Answered(PathResult::Unknown(UnknownWhy::DeliveredValue));
         };
         // A proven-empty value is evidence: nothing flows past this point, the
@@ -378,11 +463,25 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         }
         match dest {
             ControlDestination::Return => Resumed::Answered(PathResult::Value(delivered)),
-            ControlDestination::Deliver(entry_id) => {
-                let scope = entry_scope(self.entries, *entry_id, values, Some((value, delivered)), &[]);
-                Resumed::Enter(Waiting::Delivered, (*entry_id, scope))
-            }
+            ControlDestination::Deliver(entry_id) => self.enter_delivered(*entry_id, value, values),
         }
+    }
+
+    /// Enters `entry_id` with `value` delivered to its input. An entry this is
+    /// the only way into takes the walk's own scope with the input bound; an
+    /// entry shared with other arrivals starts from a fresh scope keyed for
+    /// its memo.
+    fn enter_delivered(&mut self, entry_id: ControlEntryId, value: ValueId, mut values: EntryScope) -> Next<'a> {
+        let target = &self.entries[entry_id.as_u32() as usize];
+        if values.transfers(self.tables.ways_in(entry_id))
+            && let Some(input) = target.origin.input_value()
+            && let Some(held) = values.held.get(&value).copied()
+        {
+            values.bind_delivery(input, held);
+            return Resumed::Enter(Waiting::Delivered, (entry_id, values));
+        }
+        let scope = entry_scope(self.entries, entry_id, &values, Some(value), &[]);
+        Resumed::Enter(Waiting::Delivered, (entry_id, EntryScope::Projected(scope)))
     }
 
     /// The arms of a dispatch, or the answer when the walk cannot choose
@@ -393,23 +492,22 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         inputs: &'a [ValueId],
         dispatch: &'a ControlDispatch,
         pinned: &[ValueId],
-        values: SemanticValues,
+        values: EntryScope,
     ) -> Result<Arms<'a>, PathResult> {
+        if values.any_unknown(inputs.iter().chain(pinned).copied()) {
+            // A dispatch picks its path from the values themselves, its
+            // subjects' and its pins'. One nobody knows yet cannot make that
+            // choice, so the walk stops here rather than guess a branch.
+            self.walk.mark_unknown();
+            return Err(PathResult::Unknown(UnknownWhy::Awaited));
+        }
         let Some(input_tys) = inputs
             .iter()
             .map(|input| value_ty(&values, *input))
-            .collect::<Option<Vec<_>>>()
+            .collect::<Option<Rc<[Ty]>>>()
         else {
             return Err(PathResult::Unknown(UnknownWhy::DispatchOperand));
         };
-        if values.any_unknown(inputs.iter().copied()) {
-            // A dispatch picks its path from the value itself; an awaited
-            // call's placeholder cannot stand in for that choice, so the walk
-            // stops here rather than guessing a branch the real value might
-            // not take.
-            self.walk.mark_unknown();
-            return Err(PathResult::Awaited);
-        }
         let pins = pinned_tys(&values, pinned);
         let reachability = calculate_dispatch_reachability(self.world.types_mut(), &dispatch.plan, &input_tys, &pins);
         if let Some(site) = &dispatch.map_base {
@@ -426,25 +524,30 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 },
             );
         }
+        self.tel
+            .raw_event3(DISPATCH_REACHED, &*dispatch.plan, &input_tys, &reachability);
         self.walks
             .cases
             .entry(entry_id)
             .or_insert_with(|| ReachedEdges::of(dispatch.plan.clone()))
             .absorb(&reachability);
-        let fail_reachable = reachability.fail_reachable;
-        if fail_reachable && dispatch.plan.last_resort == Some(LastResort::Raise) {
+        if reachability.fail_reachable() && dispatch.plan.last_resort == Some(LastResort::Raise) {
             self.walks.raised.push(input_tys[0]);
         }
+        let miss = dispatch
+            .miss_entry
+            .filter(|_| reachability.fail_reachable())
+            .map(|miss| (miss, reachability.fail_inputs));
         Ok(Arms::new(
             ArmSource::Dispatch { inputs, dispatch },
             values,
             pins,
             reachability.outcome_inputs,
-            dispatch.miss_entry.filter(|_| fail_reachable),
+            miss,
         ))
     }
 
-    fn start_receive(&mut self, receive: &'a LoweredReceive, values: SemanticValues) -> Arms<'a> {
+    fn start_receive(&mut self, receive: &'a LoweredReceive, values: EntryScope) -> Arms<'a> {
         // Mailbox messages are a runtime boundary: `any` is earned here.
         let any = self.world.types_mut().any();
         let pins = pinned_tys(&values, &receive.bindings.pinned);
@@ -454,51 +557,50 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             values,
             pins,
             reachability.outcome_inputs,
-            receive.after.as_ref().map(|after| after.entry),
+            // No message reaches the `after`, so it is entered once and
+            // narrows nothing.
+            receive.after.as_ref().map(|after| (after.entry, vec![Vec::new()])),
         )
     }
 
     /// Enters the next path of the arms, or answers their join once every
-    /// path and the entry after them have answered.
+    /// path of every arm has answered.
     fn advance_arms(&mut self, mut arms: Arms<'a>) -> Next<'a> {
         loop {
-            let Some((edge, paths)) = arms.arm.as_mut() else {
-                match arms.outcomes.next() {
-                    Some((outcome, paths)) => {
-                        arms.arm = Some((arms.source.edge(outcome), Paths::new(paths)));
+            let Some((arm, paths)) = arms.arm.as_mut() else {
+                match arms.pending.next() {
+                    Some((arm, paths)) => {
+                        arms.arm = Some((arm, Paths::new(paths)));
                         continue;
                     }
-                    None => break,
+                    None => return Resumed::Answered(arms.merged),
                 }
             };
-            let edge = *edge;
+            let arm = *arm;
             match paths.next(self.walk) {
                 Some(path) => {
-                    let scope = arms.arm_scope(self.world, self.entries, edge, path);
-                    return Resumed::Enter(Waiting::Arms(arms), (edge.target, scope));
+                    let scope = arms.arm_scope(self.world, self.entries, arm, path);
+                    return Resumed::Enter(Waiting::Arms(arms), (arm.target(), EntryScope::Projected(scope)));
                 }
                 None => {
                     let (_, paths) = arms.arm.take().expect("the arm being walked");
-                    arms.merged = join_path_results(self.world, arms.merged, paths.finish(self.walk));
+                    arms.merged = join_path_results(self.world.types_mut(), arms.merged, paths.finish(self.walk));
                 }
             }
-        }
-        match arms.last {
-            Some(last) => {
-                let scope = entry_scope(self.entries, last, &arms.values, None, &[]);
-                Resumed::Enter(Waiting::Join { with: arms.merged }, (last, scope))
-            }
-            None => Resumed::Answered(arms.merged),
         }
     }
 
     /// Enters the handler for the next kind of raise the program can make, or
     /// answers the join of the body and every handler.
-    fn advance_handlers(&mut self, mut handlers: TryArms) -> Next<'a> {
+    fn advance_handlers(&mut self, mut handlers: TryArms<'a>) -> Next<'a> {
         let raised = handlers.raised.as_mut().expect("the body of the try has answered");
         while let Some(&kind) = RaiseKind::ALL.get(raised.next_kind) {
             raised.next_kind += 1;
-            let Some(raised_ty) = self.world.raisable_ty(self.activation.root, kind) else {
+            if !self.bound_declarations_defined(kind, handlers.binds) {
+                raised.joined = join_path_results(self.world.types_mut(), raised.joined, awaited(self.walk.uses));
+                continue;
+            }
+            let Some(raised_ty) = self.world.raisable_ty(self.activation.root, kind, handlers.binds) else {
                 continue;
             };
             let kind_is_error = kind == RaiseKind::Error;
@@ -523,9 +625,28 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 .collect::<Vec<_>>();
             let handler = handlers.handler;
             let scope = entry_scope(self.entries, handler, &handlers.values, None, &params);
-            return Resumed::Enter(Waiting::Try(handlers), (handler, scope));
+            return Resumed::Enter(Waiting::Try(handlers), (handler, EntryScope::Projected(scope)));
         }
         Resumed::Answered(raised.joined)
+    }
+
+    /// Whether every exception module whose declared exception a raise of
+    /// `kind` can hand the handler, and a clause of the handler binds, has
+    /// published its `defexception`: the clause is handed the exception as
+    /// declared, so the handler waits for each one that has not. An exception
+    /// no clause binds passes through unread, and needs no definition.
+    fn bound_declarations_defined(&mut self, kind: RaiseKind, binds: &HandlerBinds) -> bool {
+        let mut defined = true;
+        for module in self.world.raisable_declarations(self.activation.root, kind, binds) {
+            let fact = FactKey::StructDefined(module);
+            if self.world.has_fact(&fact) {
+                self.walk.uses.read(fact);
+            } else {
+                self.walk.uses.wait(fact);
+                defined = false;
+            }
+        }
+        defined
     }
 }
 
@@ -554,36 +675,57 @@ impl<'a> ArmSource<'a> {
     }
 }
 
-/// The arms of a dispatch or a receive, walked one path at a time, then the
-/// entry after them: a dispatch's miss when a subject can miss, a receive's
-/// `after`. Their answers join.
+/// Where one arm of a dispatch or a receive goes: an outcome's edge, or the
+/// entry after the outcomes, which a dispatch's value that matches none of
+/// them reaches, and a receive's `after`.
+#[derive(Clone, Copy)]
+enum Arm<'a> {
+    Outcome(&'a OutcomeEdge),
+    Miss(ControlEntryId),
+}
+
+impl Arm<'_> {
+    fn target(self) -> ControlEntryId {
+        match self {
+            Self::Outcome(edge) => edge.target,
+            Self::Miss(entry) => entry,
+        }
+    }
+}
+
+/// The arms of a dispatch or a receive, each walked one path at a time: every
+/// outcome some value reaches, then the miss. A dispatch's miss is reached
+/// on the rows that match no outcome. Their answers join.
 struct Arms<'a> {
     source: ArmSource<'a>,
-    values: SemanticValues,
+    values: EntryScope,
     pins: Vec<Option<Ty>>,
-    outcomes: std::vec::IntoIter<(OutcomeId, Vec<Vec<Ty>>)>,
+    pending: std::vec::IntoIter<(Arm<'a>, Vec<Vec<Ty>>)>,
     /// The arm being walked, with the paths into it still to walk.
-    arm: Option<(&'a OutcomeEdge, Paths)>,
+    arm: Option<(Arm<'a>, Paths)>,
     merged: PathResult,
-    last: Option<ControlEntryId>,
 }
 
 impl<'a> Arms<'a> {
     fn new(
         source: ArmSource<'a>,
-        values: SemanticValues,
+        values: EntryScope,
         pins: Vec<Option<Ty>>,
         outcome_inputs: Vec<(OutcomeId, Vec<Ty>)>,
-        last: Option<ControlEntryId>,
+        miss: Option<(ControlEntryId, Vec<Vec<Ty>>)>,
     ) -> Self {
+        let mut pending: Vec<_> = outcome_paths(outcome_inputs)
+            .into_iter()
+            .map(|(outcome, paths)| (Arm::Outcome(source.edge(outcome)), paths))
+            .collect();
+        pending.extend(miss.map(|(entry, paths)| (Arm::Miss(entry), paths)));
         Self {
+            pending: pending.into_iter(),
             source,
             values,
             pins,
-            outcomes: outcome_paths(outcome_inputs).into_iter(),
             arm: None,
             merged: PathResult::NO_PATH,
-            last,
         }
     }
 
@@ -592,18 +734,22 @@ impl<'a> Arms<'a> {
         paths.absorb(world, walk, answer);
     }
 
-    /// The scope `edge`'s entry is entered with on the path `refined_inputs`:
-    /// its parameters are the subjects projected on that path, and a
-    /// dispatch's inputs are narrowed to it.
+    /// The scope `arm`'s entry is entered with on the path `refined_inputs`:
+    /// an outcome's parameters are the subjects projected on that path, and a
+    /// dispatch's inputs, with the values the body built them from, are
+    /// narrowed to it.
     fn arm_scope(
         &self,
         world: &mut World,
         entries: &[LoweredEntry],
-        edge: &OutcomeEdge,
+        arm: Arm<'_>,
         refined_inputs: Vec<Ty>,
-    ) -> SemanticValues {
-        let params = edge
-            .arguments
+    ) -> ProjectedScope {
+        let arguments = match arm {
+            Arm::Outcome(edge) => &edge.arguments[..],
+            Arm::Miss(_) => &[],
+        };
+        let params = arguments
             .iter()
             .map(|argument| {
                 (
@@ -618,24 +764,34 @@ impl<'a> Arms<'a> {
                 )
             })
             .collect::<Vec<_>>();
-        match self.source {
-            ArmSource::Dispatch { inputs, .. } => {
-                let mut refined_values = self.values.clone();
-                for (input, ty) in inputs.iter().copied().zip(refined_inputs) {
-                    refined_values.narrow(world.types(), input, ty);
-                }
-                entry_scope(entries, edge.target, &refined_values, None, &params)
+        let mut scope = entry_scope(entries, arm.target(), &self.values, None, &params);
+        if let ArmSource::Dispatch { inputs, dispatch } = self.source {
+            for (index, (input, ty)) in inputs.iter().copied().zip(refined_inputs).enumerate() {
+                narrow_built(world.types_mut(), &mut scope, input, ty, dispatch.input_items(index));
             }
-            ArmSource::Receive(_) => entry_scope(entries, edge.target, &self.values, None, &params),
         }
+        scope
     }
+}
+
+/// Narrows `value` to `ty`, and each value the body built it from as a tuple
+/// literal to its field of `ty`: a value held in a tuple is whatever that
+/// field of the tuple is.
+fn narrow_built(types: &mut Types, values: &mut ProjectedScope, value: ValueId, ty: Ty, items: &[BuiltItem]) {
+    for (field, item) in items.iter().enumerate() {
+        let field_ty = types.tuple_field_type(&ty, field);
+        narrow_built(types, values, item.value, field_ty, &item.items);
+    }
+    values.narrow(types, value, ty);
 }
 
 /// A `try`: its body, then a handler for each kind of raise its program can
 /// make, on what that kind hands over.
-struct TryArms {
+struct TryArms<'a> {
     handler: ControlEntryId,
-    values: SemanticValues,
+    /// The exceptions whose value a clause of the handler binds.
+    binds: &'a HandlerBinds,
+    values: EntryScope,
     /// Present once the body has answered.
     raised: Option<Handlers>,
 }
@@ -648,7 +804,7 @@ struct Handlers {
     joined: PathResult,
 }
 
-impl TryArms {
+impl TryArms<'_> {
     fn absorb(&mut self, world: &mut World, walk: &mut SemanticWalk, activation: &ActivationKey, answer: PathResult) {
         match &mut self.raised {
             None => {
@@ -660,7 +816,7 @@ impl TryArms {
                     joined: answer,
                 });
             }
-            Some(raised) => raised.joined = join_path_results(world, raised.joined, answer),
+            Some(raised) => raised.joined = join_path_results(world.types_mut(), raised.joined, answer),
         }
     }
 }
@@ -708,10 +864,10 @@ impl Paths {
         let claims = walk.claims.selected.split_off(self.mark);
         if claims.is_empty() {
             self.survivors += 1;
-            self.joined = join_path_results(world, self.joined, answer);
+            self.joined = join_path_results(world.types_mut(), self.joined, answer);
         } else {
             self.refusals.extend(claims);
-            self.refused_joined = join_path_results(world, self.refused_joined, answer);
+            self.refused_joined = join_path_results(world.types_mut(), self.refused_joined, answer);
         }
     }
 

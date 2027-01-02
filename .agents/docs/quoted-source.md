@@ -128,6 +128,12 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
   (`fold_module_atom_alias`, `quoted_expander.rs`); outside any module the
   `nil` segment drops out. A remote call on such an alias expands the alias
   first, so decoding and the call's module lookup only ever see the atom.
+- A struct quotes as `{:%, meta, [name, {:%{}, meta, entries}]}`. The front door
+  reads any operand with its dots and calls as `name` (`parse_struct_name`), so
+  `%unquote(m){}`, `%G.name(){}` and `%@p{}` all parse. Expansion replaces the
+  name like any other expression, and decoding then takes an alias or a
+  module's atom, or in a pattern a variable, `_` or a pin; anything else is a
+  `parse/struct-name` error. `fixtures/02679_*` checks these against Elixir.
 - Keyword items are ordinary 2-tuples inside lists.
 - FZ `extern` items are quoted as `{:extern, meta, [abi_binary, options_map]}`.
   `options_map` carries the symbol `name`, `variadic`, and token payloads for
@@ -229,8 +235,8 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
 - Raw quoted source still preserves one top-level form per source clause.
 - Compiler2 function surfaces are then composed back into first-class grouped
   quoted roots on that same heap:
-  a logical function surface is a quoted list carrying attached `@doc` /
-  `@spec` items plus every grouped `def` / `defp` / `defmacro` / `defmacrop`
+  a logical function surface is a quoted list carrying attached `@spec`
+  items plus every grouped `def` / `defp` / `defmacro` / `defmacrop`
   clause, or a single `extern` item surface. Definition extraction recognizes
   only `def`, `defp`, `defmacro` and `defmacrop` function heads.
 - Grouping is by `{name, arity}` and flushes at the same non-function
@@ -404,14 +410,13 @@ old entry goes and the new one is put first).
   considered as an operator. That ordering keeps runtime structs such as
   `%Range{}` on the struct path after `Range.new` or the `%Range{}` literal has
   been introduced by source sugar rewriting.
-- Exact `import Mod, only: [...]` may reserve placeholder function bindings
-  before `Mod` is defined, but a demanded body that calls such a binding waits
+- The prelude's `import Kernel, only: [...]` reserves placeholder function
+  bindings before `Kernel` is defined, and a demanded body that calls one waits
   for the provider `ModuleDefined` fact before staged expansion can continue.
-  Once the provider surface is known, import binds the real exported symbol
-  kind. Invoking an imported macro reads its retained `RootBackendProduct`.
+  Every other `import` waits for the provider's interface and binds the real
+  exported symbol kind. Invoking an imported macro reads its retained `RootBackendProduct`.
 - `require Mod` selects the requested macro exports from `ModuleInterface`
-  (`only:` or all macros minus `except:`). An exact `only:` list can reserve
-  macro identities before the interface is ready. It binds those function ids as
+  (`only:` or all macros minus `except:`). It binds those function ids as
   required-macro entries in the lexical namespace. It does not import bare names;
   only required remote macro calls such as `Mod.m(...)` are available to source
   expansion. An `import Mod` of any shape also permits every `Mod.m(...)` macro

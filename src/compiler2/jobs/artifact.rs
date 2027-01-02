@@ -13,23 +13,24 @@ use crate::diag::codes;
 use crate::extern_contract::extern_ty_from_name;
 use crate::parser::lexer::Tok;
 use crate::source::Span;
+use crate::telemetry::TelemetryExt as _;
 
 use super::super::artifact::{
     AbiExecutableTransport, AbiReadyCallEdge, AbiReadyExecutable, AbiValueRepr, BackendReturnLayout,
-    BackendSemanticInputLayout, BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget,
-    ClosureCallEdge, DirectCallEdge, DispatchCallArm, DispatchCallEdge, EffectSummary, ExecutableSummary,
-    MaterializedCallEdge, MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts,
-    same_physical_layout,
+    BackendSemanticInputLayout, BackendValueLayout, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge,
+    DirectCallEdge, DispatchCallArm, DispatchCallEdge, EffectSummary, ExecutableSummary, MaterializedCallEdge,
+    MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts, same_physical_layout,
 };
 use super::super::body::{
-    CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, DirectCallee,
-    LoweredBody, LoweredExtern, LoweredStep, LoweredTail, ValueId, ValueRole,
+    CallArg, CallSiteId, ControlDestination, ControlEntryOrigin, LoweredExtern, LoweredStep, LoweredTail, ValueId,
+    ValueRole,
 };
-use super::super::callsite_dispatch::{CallDestinations, call_destinations};
+use super::super::callsite_dispatch::{CallRoute, call_destinations};
 use super::super::drive::{FactKey, emit_job_diagnostic};
 use super::super::executable_facts::ExecutableFacts;
 use super::super::identity::{ExecutableKey, ExecutableNeed, RootId};
-use super::super::pruned_body::PrunedLoweredBody;
+use super::super::param_set::ParamSet;
+use super::super::pruned_body::PrunedBody;
 use super::super::pull::{
     ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait, RecursiveProductRead, TransportLayout,
 };
@@ -37,7 +38,7 @@ use super::super::pull::{
 use super::super::semantic::CallSiteKey;
 use super::super::semantic::ExecutableRuntimeDemand;
 use super::super::semantic::callee_check;
-use super::super::semantic::{ActivationAnalysis, CallSiteSummary, CallTargetSummary, SelectedCallee};
+use super::super::semantic::{ActivationAnalysis, SelectedCallee, SettledCallSite, SettledTarget};
 #[cfg(test)]
 use super::super::transport::ShapeDescr;
 use super::super::transport::{ExecutableSymbol, TransportPosition};
@@ -49,73 +50,100 @@ use fz_engine::FactUse;
 use fz_engine::FatalError;
 use fz_engine::SemanticOrd;
 
-pub(crate) fn produce_materialized_executable_product(
-    world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
-    context: &mut ProductReadContext<'_>,
-    executable: &ExecutableKey,
-) -> PullOutcome {
-    let mut waits = Vec::new();
-    let executable_facts = context.read_executable_facts(world, executable);
-    if executable_facts.is_none() {
-        waits.push(PullWait::Fact(FactUse::settled(FactKey::ExecutableFacts(
-            executable.clone(),
-        ))));
-    }
-    let return_fact = FactKey::ReturnType(executable.activation.clone());
-    if !context.read_fact(world, FactUse::settled(return_fact.clone())) {
-        waits.push(PullWait::Fact(FactUse::settled(return_fact)));
-    }
-    let runtime_demand = context.read_runtime_demand_fact(world, executable);
-    if runtime_demand.is_none() {
-        waits.push(PullWait::Fact(FactUse::settled(FactKey::RuntimeDemand(
-            executable.clone(),
-        ))));
-    }
-    if !waits.is_empty() {
-        return PullOutcome::Waiting(waits);
-    }
-
-    let executable_facts = executable_facts.expect("executable-facts wait should have been satisfied");
-    let analysis = executable_facts.analysis();
-    let return_ty = world
-        .project_activation_return(&executable.activation)
-        .unwrap_or_else(|| world.types_mut().none());
-    let extern_wire = executable_facts.extern_wire().cloned();
-    let pruned = executable_facts.pruned_body();
-    let body = &pruned.body;
-    let mut transport_positions = vec![TransportPosition::ExecutableReturn {
+fn materialization_positions(executable: &ExecutableKey, facts: &ExecutableFacts) -> Vec<TransportPosition> {
+    let mut positions = vec![TransportPosition::ExecutableReturn {
         executable: ExecutableSymbol::new(executable),
     }];
-    transport_positions.extend(required_call_edge_transport_positions(
+    positions.extend(required_call_edge_transport_positions(
         executable,
-        &executable_facts,
-        body,
+        facts,
+        facts.pruned_body(),
     ));
-    let position_layouts =
-        match read_transport_layouts(world, context, &TransportLayouts::default(), transport_positions) {
-            Ok(layouts) => layouts,
-            Err(waits) => return PullOutcome::Waiting(waits),
-        };
+    positions
+}
+
+fn materialization_prefix(executable: &ExecutableKey) -> [FactKey; 2] {
+    [
+        FactKey::ExecutableFacts(executable.clone()),
+        FactKey::RuntimeDemand(executable.clone()),
+    ]
+}
+
+/// What a materialization reads before it can run: its executable's facts and
+/// runtime demand, then the layout of every position it transports.
+pub(super) fn materialization_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
+    let mut gates: Vec<_> = materialization_prefix(executable)
+        .into_iter()
+        .filter(|key| !world.fact_is_settled(key))
+        .collect();
+    if !gates.is_empty() {
+        return gates;
+    }
+    let facts = world.executable_facts(executable).expect("settled executable facts");
+    for position in materialization_positions(executable, facts) {
+        let owner = super::transport::executable_key_for_transport_position(executable.activation.root, &position);
+        let key = super::transport_layouts::layout_fact(&owner, &position);
+        if !world.fact_is_settled(&key) {
+            gates.push(key);
+        }
+    }
+    gates.sort_by(|a, b| a.semantic_cmp(b, world.types()));
+    gates.dedup();
+    gates
+}
+
+/// Materializes one executable's body and publishes it as the executable's
+/// `MaterializedExecutable` fact.
+pub(super) fn derive_materialized(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    executable: &ExecutableKey,
+) -> Result<super::JobEffects, FatalError> {
+    let mut reads = super::settled_uses(materialization_prefix(executable));
+    let executable_facts = Rc::clone(world.executable_facts(executable).expect("settled executable facts"));
+    let runtime_demand = Rc::clone(world.runtime_demand(executable).expect("settled runtime demand"));
+    let analysis = executable_facts.analysis();
+    let extern_wire = executable_facts.extern_wire().cloned();
+    let body = executable_facts.pruned_body();
+    let positions = materialization_positions(executable, &executable_facts);
+    let position_layouts = match read_transport_layouts(
+        world,
+        executable.activation.root,
+        &TransportLayouts::default(),
+        positions,
+        |fact| {
+            let ready = world.fact_is_settled(fact.fact());
+            reads.push(fact);
+            ready
+        },
+    ) {
+        Ok(layouts) => layouts,
+        Err(waits) => {
+            return Ok(super::JobEffects {
+                reads,
+                waits,
+                ..Default::default()
+            });
+        }
+    };
+    let concluded = executable_facts.concluded_return();
+    let return_ty = concluded.value().unwrap_or_else(|| world.types_mut().none());
 
     // A call this program cannot lower has already said why through a
     // diagnostic; the root stops on that diagnostic rather than unwinding here.
-    let Ok(call_edges) = materialize_call_edges(
+    let call_edges = materialize_call_edges(
         world,
         tel,
-        context.session().root().expect("executable products are root-scoped"),
+        executable.activation.root,
         &position_layouts,
         executable,
         analysis,
         executable_facts.callsites(),
         executable_facts.callsite_needs(),
         body,
-        &pruned.original_entry_ids,
-    ) else {
-        return PullOutcome::Failed;
-    };
-    let call_edges = call_edges.expect("product materialization should have complete call edges after waits");
-    let retained_values = super::body::retained_value_ids(body);
+    )?
+    .expect("materialization has complete call edges once its gates are settled");
+    let retained_values = body.values();
     let value_types: ValueMap<Ty> = analysis
         .value_types
         .filter_map(|value, ty| retained_values.contains(value).then_some(*ty));
@@ -124,9 +152,8 @@ pub(crate) fn produce_materialized_executable_product(
     let materialized = Rc::new(MaterializedExecutable {
         entry_dispatch: executable_facts.entry_dispatch().cloned(),
         return_ty,
-        runtime_demand: runtime_demand.expect("runtime-demand fact wait should have been satisfied"),
+        runtime_demand,
         position_layouts,
-        original_entry_ids: pruned.original_entry_ids.clone(),
         value_types,
         effects,
         struct_modules,
@@ -134,7 +161,15 @@ pub(crate) fn produce_materialized_executable_product(
         extern_wire,
         call_edges,
     });
-    PullOutcome::Produced(ProductValue::MaterializedExecutable(materialized))
+    tel.raw_event2(&["fz", "compiler2", "return_type", "concluded"], executable, &concluded);
+    let changed = world.define_materialized(executable.clone(), materialized);
+    let fact = FactKey::MaterializedExecutable(executable.clone());
+    Ok(super::JobEffects {
+        reads,
+        outputs: vec![fact.clone()],
+        changed: changed.then_some(fact).into_iter().collect(),
+        ..Default::default()
+    })
 }
 
 fn reachable_struct_modules(
@@ -168,17 +203,31 @@ fn reachable_struct_modules(
     types.struct_modules(type_roots).into_iter().collect()
 }
 
+fn read_materialized(
+    world: &World,
+    context: &mut ProductReadContext<'_>,
+    executable: &ExecutableKey,
+) -> Result<Rc<MaterializedExecutable>, PullWait> {
+    let usage = FactUse::settled(FactKey::MaterializedExecutable(executable.clone()));
+    if context.read_fact(world, usage.clone()) {
+        Ok(Rc::clone(
+            world.materialized(executable).expect("settled materialized body"),
+        ))
+    } else {
+        Err(PullWait::Fact(usage))
+    }
+}
+
 pub(crate) fn produce_executable_effects_product<T: crate::telemetry::Telemetry>(
     tel: &T,
     context: &mut ProductReadContext<'_>,
     executable: &ExecutableKey,
-    types: &Types,
+    world: &World,
 ) -> PullOutcome {
-    let materialized_key = ProductKey::MaterializedExecutable(executable.clone());
-    let materialized = match context.read_product(tel, &materialized_key, types) {
-        Some(ProductValue::MaterializedExecutable(materialized)) => Rc::clone(materialized),
-        Some(other) => panic!("materialized executable product produced unexpected value {other:?}"),
-        None => return PullOutcome::wait_on_product(materialized_key),
+    let types = world.types();
+    let materialized = match read_materialized(world, context, executable) {
+        Ok(body) => body,
+        Err(wait) => return PullOutcome::Waiting(vec![wait]),
     };
     let current = ProductKey::ExecutableEffects(executable.clone());
     let mut effects = materialized.effects;
@@ -225,40 +274,41 @@ pub(crate) fn produce_executable_effects_product<T: crate::telemetry::Telemetry>
         return PullOutcome::Produced(ProductValue::ExecutableEffects(ExecutableSummary { effects, borrowed }));
     };
     let mut external_waits = Vec::new();
-    let mut member_bodies: HashMap<ExecutableKey, Rc<MaterializedExecutable>> = HashMap::default();
+    let mut member_bodies = Vec::with_capacity(members.len());
+    for member in &members {
+        let ProductKey::ExecutableEffects(member) = member else {
+            unreachable!("effects group member")
+        };
+        // Each pending member already recorded its own settled body before
+        // following its recursive edges. Keep that observation on its owner.
+        let fact = FactKey::MaterializedExecutable(member.clone());
+        if world.fact_is_settled(&fact) {
+            let body = world.materialized(member).expect("settled materialized body");
+            effects.union_with(body.effects);
+            member_bodies.push((member, body));
+        } else {
+            let usage = FactUse::settled(fact);
+            context.read_fact(world, usage.clone());
+            external_waits.push(PullWait::Fact(usage));
+        }
+    }
     for (key, value) in context.recorded_recursive_group_inputs(&current, &members, types) {
         match (key.clone(), value) {
-            (ProductKey::MaterializedExecutable(member), Some(ProductValue::MaterializedExecutable(materialized))) => {
-                effects.union_with(materialized.effects);
-                member_bodies.insert(member, materialized);
-            }
             (ProductKey::ExecutableEffects(callee), Some(ProductValue::ExecutableEffects(callee_summary))) => {
                 effects.union_with(callee_summary.effects);
                 settled.insert(callee, callee_summary);
             }
             (ProductKey::ExecutableEffects(_), None) => external_waits.push(PullWait::Product(key)),
-            (ProductKey::MaterializedExecutable(_), None) => {
-                panic!("a recursive effect member must have its local materialized product")
-            }
             (key, value) => panic!("an executable-effects group recorded unexpected input {key:?}: {value:?}"),
         }
     }
     if !external_waits.is_empty() {
         return PullOutcome::Waiting(external_waits);
     }
-    let group: Vec<&ExecutableKey> = members
+    let group = member_bodies.iter().map(|(member, _)| *member).collect::<Vec<_>>();
+    let values = member_bodies
         .iter()
-        .filter_map(|member| match member {
-            ProductKey::ExecutableEffects(executable) => Some(executable),
-            _ => None,
-        })
-        .collect();
-    let values = group
-        .iter()
-        .map(|member| {
-            let body = member_bodies
-                .get(*member)
-                .expect("a recursive effect member must have its local materialized product");
+        .map(|(_, body)| {
             let borrowed = borrowed_outside_group(body, &group, &settled);
             ProductValue::ExecutableEffects(ExecutableSummary { effects, borrowed })
         })
@@ -274,7 +324,7 @@ fn borrowed_outside_group(
     body: &MaterializedExecutable,
     group: &[&ExecutableKey],
     settled: &HashMap<ExecutableKey, ExecutableSummary>,
-) -> BorrowedParams {
+) -> ParamSet {
     super::borrows::borrowed_params(body, |callee, at| {
         !group.contains(&callee) && settled.get(callee).is_some_and(|summary| summary.borrowed.contains(at))
     })
@@ -287,12 +337,10 @@ pub(crate) fn produce_abi_executable_product(
     executable: &ExecutableKey,
 ) -> PullOutcome {
     let mut waits = Vec::new();
-    let materialized_key = ProductKey::MaterializedExecutable(executable.clone());
-    let materialized = match context.read_product(tel, &materialized_key, world.types()) {
-        Some(ProductValue::MaterializedExecutable(materialized)) => Some(Rc::clone(materialized)),
-        Some(other) => panic!("materialized executable product produced unexpected value {other:?}"),
-        None => {
-            waits.push(PullWait::Product(materialized_key));
+    let materialized = match read_materialized(world, context, executable) {
+        Ok(body) => Some(body),
+        Err(wait) => {
+            waits.push(wait);
             None
         }
     };
@@ -309,13 +357,14 @@ pub(crate) fn produce_abi_executable_product(
         return PullOutcome::Waiting(waits);
     }
 
-    let materialized = materialized.expect("materialized executable product wait should have been satisfied");
+    let materialized = materialized.expect("the materialized fact wait is satisfied");
     let effects = effects.expect("executable effects product wait should have been satisfied");
     let position_layouts = read_transport_layouts(
         world,
-        context,
+        executable.activation.root,
         &materialized.position_layouts,
         required_executable_transport_positions(executable, &materialized),
+        |fact| context.read_fact(world, fact),
     );
     let mut callable_owners = Vec::new();
     let owner_layouts = position_layouts.as_ref().unwrap_or(&materialized.position_layouts);
@@ -347,13 +396,14 @@ pub(crate) fn produce_abi_executable_product(
     let layouts = match position_layouts {
         Ok(layouts) if waits.is_empty() => layouts,
         Ok(_) => return PullOutcome::Waiting(waits),
-        Err(mut transport_waits) => {
+        Err(transport_waits) => {
+            let mut transport_waits = transport_waits.into_iter().map(PullWait::Fact).collect::<Vec<_>>();
             transport_waits.extend(waits);
             return PullOutcome::Waiting(transport_waits);
         }
     };
     let transport = abi_executable_transport(layouts, symbol);
-    let plan = build_executable_abi_plan(world, executable, &materialized, &transport);
+    let plan = build_executable_abi_plan(world, &materialized, &transport);
     let abi = Rc::new(
         build_abi_executable(
             materialized,
@@ -376,13 +426,11 @@ struct ExecutableAbiPlan {
     value_layouts: ValueMap<BackendValueLayout>,
 }
 
-/// The pruned body an executable's positions are read from, with what names
-/// them: the executable, the ids its entries had before pruning, and the
-/// demand on its inputs.
+/// The pruned body an executable's positions are read from, with the
+/// executable that names them and the demand on its inputs.
 struct LocalPositions<'a> {
     executable: &'a ExecutableKey,
-    body: &'a LoweredBody,
-    original_entry_ids: &'a [ControlEntryId],
+    body: &'a PrunedBody,
     runtime_demand: &'a ExecutableRuntimeDemand,
 }
 
@@ -391,17 +439,8 @@ impl<'a> LocalPositions<'a> {
         Self {
             executable,
             body: &materialized.body,
-            original_entry_ids: &materialized.original_entry_ids,
             runtime_demand: &materialized.runtime_demand,
         }
-    }
-
-    /// The id transport positions use for the body's entry `entry`.
-    fn original_entry_id(&self, entry: ControlEntryId) -> ControlEntryId {
-        self.original_entry_ids
-            .get(entry.as_u32() as usize)
-            .copied()
-            .unwrap_or(entry)
     }
 }
 
@@ -410,27 +449,22 @@ impl<'a> LocalPositions<'a> {
 /// supply its arguments and return payload.
 pub(super) fn body_transport_positions(
     executable: &ExecutableKey,
-    pruned: &PrunedLoweredBody,
+    body: &PrunedBody,
     runtime_demand: &ExecutableRuntimeDemand,
 ) -> Vec<TransportPosition> {
     let local = LocalPositions {
         executable,
-        body: &pruned.body,
-        original_entry_ids: &pruned.original_entry_ids,
+        body,
         runtime_demand,
     };
     let symbol = ExecutableSymbol::new(executable);
     let mut positions = required_entry_capture_transport_positions(&local);
     positions.extend(required_resume_transport_positions(&local));
     positions.extend(required_local_backend_transport_positions(&local));
-    positions.extend(
-        super::body::retained_value_ids(&pruned.body)
-            .iter()
-            .map(|value| TransportPosition::Value {
-                executable: symbol.clone(),
-                value,
-            }),
-    );
+    positions.extend(body.values().iter().map(|value| TransportPosition::Value {
+        executable: symbol.clone(),
+        value,
+    }));
     let mut seen = HashSet::default();
     positions.retain(|position| seen.insert(position.clone()));
     positions
@@ -468,26 +502,17 @@ fn abi_executable_transport(position_layouts: TransportLayouts, symbol: Executab
 }
 
 fn required_entry_capture_transport_positions(local: &LocalPositions<'_>) -> Vec<TransportPosition> {
-    let LoweredBody::Clauses { entries, .. } = local.body;
     let symbol = ExecutableSymbol::new(local.executable);
     let mut positions = Vec::new();
-    for (entry_index, entry) in entries.iter().enumerate() {
-        let entry_id = ControlEntryId::from_u32(entry_index as u32);
-        let owned = entry
-            .capture_owners
-            .iter()
-            .enumerate()
-            .filter(|(capture_index, owner)| {
-                **owner
-                    == CaptureOwner {
-                        entry: entry_id,
-                        index: *capture_index,
-                    }
-            });
+    for (entry_id, entry) in &local.body.entries {
+        let owned = entry.captures.iter().enumerate().filter(|(index, capture)| {
+            let owner = capture.owner();
+            owner.entry == entry_id && owner.index == *index
+        });
         for (capture_index, _) in owned {
             positions.push(TransportPosition::EntryCapture {
                 executable: symbol.clone(),
-                entry: local.original_entry_id(entry_id),
+                entry: entry_id,
                 capture_index,
             });
         }
@@ -537,24 +562,24 @@ fn required_executable_input_transport_positions(local: &LocalPositions<'_>) -> 
 /// Its layout is the payload value's own: whoever delivers there -- one call,
 /// several calls, local values, or a mix -- the value is their join.
 fn required_resume_transport_positions(local: &LocalPositions<'_>) -> Vec<TransportPosition> {
-    let LoweredBody::Clauses { entries, .. } = local.body;
     let symbol = ExecutableSymbol::new(local.executable);
-    entries
+    local
+        .body
+        .entries
         .iter()
-        .enumerate()
         .filter(|(_, entry)| matches!(entry.origin, ControlEntryOrigin::DeliveredResume { .. }))
         // A resume nothing can reach has no payload to lay out; the backend
         // lowers it as a plain unreachable branch.
         .filter(|(_, entry)| !matches!(&entry.tail, LoweredTail::Unreachable))
-        .map(|(entry_index, _)| TransportPosition::ResumePayload {
+        .map(|(entry, _)| TransportPosition::ResumePayload {
             executable: symbol.clone(),
-            entry: local.original_entry_id(ControlEntryId::from_u32(entry_index as u32)),
+            entry,
         })
         .collect()
 }
 
 fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec<TransportPosition> {
-    let LoweredBody::Clauses { clauses, entries, .. } = local.body;
+    let PrunedBody { clauses, entries, .. } = local.body;
     let symbol = ExecutableSymbol::new(local.executable);
     let mut positions = Vec::new();
     positions.extend(
@@ -575,7 +600,7 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
             }),
     );
     for value in entries
-        .iter()
+        .values()
         .flat_map(|entry| entry.steps.iter())
         .flat_map(super::super::body::step_defined_values)
     {
@@ -587,7 +612,7 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
     }
     positions.extend(
         entries
-            .iter()
+            .values()
             .flat_map(|entry| entry.tail.dispatch_outcome_edges())
             .flat_map(|edge| edge.arguments.iter())
             .chain(clauses.iter().flat_map(|clause| clause.arguments.iter()))
@@ -597,7 +622,7 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
                 value: argument.parameter,
             }),
     );
-    for entry in entries {
+    for entry in entries.values() {
         let (callsite, args, value) = match &entry.tail {
             LoweredTail::DirectCall {
                 value, callsite, args, ..
@@ -638,11 +663,11 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
 /// Each missing layout comes from its settled transport fact.
 fn read_transport_layouts(
     world: &World,
-    context: &mut ProductReadContext<'_>,
+    root: RootId,
     carried: &TransportLayouts,
     required: impl IntoIterator<Item = TransportPosition>,
-) -> Result<TransportLayouts, Vec<PullWait>> {
-    let root = context.session().root().expect("transport reads are root-scoped");
+    mut read: impl FnMut(FactUse<FactKey>) -> bool,
+) -> Result<TransportLayouts, Vec<FactUse<FactKey>>> {
     let mut positions: IndexMap<_, _> = carried
         .iter()
         .map(|(position, layout)| (position.clone(), Some(layout)))
@@ -652,7 +677,7 @@ fn read_transport_layouts(
     }
     positions.sort_unstable_by(|left, _, right, _| left.semantic_cmp(right, world.types()));
     let mut layouts = Vec::with_capacity(positions.len());
-    let mut waits: Vec<PullWait> = Vec::new();
+    let mut waits = Vec::new();
     let mut settled: HashMap<FactKey, bool> = HashMap::default();
     for (position, carried_layout) in positions {
         if let Some(layout) = carried_layout {
@@ -663,9 +688,9 @@ fn read_transport_layouts(
         let fact = super::transport_layouts::layout_fact(&owner, &position);
         let ready = *settled.entry(fact.clone()).or_insert_with_key(|fact| {
             let fact = FactUse::settled(fact.clone());
-            let ready = context.read_fact(world, fact.clone());
+            let ready = read(fact.clone());
             if !ready {
-                waits.push(PullWait::Fact(fact));
+                waits.push(fact);
             }
             ready
         });
@@ -687,14 +712,13 @@ fn read_transport_layouts(
 fn required_call_edge_transport_positions(
     executable: &ExecutableKey,
     facts: &ExecutableFacts,
-    body: &LoweredBody,
+    body: &PrunedBody,
 ) -> Vec<TransportPosition> {
-    let LoweredBody::Clauses { entries, .. } = body;
     let caller_symbol = ExecutableSymbol::new(executable);
     let callsite_needs = facts.callsite_needs();
     let summaries = facts.callsites();
     let mut positions = HashSet::default();
-    for entry in entries {
+    for entry in body.entries.values() {
         match &entry.tail {
             LoweredTail::DirectCall { callsite, dest, .. } => {
                 record_return_flow_transport_positions(
@@ -712,13 +736,17 @@ fn required_call_edge_transport_positions(
                 );
             }
             LoweredTail::ClosureCall {
-                callsite, callee, dest, ..
+                callsite,
+                callee,
+                args,
+                dest,
+                ..
             } => {
                 positions.insert(TransportPosition::Value {
                     executable: caller_symbol.clone(),
                     value: *callee,
                 });
-                for (semantic_index, _) in body.call_args(*callsite).into_iter().flatten().enumerate() {
+                for semantic_index in 0..args.len() {
                     positions.insert(TransportPosition::CallArg {
                         executable: caller_symbol.clone(),
                         callsite: *callsite,
@@ -795,19 +823,17 @@ fn materialize_call_edges(
     transport_plan: &TransportLayouts,
     executable: &ExecutableKey,
     analysis: &ActivationAnalysis,
-    summaries: &HashMap<CallSiteId, CallSiteSummary>,
+    summaries: &IndexMap<CallSiteId, SettledCallSite>,
     callsite_needs: &HashMap<CallSiteId, ExecutableNeed>,
-    body: &LoweredBody,
-    original_entry_ids: &[ControlEntryId],
+    body: &PrunedBody,
 ) -> Result<Option<HashMap<CallSiteId, MaterializedCallEdge>>, FatalError> {
     let mut call_edges = HashMap::default();
-    let LoweredBody::Clauses { entries, .. } = body;
-    for entry in entries {
+    for entry in body.entries.values() {
         match &entry.tail {
             LoweredTail::DirectCall {
-                callsite, callee, dest, ..
+                callsite, args, dest, ..
             } => {
-                let Some(edge) = materialize_direct_call_edge(
+                let edge = materialize_direct_call_edge(
                     world,
                     tel,
                     root_id,
@@ -818,19 +844,8 @@ fn materialize_call_edges(
                     callsite_needs.get(callsite).copied().unwrap_or(ExecutableNeed::Value),
                     *callsite,
                     dest,
-                    original_entry_ids,
-                    body,
-                )?
-                else {
-                    return Err(match callee {
-                        DirectCallee::Function(callee) => call_reaches_no_target(world, tel, *callee),
-                        DirectCallee::ModuleValue { .. } => incomplete_semantic_plan(
-                            tel,
-                            root_id,
-                            "a call on a module value settled no function to call",
-                        ),
-                    });
-                };
+                    args,
+                )?;
                 call_edges.insert(*callsite, edge);
             }
             LoweredTail::ClosureCall {
@@ -860,8 +875,7 @@ fn materialize_call_edges(
                     *callsite,
                     *value,
                     dest,
-                    original_entry_ids,
-                    body,
+                    args,
                 )?;
                 call_edges.insert(*callsite, edge);
             }
@@ -883,54 +897,23 @@ fn materialize_direct_call_edge(
     transport_plan: &TransportLayouts,
     executable: &ExecutableKey,
     analysis: &ActivationAnalysis,
-    summaries: &HashMap<CallSiteId, CallSiteSummary>,
+    summaries: &IndexMap<CallSiteId, SettledCallSite>,
     need: ExecutableNeed,
     callsite: CallSiteId,
     dest: &ControlDestination,
-    original_entry_ids: &[ControlEntryId],
-    body: &LoweredBody,
-) -> Result<Option<MaterializedCallEdge>, FatalError> {
-    // One door: a callsite that named no targets -- never reached, proven
-    // dead, or reached and still unresolved -- materializes no edge.
-    //
-    // In TAIL position the caller treats that as fatal and names the callee
-    // (`call_reaches_no_target`). That rests on the third case above --
-    // "reached and still unresolved" -- not occurring by the time edges are
-    // materialized. (The `has_fact` pre-test that used to stand here asked a
-    // DIFFERENT question: the ledger's, where the store below is lowering's
-    // authority and is never pruned. The two diverge only in the
-    // ledger-withdrawn/store-stale state, so the store answers alone:
-    // fz-kdt.69.2. fz-kdt.69.3 makes the ledger authoritative over exactly
-    // this divergence; revisit then.)
-    let Some(summary) = summaries.get(&callsite) else {
-        return Ok(None);
-    };
+    args: &[CallArg],
+) -> Result<MaterializedCallEdge, FatalError> {
+    // Every direct call of a pruned body is reached and routes somewhere: the
+    // executable's facts refused the program otherwise
+    // (`refuse_calls_reaching_nothing`).
+    let summary = summaries
+        .get(&callsite)
+        .expect("a reached direct call has a settled summary; its facts refused it otherwise");
     // The callsite's DESTINATIONS, not its settled targets: a target the
     // runtime could never route to is no destination at all (fz-kdt.104), and
     // a callsite left with one of them is a direct call.
-    let dispatch = match call_destinations(world.types_mut(), summary) {
-        Ok(CallDestinations::None) => return Ok(None),
-        Ok(CallDestinations::Direct(target)) => {
-            let (direct, return_ty) = lower_materialized_call_target(
-                world,
-                tel,
-                root_id,
-                transport_plan,
-                executable,
-                analysis,
-                need,
-                callsite,
-                dest,
-                original_entry_ids,
-                body,
-                target,
-            )?;
-            return Ok(Some(MaterializedCallEdge::Named {
-                target: CallEdge::Direct(direct),
-                return_ty,
-            }));
-        }
-        Ok(CallDestinations::Dispatch(dispatch)) => dispatch,
+    let destinations = match call_destinations(world.types_mut(), callsite, summary) {
+        Ok(destinations) => destinations,
         Err(error) => {
             return Err(incomplete_semantic_plan(
                 tel,
@@ -941,6 +924,35 @@ fn materialize_direct_call_edge(
                 ),
             ));
         }
+    };
+    tel.raw_event3(
+        &["fz", "compiler2", "callsite", "routed"],
+        &*world,
+        executable,
+        &destinations,
+    );
+    let dispatch = match destinations.route {
+        CallRoute::None => unreachable!("a reached direct call routes somewhere; its facts refused it otherwise"),
+        CallRoute::Direct(target) => {
+            let (direct, return_ty) = lower_materialized_call_target(
+                world,
+                tel,
+                root_id,
+                transport_plan,
+                executable,
+                analysis,
+                need,
+                callsite,
+                dest,
+                args,
+                target,
+            )?;
+            return Ok(MaterializedCallEdge::Named {
+                target: CallEdge::Direct(direct),
+                return_ty,
+            });
+        }
+        CallRoute::Dispatch(dispatch) => dispatch,
     };
     let mut arms = Vec::with_capacity(dispatch.targets.len());
     for target in dispatch.targets {
@@ -954,8 +966,7 @@ fn materialize_direct_call_edge(
             need,
             callsite,
             dest,
-            original_entry_ids,
-            body,
+            args,
             target,
         )?;
         arms.push(DispatchCallArm {
@@ -964,11 +975,11 @@ fn materialize_direct_call_edge(
             extern_marshals: direct.extern_marshals,
         });
     }
-    let return_ty = summary.settled_return(world.types_mut());
-    Ok(Some(MaterializedCallEdge::Named {
+    let return_ty = summary.return_ty;
+    Ok(MaterializedCallEdge::Named {
         target: CallEdge::Dispatch(Box::new(DispatchCallEdge::new(dispatch.plan, arms))),
         return_ty,
-    }))
+    })
 }
 
 /// What the call of `callee` with `arg_count` arguments tests, from the type
@@ -989,15 +1000,14 @@ fn materialize_closure_call_edge(
     transport_plan: &TransportLayouts,
     executable: &ExecutableKey,
     analysis: &ActivationAnalysis,
-    summaries: &HashMap<CallSiteId, CallSiteSummary>,
+    summaries: &IndexMap<CallSiteId, SettledCallSite>,
     callee_layout: TransportLayout,
     check: CalleeCheck,
     need: ExecutableNeed,
     callsite: CallSiteId,
     result_value: ValueId,
     dest: &ControlDestination,
-    original_entry_ids: &[ControlEntryId],
-    body: &LoweredBody,
+    args: &[CallArg],
 ) -> Result<MaterializedCallEdge, FatalError> {
     let summary = summaries.get(&callsite);
     // One question decides the call, and `closure_call_form` is where it is
@@ -1010,8 +1020,7 @@ fn materialize_closure_call_edge(
         // it as the dead call it is — every `ClosureCall` tail needs a return
         // flow, and `NoReturn` is the name for one that never returns. Emitting
         // no edge at all instead leaves native lowering with a `Deliver`
-        // destination and nothing to deliver (fz-f98.18). An `Unresolved` edge
-        // (fz-kdt.69.2) reaches this same answer.
+        // destination and nothing to deliver.
         ClosureCallForm::Dead => {
             let never = world.types_mut().none();
             Ok(MaterializedCallEdge::Closure {
@@ -1041,7 +1050,6 @@ fn materialize_closure_call_edge(
                     None,
                     callsite,
                     dest,
-                    original_entry_ids,
                     true,
                 )?
             };
@@ -1065,8 +1073,7 @@ fn materialize_closure_call_edge(
                 need,
                 callsite,
                 dest,
-                original_entry_ids,
-                body,
+                args,
                 *target,
             )?;
             Ok(MaterializedCallEdge::Closure {
@@ -1083,11 +1090,11 @@ fn public_indirect_return_ty(
     tel: &impl crate::telemetry::Telemetry,
     root_id: RootId,
     analysis: &ActivationAnalysis,
-    summary: Option<&CallSiteSummary>,
+    summary: Option<&SettledCallSite>,
     callsite: CallSiteId,
     result_value: ValueId,
 ) -> Result<Ty, FatalError> {
-    let settled_return = summary.map(|summary| summary.settled_return(world.types_mut()));
+    let settled_return = summary.map(|summary| summary.return_ty);
     if let Some(return_ty) = settled_return.filter(|return_ty| world.types().is_empty(return_ty)) {
         return Ok(return_ty);
     }
@@ -1128,14 +1135,13 @@ fn lower_materialized_call_target(
     need: ExecutableNeed,
     callsite: CallSiteId,
     dest: &ControlDestination,
-    original_entry_ids: &[ControlEntryId],
-    body: &LoweredBody,
-    target: CallTargetSummary,
+    args: &[CallArg],
+    target: SettledTarget,
 ) -> Result<(DirectCallEdge<ExecutableKey>, Ty), FatalError> {
-    let return_ty = target.settled_return(world.types_mut());
+    let return_ty = target.return_ty;
     let (callee, extern_marshals) = match target.callee {
         SelectedCallee::Function(function) => {
-            let activation = target.activation.clone().ok_or_else(|| {
+            let activation = target.activation.ok_or_else(|| {
                 incomplete_semantic_plan(
                     tel,
                     root_id,
@@ -1148,16 +1154,6 @@ fn lower_materialized_call_target(
             })?;
             let callee = ExecutableKey { activation, need };
             let extern_marshals = if let Some(signature) = world.extern_wire(function) {
-                let Some(args) = body.call_args(callsite) else {
-                    return Err(incomplete_semantic_plan(
-                        tel,
-                        root_id,
-                        format!(
-                            "missing lowered call arguments for extern callsite {}",
-                            callsite.as_u32()
-                        ),
-                    ));
-                };
                 Some(resolve_extern_marshals(
                     world,
                     tel,
@@ -1187,7 +1183,6 @@ fn lower_materialized_call_target(
             Some(&callee),
             callsite,
             dest,
-            original_entry_ids,
             false,
         )?
     };
@@ -1210,19 +1205,14 @@ fn call_return_flow(
     callee: Option<&CallTarget<ExecutableKey>>,
     callsite: CallSiteId,
     dest: &ControlDestination,
-    original_entry_ids: &[ControlEntryId],
     public_callable: bool,
 ) -> Result<CallReturnFlow, FatalError> {
     let caller_symbol = ExecutableSymbol::new(executable);
     match dest {
         ControlDestination::Deliver(entry) => {
-            let transport_entry = original_entry_ids
-                .get(entry.as_u32() as usize)
-                .copied()
-                .unwrap_or(*entry);
             let resume = TransportPosition::ResumePayload {
                 executable: caller_symbol.clone(),
-                entry: transport_entry,
+                entry: *entry,
             };
             let source = if public_callable {
                 TransportPosition::ReturnPayload {
@@ -1335,7 +1325,7 @@ fn resolve_extern_marshals(
         if index < fixed {
             let expected = signature.params[index];
             if let Some(ascription) = &arg.ascription {
-                let ascribed = parse_extern_ascription(world, tel, root_id, ascription)?;
+                let ascribed = parse_extern_ascription(tel, root_id, ascription)?;
                 if ascribed != expected {
                     return Err(incomplete_semantic_plan(
                         tel,
@@ -1354,7 +1344,7 @@ fn resolve_extern_marshals(
         }
 
         if let Some(ascription) = &arg.ascription {
-            let ascribed = parse_extern_ascription(world, tel, root_id, ascription)?;
+            let ascribed = parse_extern_ascription(tel, root_id, ascription)?;
             if ascribed == crate::fz_ir::ExternTy::F64 {
                 return Err(refuse_float_variadic_marshal(tel, span));
             }
@@ -1376,7 +1366,6 @@ fn resolve_extern_marshals(
 }
 
 fn parse_extern_ascription(
-    _world: &World,
     tel: &impl crate::telemetry::Telemetry,
     root_id: RootId,
     body: &crate::ast::TypeExprBody,
@@ -1432,7 +1421,7 @@ fn resolve_auto_variadic_marshal(
 }
 
 fn local_effects(
-    body: &LoweredBody,
+    body: &PrunedBody,
     extern_wire: Option<&super::super::body::LoweredExtern>,
     call_edges: &HashMap<CallSiteId, MaterializedCallEdge>,
 ) -> EffectSummary {
@@ -1443,16 +1432,15 @@ fn local_effects(
             ..EffectSummary::default()
         };
     }
-    let LoweredBody::Clauses { entries, .. } = body;
     let mut effects = EffectSummary::default();
-    for entry in entries {
-        effects.union_with(step_effects(&entry.steps, call_edges));
+    for entry in body.entries.values() {
+        effects.union_with(step_effects(&entry.steps));
         effects.union_with(tail_effects(&entry.tail, call_edges));
     }
     effects
 }
 
-fn step_effects(steps: &[LoweredStep], _call_edges: &HashMap<CallSiteId, MaterializedCallEdge>) -> EffectSummary {
+fn step_effects(steps: &[LoweredStep]) -> EffectSummary {
     let mut effects = EffectSummary::default();
     for step in steps {
         match step {
@@ -1511,7 +1499,6 @@ fn call_edge_calls_provider_boundary(edge: &MaterializedCallEdge) -> bool {
 
 fn build_executable_abi_plan(
     world: &mut World,
-    _key: &ExecutableKey,
     executable: &MaterializedExecutable,
     transport: &AbiExecutableTransport,
 ) -> ExecutableAbiPlan {
@@ -1568,8 +1555,8 @@ fn build_executable_abi_plan(
             },
         ))
     }));
-    let LoweredBody::Clauses { clauses, entries, .. } = &executable.body;
-    for param in entries.iter().flat_map(|entry| {
+    let PrunedBody { clauses, entries, .. } = &executable.body;
+    for param in entries.values().flat_map(|entry| {
         let handed_whole = entry.origin.is_handed_parameters();
         entry
             .params
@@ -1577,11 +1564,7 @@ fn build_executable_abi_plan(
             .copied()
             .filter(move |param| handed_whole || entry.physical_params.contains(param))
     }) {
-        let ty = executable
-            .value_types
-            .get(&param)
-            .copied()
-            .unwrap_or_else(|| world.types_mut().any());
+        let ty = executable.value_types[&param];
         if !value_layouts.contains_key(&param) {
             let layout = whole_value_layout(world, ty);
             value_layouts.insert(param, backend_value_layout(world, layout));
@@ -1703,38 +1686,6 @@ pub(super) fn abi_layout_contract(world: &mut World, layout: TransportLayout) ->
         .collect()
 }
 
-/// A tail-position direct call whose callsite settled on no reachable target.
-///
-/// A protocol call whose receiver no implementation takes is not this: it is a
-/// callsite that raises `Protocol.UndefinedError`. What reaches here is a call
-/// whose receiver an implementation takes but that implementation does not
-/// define the callback.
-fn call_reaches_no_target(
-    world: &World,
-    tel: &impl crate::telemetry::Telemetry,
-    callee: super::super::identity::FunctionId,
-) -> FatalError {
-    // The callee's REFERENCE, not its definition: a protocol function is
-    // declared without a body, so it never reaches `Defined` and asking for its
-    // definition panics -- which is how the first attempt at this diagnostic
-    // traded one crash for another.
-    let callee = world.function_ref(callee);
-    let qualified = world.module_name(callee.module).map_or_else(
-        || callee.display_name(),
-        |module| format!("{module}.{}", callee.display_name()),
-    );
-    let diagnostic = Diagnostic::error(
-        codes::ARTIFACT_INCOMPLETE_SEMANTIC_PLAN,
-        format!(
-            "`{qualified}/{}` has no implementation for the value it is called with; \
-             the implementations that take its receiver do not define it",
-            callee.arity
-        ),
-        Span::DUMMY,
-    );
-    emit_job_diagnostic(tel, diagnostic)
-}
-
 /// A variadic argument carries an integer or a pointer and nothing else.
 ///
 /// The call a backend generates for a variadic function lists its variadic
@@ -1751,7 +1702,7 @@ fn refuse_float_variadic_marshal(tel: &impl crate::telemetry::Telemetry, span: S
     )
 }
 
-fn incomplete_semantic_plan(
+pub(super) fn incomplete_semantic_plan(
     tel: &impl crate::telemetry::Telemetry,
     root_id: RootId,
     message: impl Into<String>,

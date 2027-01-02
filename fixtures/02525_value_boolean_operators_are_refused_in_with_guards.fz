@@ -1,0 +1,11 @@
+#---
+# purpose: "a with clause's guard that calls || is refused at the operator, naming it, as a case guard is and as Elixir refuses a macro that expands to a non-guard expression"
+# expect: diagnostic
+#---
+def main() do
+  with {a, b} when a || b <- {1, nil} do
+    dbg(:truthy)
+  else
+    _ -> dbg(:falsy)
+  end
+end

@@ -23,7 +23,7 @@
 //!
 //!     #---
 //!     purpose: one-line statement of what this fixture proves
-//!     kind: run            # or `test`; defaults to run if `def main` is present
+//!     kind: test           # a file of tests; a fixture without it is a program
 //!     expect: success      # or `abort` (run-time) / `diagnostic` (compile-time)
 //!     diagnostic.code: spec/violation  # for telemetry-backed diagnostic fixtures
 //!     oracle: self         # the fixture is valid Elixir: its stdout owns expected.txt
@@ -217,10 +217,6 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             fixture_self_description_check_fails_on_violations,
         ),
         (
-            "fixture_main_detection_follows_def_surface",
-            fixture_main_detection_follows_def_surface,
-        ),
-        (
             "fixture_output_canonicalizes_closure_denotations",
             fixture_output_canonicalizes_closure_denotations,
         ),
@@ -265,8 +261,24 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_struct_update_rewrites_only_a_base_nothing_else_holds,
         ),
         (
-            "a_resumed_frame_never_pops_across_a_block_boundary",
-            a_resumed_frame_never_pops_across_a_block_boundary,
+            "a_deep_non_tail_recursion_returns_through_every_frame_of_its_region",
+            a_deep_non_tail_recursion_returns_through_every_frame_of_its_region,
+        ),
+        (
+            "a_receive_loop_keeps_its_continuation_region_to_one_chunk",
+            a_receive_loop_keeps_its_continuation_region_to_one_chunk,
+        ),
+        (
+            "a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it",
+            a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it,
+        ),
+        (
+            "a_minor_collection_beneath_a_deep_stack_walks_only_the_frames_pushed_since_the_last_collection",
+            a_minor_collection_beneath_a_deep_stack_walks_only_the_frames_pushed_since_the_last_collection,
+        ),
+        (
+            "a_process_with_no_pending_call_holds_only_its_shells_own_chunk",
+            a_process_with_no_pending_call_holds_only_its_shells_own_chunk,
         ),
         (
             "each_place_a_binary_gains_a_second_holder_marks_it_shared",
@@ -301,8 +313,8 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_receiver_of_large_binaries_is_collected_by_its_binary_budget_on_every_path,
         ),
         (
-            "a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build",
-            a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build,
+            "a_minor_collection_finds_a_builders_last_cell_open_on_run_and_build",
+            a_minor_collection_finds_a_builders_last_cell_open_on_run_and_build,
         ),
         (
             "a_long_body_copies_its_frame_forward_when_a_collection_kept_it",
@@ -1017,16 +1029,6 @@ fn take_ascii_digits(bytes: &[u8], mut index: usize) -> usize {
     index
 }
 
-fn has_main(src: &str) -> bool {
-    src.lines()
-        .any(|line| line.contains("def main(") || line.contains("def main "))
-}
-
-fn fixture_main_detection_follows_def_surface() {
-    assert!(has_main("def main(), do: :ok\n"));
-    assert!(has_main("def main do\n  :ok\nend\n"));
-}
-
 fn parse_header(fixture: &FixtureCase) -> Result<Header, String> {
     parse_header_from_single_file(&fixture.path)
 }
@@ -1036,10 +1038,10 @@ fn parse_header_from_single_file(path: &Path) -> Result<Header, String> {
     let metadata = parse_fixture_metadata(&source)
         .map_err(|e| format!("{}: {}", path.display(), e))?
         .ok_or_else(|| format!("{}: missing fixtures2 `#---` frontmatter block", path.display()))?;
-    header_from_fixture_metadata(path, &source, &metadata)
+    header_from_fixture_metadata(path, &metadata)
 }
 
-fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMetadata) -> Result<Header, String> {
+fn header_from_fixture_metadata(path: &Path, metadata: &FixtureMetadata) -> Result<Header, String> {
     let _purpose = metadata
         .purpose
         .clone()
@@ -1048,15 +1050,8 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         .map_err(|e| format!("{}: {}", path.display(), e))?
         .unwrap_or_else(|| FixtureMatrixPath::ALL.to_vec());
     let kind = match metadata.matrix.kind {
-        Some(Fixture2Kind::Run) => Kind::Run,
         Some(Fixture2Kind::Test) => Kind::Test,
-        None => {
-            if has_main(source) {
-                Kind::Run
-            } else {
-                Kind::Test
-            }
-        }
+        Some(Fixture2Kind::Run) | None => Kind::Run,
     };
     let expect = match metadata.matrix.expect {
         Some(Fixture2Expect::Success) | None => Expect::Success,
@@ -3906,16 +3901,43 @@ fn binaries_shared_by_process(fixture: &FixtureCase, path: FixtureMatrixPath) ->
     by_pid.into_iter().map(|(_, shared)| shared).collect()
 }
 
-/// A frame is popped when it resumes and ends at the bump pointer. With a
-/// block's end another block's start, the frame that ends one block and the
-/// callee's frame that begins the next pass the same test, and the pop moves
-/// the pointer below the second block. Later allocations then write into the
-/// first block's tail, which corrupts memory with telemetry on or off, and the
-/// young byte count underflows. The fixture runs with telemetry because the
-/// runtime's debug arithmetic makes that underflow a panic.
-fn a_resumed_frame_never_pops_across_a_block_boundary() {
-    let fixture =
-        FixtureCase::new("fixtures/01751_a_deep_non_tail_recursion_pops_each_resumed_frame_within_its_own_block.fz");
+/// What a process's continuation region held over its life, read off its exit.
+#[derive(Debug, PartialEq, Eq)]
+struct RegionFigures {
+    peak_chunks: usize,
+    peak_bytes: usize,
+    live_bytes: usize,
+    heap_bytes_in_use: usize,
+}
+
+/// The region figures of the fixture's first process (pid 1), which runs `main`.
+fn main_region_figures(fixture: &FixtureCase, path: FixtureMatrixPath, label: &str) -> RegionFigures {
+    let log = telemetry_log_for_fixture(fixture, path, label);
+    let exit = log
+        .lines()
+        .filter(|line| line.contains("\"name\":[\"fz\",\"runtime\",\"process_exited\"]"))
+        .find(|line| parse_json_u64_field(line, "pid") == Some(1))
+        .unwrap_or_else(|| panic!("{label}: the main process's exit is in the log"));
+    let field = |key| required_json_u64_field(exit, key, "process_exited event");
+    RegionFigures {
+        peak_chunks: field("region_peak_chunks"),
+        peak_bytes: field("region_peak_bytes"),
+        live_bytes: field("region_live_bytes"),
+        heap_bytes_in_use: field("bytes_used"),
+    }
+}
+
+/// A non-tail recursion three thousand frames deep returns its sum. Each call's
+/// frame is pushed onto the process's continuation region, which grows past
+/// one chunk and then falls, one store per frame, back to empty: the process
+/// exits with no live frame and a heap that holds none. A frame that ends one
+/// chunk window while the next begins another must not look like it fits, so
+/// the run goes across chunk boundaries on every path that builds frames.
+/// The interpreter builds none.
+fn a_deep_non_tail_recursion_returns_through_every_frame_of_its_region() {
+    let fixture = FixtureCase::new(
+        "fixtures/01751_a_deep_non_tail_recursion_releases_each_frame_as_it_resumes_across_region_chunks.fz",
+    );
     let header = parse_header(&fixture).unwrap_or_else(|error| panic!("parse fixture header: {error}"));
     for path in [
         FixtureMatrixPath::Run,
@@ -3935,6 +3957,99 @@ fn a_resumed_frame_never_pops_across_a_block_boundary() {
             String::from_utf8_lossy(&out.stdout),
             "4504500\n",
             "{path:?}: the sum of the frames"
+        );
+    }
+    for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
+        let figures = main_region_figures(&fixture, path, label);
+        assert!(
+            figures.peak_chunks > 1,
+            "{label}: three thousand frames cross a chunk boundary: {figures:?}"
+        );
+        assert_eq!(figures.live_bytes, 0, "{label}: every frame was released: {figures:?}");
+        assert!(
+            figures.heap_bytes_in_use < 512,
+            "{label}: no dead frame is left on the heap: {figures:?}"
+        );
+    }
+    assert_eq!(
+        main_region_figures(&fixture, FixtureMatrixPath::Interp, "interp").peak_chunks,
+        0,
+        "interp: the interpreter builds no frames"
+    );
+}
+
+/// A hundred thousand queued messages are taken by one receive after another.
+/// Each receive parks one frame in the region and its outcome takes the frame's
+/// place, so the region is never more than one chunk, and every frame is gone
+/// when the process exits.
+fn a_receive_loop_keeps_its_continuation_region_to_one_chunk() {
+    let fixture = FixtureCase::new("fixtures/02321_a_receive_loop_keeps_its_continuation_region_to_one_chunk.fz");
+    for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
+        let figures = main_region_figures(&fixture, path, label);
+        assert_eq!(figures.peak_chunks, 1, "{label}: {figures:?}");
+        assert_eq!(figures.peak_bytes, 512, "{label}: {figures:?}");
+        assert_eq!(figures.live_bytes, 0, "{label}: {figures:?}");
+    }
+}
+
+/// A loop raises from three non-tail calls deep and rescues the raise, a hundred
+/// thousand times. The raise abandons the frames made since the `try`, and the
+/// handler's frame is built where they were, so the region is never more than
+/// one chunk and is empty at the end.
+fn a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it() {
+    let fixture =
+        FixtureCase::new("fixtures/02324_a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it.fz");
+    for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
+        let figures = main_region_figures(&fixture, path, label);
+        assert_eq!(figures.peak_chunks, 1, "{label}: {figures:?}");
+        assert_eq!(figures.live_bytes, 0, "{label}: {figures:?}");
+    }
+}
+
+/// A recursion twenty thousand frames deep allocates a list in every frame, so
+/// collections run all the way down. Each minor collection walks the frames
+/// pushed since the one before (a frame the walk has marked holds nothing young)
+/// and reads, without walking, at most the frames of one chunk: the walks of the
+/// whole descent add up to about the number of frames, where walking the whole
+/// stack in every collection would add up to many times that.
+fn a_minor_collection_beneath_a_deep_stack_walks_only_the_frames_pushed_since_the_last_collection() {
+    const DEPTH: usize = 20_000;
+    const SMALLEST_FRAMES_PER_CHUNK: usize = 512 / 16;
+    let fixture = FixtureCase::new(
+        "fixtures/02331_a_minor_collection_beneath_a_deep_recursion_walks_the_frames_pushed_since_the_last_one.fz",
+    );
+    for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
+        let events = gc_events_for_fixture(&fixture, path, label);
+        let minors: Vec<_> = events.iter().filter(|event| event.generation == "minor").collect();
+        assert!(
+            minors.len() >= 10,
+            "{label}: collections ran while the stack was deep: {events:?}"
+        );
+        let walked: usize = minors.iter().map(|event| event.root_frames).sum();
+        assert!(
+            (DEPTH / 2..=2 * DEPTH).contains(&walked),
+            "{label}: the minor collections walked {walked} frames for {DEPTH} pushed, in {} collections",
+            minors.len()
+        );
+        let most_passed_over = minors.iter().map(|event| event.root_frames_passed_over).max().unwrap();
+        assert!(
+            most_passed_over <= SMALLEST_FRAMES_PER_CHUNK,
+            "{label}: a minor collection read {most_passed_over} walked frames, more than a chunk holds"
+        );
+    }
+}
+
+/// A process's region is the one chunk its shell brought until a frame outgrows
+/// it: a program whose calls are all in tail position never takes a chunk from
+/// the allocator, and never has a live frame.
+fn a_process_with_no_pending_call_holds_only_its_shells_own_chunk() {
+    let fixture = FixtureCase::new("fixtures/00009_no_runtime.fz");
+    for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
+        let figures = main_region_figures(&fixture, path, label);
+        assert_eq!(
+            (figures.peak_chunks, figures.peak_bytes, figures.live_bytes),
+            (1, 512, 0),
+            "{label}: {figures:?}"
         );
     }
 }
@@ -4220,6 +4335,8 @@ struct GcEvent {
     generation: String,
     copied_bytes: usize,
     open_holes: usize,
+    root_frames: usize,
+    root_frames_passed_over: usize,
     young_bytes: usize,
     young_budget: usize,
     young_binary_bytes: usize,
@@ -4237,6 +4354,8 @@ fn gc_events_for_fixture(fixture: &FixtureCase, path: FixtureMatrixPath, label: 
             generation: json_str_field(line, "generation").unwrap_or_else(|| panic!("gc event missing generation")),
             copied_bytes: required_json_u64_field(line, "copied_bytes", "gc event"),
             open_holes: required_json_u64_field(line, "open_holes", "gc event"),
+            root_frames: required_json_u64_field(line, "root_frames", "gc event"),
+            root_frames_passed_over: required_json_u64_field(line, "root_frames_passed_over", "gc event"),
             young_bytes: required_json_u64_field(line, "young_bytes", "gc event"),
             young_budget: required_json_u64_field(line, "young_budget", "gc event"),
             young_binary_bytes: required_json_u64_field(line, "young_binary_bytes", "gc event"),
@@ -4404,10 +4523,10 @@ fn a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields() {
 
     // The child yields on its reduction budget while it builds and sends the
     // 50000-element log; a yield collects only when the heap is due, once the
-    // child has allocated as many bytes as it held live after its last
-    // collection. The log is built one cell per element, so the bytes a
-    // quantum allocates are mostly cells that survive, and the child is
-    // collected on 3 of its yields. Its exit is not a collection.
+    // child has allocated three times the bytes its last minor collection
+    // kept. The log is built one cell per element, so the bytes a quantum
+    // allocates are mostly cells that survive, and the child is collected on 3
+    // of its yields. Its exit is not a collection.
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Run, "run");
     let count = |boundary: &str| events.iter().filter(|e| e.boundary == boundary).count();
     assert_eq!(
@@ -4418,7 +4537,7 @@ fn a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields() {
     assert!(events.iter().all(|e| e.pid != 1), "run: the parent is never collected");
     assert_eq!(
         events.iter().map(|e| e.copied_bytes).sum::<usize>(),
-        512_320,
+        640_000,
         "run: the bytes every collection copied"
     );
 
@@ -4461,24 +4580,24 @@ fn a_receiver_of_large_binaries_is_collected_by_its_binary_budget_on_every_path(
 }
 
 /// Fixture 01758 builds a list whose last cell has an open tail while the
-/// process yields, so the collector must find an open hole in a minor pass and
-/// in a major pass (`open_holes` of the `fz.runtime.gc` event); the fill that
-/// follows stores a younger cell into the older one, and the fixture's output
-/// proves no element was lost. The interpreter charges no reductions, so it
-/// never yields mid-build and is never collected: no pass can see a hole.
-fn a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build() {
+/// process yields, so a minor collection finds an open hole (`open_holes` of
+/// the `fz.runtime.gc` event) in compiled code; the fill that follows stores a
+/// younger cell into the older one, and the fixture's output proves no element
+/// was lost. Which collections land mid-build is the budget's choice, so a
+/// major pass over an open hole is reached directly by the heap's own tests,
+/// not here. The interpreter charges no reductions, so it never yields
+/// mid-build and is never collected: no pass can see a hole.
+fn a_minor_collection_finds_a_builders_last_cell_open_on_run_and_build() {
     let fixture =
         FixtureCase::new("fixtures/01758_a_list_whose_open_tail_is_held_across_collections_keeps_every_element.fz");
     for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
         let events = gc_events_for_fixture(&fixture, path, label);
-        for generation in ["minor", "major"] {
-            assert!(
-                events
-                    .iter()
-                    .any(|event| event.generation == generation && event.open_holes >= 1),
-                "{label}: no {generation} collection found the builder's last cell open: {events:?}"
-            );
-        }
+        assert!(
+            events
+                .iter()
+                .any(|event| event.generation == "minor" && event.open_holes >= 1),
+            "{label}: no minor collection found the builder's last cell open: {events:?}"
+        );
     }
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Interp, "interp");
     assert!(
@@ -4611,7 +4730,7 @@ fn a_list_the_body_no_longer_uses_is_not_kept_by_its_frame() {
         let tail = &events[events.len().saturating_sub(2)..];
         assert_eq!(
             tail.iter().map(|e| e.copied_bytes).max(),
-            Some(48_448),
+            Some(48_352),
             "{label}: the most bytes one of the last two collections copied"
         );
     }
@@ -4672,8 +4791,8 @@ fn many_senders_into_one_guarded_receive_gift_one_message_each_and_leave_the_mis
     }
 
     // The interpreter collects the parent once, as it parks (32 bytes live).
-    // The JIT collects it once as it parks (304 bytes, which include the
-    // closures its park record holds); the parent's exit after grafting 99
+    // The JIT collects it once as it parks (32 bytes: the park record's frame
+    // lives in the region, outside the heap); the parent's exit after grafting 99
     // gifts is not a collection. Neither path collects a child.
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Interp, "interp");
     assert_eq!(
@@ -4684,7 +4803,7 @@ fn many_senders_into_one_guarded_receive_gift_one_message_each_and_leave_the_mis
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Run, "run");
     assert_eq!(
         collections_as_tuples(&events),
-        vec![(1, "park", 288)],
+        vec![(1, "park", 32)],
         "run: the parent's park only; its exit is not collected"
     );
 }
@@ -4730,10 +4849,11 @@ fn a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_p
     // for the announcement, then one per ball taken. The JIT yields while the
     // parent builds the list: a clause loop charges one reduction per step, so a
     // yield falls every 4,000 steps, and it collects only when the heap is due.
-    // Each minor collection copies what was allocated since the last one;
-    // those whose old bytes passed twice what the last major collection left
-    // are major and copy everything live. A park copies the closures its park
-    // record holds.
+    // A collection is next due after three times the bytes the last minor
+    // collection kept: the first copies the 4,000 cells built so far (64,000
+    // bytes), so the next waits 192,000 more, by which time the whole list is
+    // built, and that collection, major, copies all 20,000 cells. A park copies
+    // nothing: its record's frame lives in the region.
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Interp, "interp");
     assert_eq!(
         collections_as_tuples(&events),
@@ -4752,18 +4872,17 @@ fn a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_p
     assert_eq!(
         collections_as_tuples(&events),
         vec![
-            // The parent's call of main returns to a 32-byte continuation in the program
-            // entry, live in the collections that copy its oldest values; a spawned
-            // process's function is its whole body and returns to nothing.
-            (1, "yield", 64_128),
-            (1, "yield", 192_128),
-            (2, "park", 256),
-            (1, "park", 208),
-            (2, "park", 160),
-            (1, "park", 144),
-            (2, "park", 160),
-            (1, "park", 144),
-            (1, "yield", 256_112),
+            // The frames the parent and the child hold live in their regions, which no
+            // collection copies: every byte copied is a list cell.
+            (1, "yield", 64_000),
+            (1, "yield", 320_000),
+            (2, "park", 0),
+            (1, "park", 0),
+            (2, "park", 0),
+            (1, "park", 0),
+            (2, "park", 0),
+            (1, "park", 0),
+            (1, "yield", 256_016),
         ],
         "run: the parent's collected yields and each park that follows a ball taken"
     );

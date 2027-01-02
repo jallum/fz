@@ -32,7 +32,7 @@
 //! young blocks, so old blocks stay where they are and are not traced through:
 //! nothing old points at anything young, because data is immutable and a write in
 //! place goes only to an object the age table reads young: an old one is copied. A major collection's from-space is every block, and runs once the old
-//! blocks have outgrown what the last major collection left. A grafted gift
+//! bytes, on and off the heap, have outgrown what the last major collection left. A grafted gift
 //! block is young, parked with the blocks allocation parked: a minor
 //! collection reclaims it if the message is dead and copies it once if live.
 //!
@@ -119,7 +119,10 @@ pub(crate) use self::block_pool::UNWRITTEN_BYTE;
 pub use self::block_pool::pool_drain_for_test;
 pub use self::block_pool::{Footprint, pool_footprint, pool_outstanding_blocks, pool_total_cached_blocks};
 pub use self::block_pool::{SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity};
-pub(crate) use self::block_pool::{binary_buffer_allocated, binary_buffer_freed, poisoned};
+pub(crate) use self::block_pool::{
+    binary_buffer_allocated, binary_buffer_freed, embedded_chunk_allocated, embedded_chunk_freed, poisoned,
+    region_chunk_give, region_chunk_take,
+};
 pub use self::collected::{Collected, CollectedBlocks};
 pub use self::deep_copy::{
     HeapView, deep_copy_any_value, deep_copy_any_value_ref, deep_copy_stored, measure_deep_copy,
@@ -265,11 +268,12 @@ pub struct Heap {
     /// by allocation and by a graft. Zero until the first collection. `should_gc` counts the young bytes against
     /// it, and a major collection's to-space guess is sized to it.
     pub(crate) live_baseline: usize,
-    /// The old bytes the last major collection left: what the next one is
-    /// measured against. Zero until the first major collection.
+    /// The old bytes, on and off the heap, the last major collection left: what
+    /// the next one is measured against. Zero until the first major collection.
     old_after_last_major: usize,
     /// The bytes the last minor collection copied: the guess for how many the
-    /// next one will. Zero until the first minor collection.
+    /// next one will, and what the young budget is sized from. Zero until the
+    /// first minor collection; a major collection leaves it as it was.
     last_minor_copied_bytes: usize,
     /// The capacity of the next overflow block a collection's copy installs
     /// when the to-space block fills. Reset when a collection starts to the
@@ -329,4 +333,9 @@ pub struct Heap {
     /// Whether the node counts memory, copied from it so that every runtime
     /// placement finds the answer with one load from the heap.
     pub(crate) counts_memory: bool,
+    /// The bytes of live frames the holder kept outside the heap at the last
+    /// collection, which the collection walked and did not move. They weigh
+    /// with the old bytes on the budget and on the choice of generation, as
+    /// the same frames did when they were heap objects.
+    outside_baseline_slots: u32,
 }

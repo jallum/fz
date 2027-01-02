@@ -1,8 +1,7 @@
 #---
 # purpose: an evaluator over tagged tuples calls itself on both operands of a node, and a tree built three levels deep evaluates to what Elixir gives
-# kind: run
 # oracle: self
-# oracle.stamp: 7ca41c960cda10ae
+# oracle.stamp: 4c11241db981531c
 #---
 defmodule Main do
   def eval({:num, n}), do: n

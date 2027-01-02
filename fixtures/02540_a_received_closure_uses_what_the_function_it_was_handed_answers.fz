@@ -1,0 +1,17 @@
+#---
+# purpose: "A closure sent through the mailbox calls the function it is handed and adds to the answer, so the result holds both"
+# kind: run
+# oracle: self
+# oracle.stamp: 218c5feaad31d765
+#---
+defmodule Main do
+  def main() do
+    send(self(), fn f -> f.(1) + 10 end)
+
+    receive do
+      g -> IO.inspect(g.(fn x -> x + 1 end))
+    end
+  end
+end
+
+Main.main()

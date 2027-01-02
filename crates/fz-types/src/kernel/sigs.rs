@@ -5,10 +5,11 @@ use crate::ClosureTarget;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::{CallableValueKind, MapKey, Sigma, Ty, TyCtx, Types};
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct TupleSig {
     pub elems: Vec<Ty>,
@@ -74,36 +75,13 @@ pub(super) fn field_representatives(arity: usize, links: impl IntoIterator<Item 
     parents
 }
 
-/// A list type: whether it holds `[]`, and which non-empty lists it holds.
+/// A list type: whether it holds `[]`, and which non-empty lists it holds, as
+/// one summary or exact cell ([`ConsSig`]).
 #[derive(Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct ListSig {
     pub empty: bool,
     pub cons: Option<ConsSig>,
-}
-
-/// Every non-empty list whose first cell lies in `head`, whose cells all lie
-/// in `elem`, and whose terminator -- the value after its last cell -- lies in
-/// `last`. The first cell is a cell, so `head ⊆ elem`.
-///
-/// `head == elem` is the homogeneous list Elixir's `list_descr` describes, and
-/// is how every constructor spells a list that says nothing more about its
-/// first cell. A list that does -- `[1, "x"]` has head `int` and elements
-/// `int | binary` -- carries the narrower `head`.
-///
-/// A proper list ends in `[]`, so `list(T)` is `last = []`. An improper list
-/// such as `[1 | 2]` ends in a value that is not a list. A non-empty list
-/// never terminates a list (its cells would be the outer list's cells), so
-/// only `last`'s non-list part and its `[]` count: a terminator means what
-/// [`Types::terminator`](super::Types::terminator) keeps of it. The
-/// constructors fold the rest into `elem`, as Elixir's `list_descr` does.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-#[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
-pub(crate) struct ConsSig {
-    pub tail: Option<Ty>,
-    pub head: Ty,
-    pub elem: Ty,
-    pub last: Ty,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -112,21 +90,9 @@ pub(crate) struct ResourceSig {
     pub payload: Ty,
 }
 
-impl ConsSig {
-    /// A list whose first cell is no narrower than its cells.
-    pub(super) fn homogeneous(elem: Ty, last: Ty) -> Self {
-        Self {
-            tail: None,
-            head: elem,
-            elem,
-            last,
-        }
-    }
-}
-
 impl Conj<ListSig> {
     pub(super) fn has_exact_tail(&self) -> bool {
-        self.sigs().any(|sig| sig.cons.is_some_and(|c| c.tail.is_some()))
+        self.sigs().any(|sig| sig.cons.is_some_and(|c| c.tail().is_some()))
     }
 }
 
@@ -155,29 +121,19 @@ impl ListSig {
     pub(super) fn possibly_empty_headed(head: Ty, elem: Ty, last: Ty) -> Self {
         Self {
             empty: true,
-            cons: Some(ConsSig {
-                tail: None,
-                head,
-                elem,
-                last,
-            }),
+            cons: Some(ConsSig::summary(head, elem, last)),
         }
     }
 
     pub(super) fn non_empty_headed(head: Ty, elem: Ty, last: Ty) -> Self {
         Self {
             empty: false,
-            cons: Some(ConsSig {
-                tail: None,
-                head,
-                elem,
-                last,
-            }),
+            cons: Some(ConsSig::summary(head, elem, last)),
         }
     }
 
     pub(super) fn elem(&self) -> Option<Ty> {
-        self.cons.map(|cons| cons.elem)
+        self.cons.map(|cons| cons.elem())
     }
 
     pub(super) fn is_exact_empty(&self) -> bool {
@@ -292,7 +248,7 @@ impl MapDomain {
             Self::Integer => "int",
             Self::Float => "float",
             Self::Pid => "pid",
-            Self::Reference => "ref",
+            Self::Reference => crate::types::BuiltinOpaque::Ref.as_str(),
             Self::CPointer => "c_pointer",
             Self::Fun => "fun",
             Self::Tuple => "tuple",
@@ -408,6 +364,41 @@ impl MapSig {
         !(field.optional && cx.descr(&field.ty).is_full(cx))
     }
 
+    /// Drop each field that holds what its key's kind says of every key it
+    /// does not name.
+    pub(crate) fn drop_unlimited_fields(&mut self) {
+        let domains = &self.domains;
+        self.fields
+            .retain(|key, field| *field != MapField::optional(domains[MapDomain::of_key(key)]));
+    }
+
+    /// The union of `self` and `other` as one signature, when they differ at
+    /// one key only and one of them holds `absent` there, the field of a key
+    /// no map has.
+    pub(crate) fn joined_at_an_absent_key(&self, other: &Self, absent: MapField) -> Option<Self> {
+        if self.domains != other.domains {
+            return None;
+        }
+        let keys: BTreeSet<&MapKey> = self.fields.keys().chain(other.fields.keys()).collect();
+        let mut differing = keys.into_iter().filter(|key| self.field_at(key) != other.field_at(key));
+        let key = differing.next()?;
+        if differing.next().is_some() {
+            return None;
+        }
+        let (ours, theirs) = (self.field_at(key), other.field_at(key));
+        let held = if ours == absent {
+            theirs.ty
+        } else if theirs == absent {
+            ours.ty
+        } else {
+            return None;
+        };
+        let mut joined = self.clone();
+        joined.fields.insert(key.clone(), MapField::optional(held));
+        joined.drop_unlimited_fields();
+        Some(joined)
+    }
+
     /// Every child type: the fields' values in key order, then the domains'.
     pub(crate) fn child_tys(&self) -> impl Iterator<Item = Ty> + '_ {
         self.fields.values().map(|field| field.ty).chain(self.domains.tys())
@@ -446,8 +437,8 @@ impl MergeSig for ListSig {
         let empty = a.empty && b.empty;
         let cons = match (a.cons, b.cons) {
             (Some(a), Some(b)) => {
-                if a.tail.is_some() || b.tail.is_some() {
-                    let head = types.intersect(a.head, b.head);
+                if a.tail().is_some() || b.tail().is_some() {
+                    let head = types.intersect(a.head(), b.head());
                     let left = types.cons_tail(a);
                     let right = types.cons_tail(b);
                     let tail = types.intersect(left, right);
@@ -460,24 +451,20 @@ impl MergeSig for ListSig {
                     }
                     return PosMeet::Merged(ListSig {
                         empty,
-                        cons: Some(types.cell_sig(head, tail)),
+                        cons: Some(ConsSig::exact(types, head, tail)),
                     });
                 }
-                let elem = types.intersect(a.elem, b.elem);
-                let head = if a.head == a.elem && b.head == b.elem {
+                let elem = types.intersect(a.elem(), b.elem());
+                let head = if a.head() == a.elem() && b.head() == b.elem() {
                     elem
                 } else {
-                    let head = types.intersect(a.head, b.head);
+                    let head = types.intersect(a.head(), b.head());
                     types.intersect(head, elem)
                 };
-                let last = types.intersect(a.last, b.last);
+                let last = types.intersect(a.last(), b.last());
                 let last = types.terminator(last);
-                (!types.is_empty(&head) && !types.is_empty(&elem) && !types.is_empty(&last)).then_some(ConsSig {
-                    tail: None,
-                    head,
-                    elem,
-                    last,
-                })
+                (!types.is_empty(&head) && !types.is_empty(&elem) && !types.is_empty(&last))
+                    .then_some(ConsSig::summary(head, elem, last))
             }
             _ => None,
         };
@@ -599,16 +586,14 @@ impl MergeSig for ArrowSig {
 /// to them.
 ///
 /// A closure literal is minted carrying the surface vars its lambda owns, and
-/// every caller meets it with the surface its callsite states. The two meet in
-/// two places -- at CONSTRUCTION, where a positive meet folds a lit-free arrow
-/// into a literal's clause, and on READ, where `Types::callable_value_clauses`
-/// views a literal through a surface clause standing beside it -- and this is
-/// the whole computation both times, so neither can report a different shape
-/// for one literal at one surface.
+/// every caller meets it with the surface its callsite states. They meet in
+/// one place, at CONSTRUCTION, where a positive meet folds a lit-free arrow
+/// into the literal's own arrow, so a reader of the type finds the literal
+/// already seen through the surface and never computes it again.
 ///
 /// Positions past the shorter side are not substituted through; every caller
 /// has already required the two arities to agree.
-pub(super) fn specialize_surface(types: &mut Types, callable: (&[Ty], Ty), surface: (&[Ty], Ty)) -> (Vec<Ty>, Ty) {
+fn specialize_surface(types: &mut Types, callable: (&[Ty], Ty), surface: (&[Ty], Ty)) -> (Vec<Ty>, Ty) {
     let (params, result) = callable;
     let (witness_params, witness_result) = surface;
     let mut sigma = Sigma::default();

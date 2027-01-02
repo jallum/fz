@@ -18,6 +18,7 @@
 //! shapes — for the contract and dispatch seams to consume.
 
 use crate::fast_hash::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::SpecDecl;
 use crate::diag::Diagnostic;
@@ -30,7 +31,7 @@ use super::identity::{NotedTypeDecl, TypeName};
 use super::namespace::Namespace;
 use super::type_expr::{MapTypePair, NominalKind, TypeExpr, TypeExprError, parse_type_expr};
 use super::typedef::TypeDef;
-use super::types::{MapKey, MapTypeEntry, MapTypeKey, Ty, TypeVarId, Types};
+use super::types::{MapKey, MapTypeEntry, MapTypeKey, Sigma, Ty, TypeVarId, Types};
 use super::world::World;
 
 /// An `@spec` resolved against its captured namespace: hard compiler2 types in
@@ -39,7 +40,7 @@ use super::world::World;
 pub(crate) struct ResolvedSpec {
     pub(crate) params: Vec<Ty>,
     pub(crate) result: Ty,
-    pub(crate) constraints: HashMap<TypeVarId, Ty>,
+    pub(crate) constraints: BTreeMap<TypeVarId, Ty>,
 }
 
 /// How a name in type position classifies once measured against the namespace.
@@ -146,9 +147,11 @@ const CONSTRUCTORS: &[ConstructorEntry] = &[
     ConstructorEntry { name: "iolist",   arity: Arity::Fixed(0), build: |t, _| iolist(t) },
     ConstructorEntry { name: "iodata",   arity: Arity::Fixed(0), build: |t, _| { let binary = t.str_t(); let iolist = iolist(t); t.union(binary, iolist) } },
     ConstructorEntry { name: "pid",      arity: Arity::Fixed(0), build: |t, _| t.pid() },
-    ConstructorEntry { name: "ref",      arity: Arity::Fixed(0), build: |t, _| t.reference() },
+    ConstructorEntry { name: "reference", arity: Arity::Fixed(0), build: |t, _| t.reference() },
     ConstructorEntry { name: "list",     arity: Arity::Range(0, 1), build: |t, a| { let inner = a.first().copied().unwrap_or_else(|| t.any()); t.list(inner) } },
+    ConstructorEntry { name: "empty_list", arity: Arity::Fixed(0), build: |t, _| t.empty_list() },
     ConstructorEntry { name: "nonempty_list", arity: Arity::Range(0, 1), build: |t, a| { let inner = a.first().copied().unwrap_or_else(|| t.any()); t.non_empty_list(inner) } },
+    ConstructorEntry { name: "non_empty_list", arity: Arity::Fixed(2), build: |t, a| t.cons(a[0], a[1]) },
     ConstructorEntry { name: "maybe_improper_list", arity: Arity::Either(0, 2), build: |t, a| terminated_list(t, a, Terminated::PossiblyEmpty) },
     ConstructorEntry { name: "nonempty_improper_list", arity: Arity::Fixed(2), build: |t, a| terminated_list(t, a, Terminated::NeverProper) },
     ConstructorEntry { name: "nonempty_maybe_improper_list", arity: Arity::Either(0, 2), build: |t, a| terminated_list(t, a, Terminated::NonEmpty) },
@@ -281,6 +284,7 @@ fn check_declared_variables(
         match spec.constraints.iter().find(|(declared, _)| *declared == name) {
             None => {
                 return Err(TypeExprError {
+                    code: codes::RESOLVE_TYPE_ALIAS,
                     msg: format!(
                         "type variable `{name}` is not declared; declare it in `when`, as `{name}: var` when it links two positions or `{name}: term()` when it does not"
                     ),
@@ -289,6 +293,7 @@ fn check_declared_variables(
             }
             Some((_, bound)) if bound.declares_no_bound() && count == 1 => {
                 return Err(TypeExprError {
+                    code: codes::RESOLVE_TYPE_ALIAS,
                     msg: format!(
                         "type variable `{name}` is used only once; a `var` links two positions, so a variable used once is written `{name}: term()`"
                     ),
@@ -337,6 +342,7 @@ impl World {
         for ((name, decl), ty) in members.iter().zip(&solved) {
             if self.types().is_empty(ty) {
                 return Err(TypeExprError {
+                    code: codes::RESOLVE_TYPE_ALIAS,
                     msg: format!(
                         "type `{}` has no values: every way through it names `{}` again",
                         name.name, name.name
@@ -406,10 +412,11 @@ impl World {
         let result_expr = parse_type_expr(&spec.result_body_tokens.0)?;
         let result = self.resolve_ty(namespace, &result_expr, &mut scope)?;
         written.push(result_expr);
-        let mut constraints = HashMap::default();
+        let mut constraints = BTreeMap::new();
         for (var_name, body) in &spec.constraints {
             let Some(&id) = scope.vars.get(var_name) else {
                 return Err(TypeExprError {
+                    code: codes::RESOLVE_TYPE_ALIAS,
                     msg: format!("constraint references unknown type variable `{}`", var_name),
                     span: body.0.first().map(|token| token.span).unwrap_or(Span::DUMMY),
                 });
@@ -435,12 +442,12 @@ impl World {
             .types_mut()
             .arrow_result(&arrow)
             .expect("an addressed spec arrow has a result slot");
-        let mut sigma: HashMap<TypeVarId, Ty> = HashMap::with_capacity_and_hasher(env.len(), Default::default());
+        let mut sigma = Sigma::default();
         for (&original, &address) in &env {
             let addressed_var = self.types_mut().type_var(address);
             sigma.insert(original, addressed_var);
         }
-        let mut addressed_constraints = HashMap::with_capacity_and_hasher(constraints.len(), Default::default());
+        let mut addressed_constraints = BTreeMap::new();
         for (var, bound) in constraints {
             let address = env.get(&var).copied().unwrap_or(var);
             let bound = self.types_mut().instantiate(&bound, &sigma);
@@ -507,18 +514,17 @@ impl World {
                 }
                 Ok(acc)
             }
-            TypeExpr::StructRecord { module, fields, .. } => {
+            TypeExpr::StructRecord { module, span, fields } => {
                 let module_name = ModuleName::from_segments(module.clone());
                 let module_id = self.resolve_module_name(namespace, &module_name);
-                // The durable `defstruct` store. Every consumer that reaches
-                // this arm — `@type` (`note_pending_types`), `@spec`, and
-                // param annotations (`record_function_type_refs`) — records
-                // its `%Mod{...}` field obligations and its `StructDefined`
-                // wait at publish time, so by the time this runs the wait is
-                // satisfied and the schema is present; a field the schema
-                // does not declare is diagnosed through that obligation,
-                // never dropped here. This read only asks for what the
-                // schema says exists.
+                let named = fields.iter().map(|(name, _)| name.as_str());
+                if let Some(msg) = self.undeclared_struct_fields(module_id, named).into_iter().next() {
+                    return Err(TypeExprError {
+                        code: codes::RESOLVE_UNKNOWN_STRUCT_FIELD,
+                        msg,
+                        span: *span,
+                    });
+                }
                 let mut written = Vec::with_capacity(fields.len());
                 for (name, field) in fields {
                     written.push((name.clone(), self.resolve_ty(namespace, field, scope)?));
@@ -575,6 +581,7 @@ impl World {
         scope: &mut TypeScope<'_>,
     ) -> Result<Ty, TypeExprError> {
         let name_error = |msg: &str| TypeExprError {
+            code: codes::RESOLVE_TYPE_ALIAS,
             msg: format!("{} `{}`", msg, path.join(".")),
             span,
         };
@@ -594,6 +601,7 @@ impl World {
                 if let Some(binder) = scope.binder_of(&type_name) {
                     if !self.passes_own_parameters(&arg_tys) {
                         return Err(TypeExprError {
+                            code: codes::RESOLVE_TYPE_ALIAS,
                             msg: format!(
                                 "a recursive type must pass its own parameters, in order, where it names itself; `{}` does not",
                                 path.join(".")
@@ -690,6 +698,7 @@ impl World {
                 let key = self.resolve_ty(namespace, key_expr, scope)?;
                 let Some(kinds) = self.types_mut().map_key_kinds(&key) else {
                     return Err(TypeExprError {
+                        code: codes::RESOLVE_TYPE_ALIAS,
                         msg: "a map type key must be a literal or a type of keys; \
                               a type variable or a protocol is not a kind of key"
                             .to_string(),

@@ -1,8 +1,7 @@
 #---
 # purpose: "a no-parens call argument begins with any token an expression begins with, including `not` and a struct literal, and a for pattern may be `_`"
-# kind: run
 # oracle: self
-# oracle.stamp: 7af2445f0ff34691
+# oracle.stamp: 4305e6c4cdbbc4df
 #---
 # A no-parens call argument may begin with any token an expression begins
 # with: `not` and a struct literal here, and `_` as a `for` pattern.

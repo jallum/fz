@@ -1,8 +1,7 @@
 #---
 # purpose: "Two Enum.reduce calls over one decoded map, one counting and one collecting into a map, each reach their reducer through a user enumerable that composes it with a function, and print what Elixir prints"
-# kind: run
 # oracle: self
-# oracle.stamp: bdb85fb2ff95dbdd
+# oracle.stamp: e105a2e04ac25b07
 #---
 defmodule W do
   defstruct [:enum, :funs]

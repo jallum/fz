@@ -767,10 +767,13 @@ fn file_backend_flushes_when_telemetry_owner_drops() {
 /// the fact simply was not there and the projection wrote nothing at all.
 #[test]
 fn an_unresolved_callsite_edge_renders_as_itself() {
-    use crate::compiler2::{CallSiteResolution, CallSiteSummary, CallTargetSummary, SelectedCallee, World};
+    use crate::compiler2::{
+        CallSiteAnswer, CallSiteSummary, CallTargetSummary, PathResult, SelectedCallee, UnknownWhy, World,
+    };
 
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let ok = world.types_mut().atom_lit("ok");
     let root = world.submit_root(None, "main".to_string(), 0, crate::compiler2::ExecutableNeed::Value);
     let caller = world.root_function(root);
     let activation = crate::compiler2::ActivationKey::from_inputs(root, caller, &[], world.types_mut());
@@ -782,10 +785,13 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
         activation,
         callsite: crate::compiler2::CallSiteId::from_u32(1),
     };
-    world.define_callsite_summary(unresolved.clone(), CallSiteResolution::Unresolved);
+    world.define_callsite_summary(
+        unresolved.clone(),
+        CallSiteAnswer::Unresolved(PathResult::Unknown(UnknownWhy::Awaited)),
+    );
     world.define_callsite_summary(
         resolved.clone(),
-        CallSiteResolution::Resolved(CallSiteSummary {
+        CallSiteAnswer::Resolved(CallSiteSummary {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,
@@ -796,10 +802,17 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
-                return_ty: None,
+                return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
             }],
-            return_ty: None,
+            return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
         }),
+    );
+
+    let mut out = String::new();
+    write_answer(&mut out, &world, PathResult::ValueSoFar(ok, UnknownWhy::PartnerRead));
+    assert_eq!(
+        out, r#""return":":ok","return_kind":"value_so_far","return_why":"partner_read""#,
+        "a value that may not be all says so"
     );
 
     let mut out = String::new();
@@ -808,7 +821,10 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
         &world,
         world.callsite_resolution(&unresolved).expect("a reached callsite"),
     );
-    assert_eq!(out, "{\"unresolved\":true}");
+    assert_eq!(
+        out,
+        r#"{"unresolved":true,"return":null,"return_kind":"unknown","return_why":"awaited"}"#
+    );
 
     let mut out = String::new();
     write_callsite_resolution(
@@ -817,8 +833,8 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
         world.callsite_resolution(&resolved).expect("a resolved callsite"),
     );
     assert!(
-        out.starts_with("{\"return\":null,\"targets\":[{\"callee\":"),
-        "a resolved edge keeps the shape it always had: {out}"
+        out.starts_with(r#"{"return":null,"return_kind":"unknown","return_why":"partner_read","targets":[{"callee":"#),
+        "a resolved edge says why its call has no value: {out}"
     );
 }
 
@@ -1061,7 +1077,7 @@ fn an_activation_that_entered_a_cycle_names_the_entry_in_its_identity() {
     let entered = ActivationKey {
         seat: Some(crate::compiler2::CycleSeat {
             entry: (FunctionId::from_coordinate(2), arrow),
-            supplied: crate::compiler2::SuppliedSlots::from_slots([0, 2]),
+            supplied: crate::compiler2::ParamSet::from_positions([0, 2]),
         }),
         ..own
     };
@@ -1077,7 +1093,7 @@ fn an_activation_that_entered_a_cycle_names_the_entry_in_its_identity() {
     assert_eq!(
         nested,
         format!(
-            "{plain},\"cycle_entry\":{{\"function_id\":2,\"arrow\":{},\"supplied\":5}}",
+            "{plain},\"cycle_entry\":{{\"function_id\":2,\"arrow\":{},\"supplied\":[0,2]}}",
             arrow.as_u32()
         ),
         "the entry and the slots the cycle supplies are a nested identity beside the activation's own"
@@ -1159,7 +1175,8 @@ fn jsonl_names_a_recursive_return_as_the_kernel_displays_it() {
 /// An analysis states the equations it stood on, in the source's own terms:
 /// the rows it read, each value it read or built with its type, each call
 /// with what was handed over and what came back, and the standing return. A
-/// function that wraps its own answer shows its return close over itself.
+/// function that wraps its own answer shows its return close over itself, and
+/// says that it is open because the call it wraps is.
 #[test]
 fn jsonl_states_the_equations_an_analysis_stood_on() {
     let trace = crate::telemetry::public_trace::PublicTrace::compile(
@@ -1186,11 +1203,11 @@ fn jsonl_states_the_equations_an_analysis_stood_on() {
             "build :start : :start",
             "build {p0, build/1(Kernel.-/2(p0, 1))} : {int, μt. :start | {int, t}}",
             "build 1 : int",
-            "call build/1(Kernel.-/2(p0, 1) : int) -> μt. :start | {int, t}",
+            "call build/1(Kernel.-/2(p0, 1) : int) -> μt. :start | {int, t} so far (partner_read)",
             "call Kernel.-/2(p0 : int, 1 : int) -> int",
             "answer :start : :start",
             "answer {p0, build/1(Kernel.-/2(p0, 1))} : {int, μt. :start | {int, t}}",
-            "return μt. :start | {int, t}",
+            "return μt. :start | {int, t} so far (partner_read)",
         ],
         "the last analysis of build/1 stands on its solved equation"
     );

@@ -1,5 +1,19 @@
-use crate::ast::{Attribute, FnClause, SpecDecl, TypeExprBody};
+use crate::ast::{FnClause, SpecDecl, TypeExprBody};
+use crate::diag::codes::DiagCode;
 use crate::source::Span;
+use fz_types::MAX_ARITY;
+
+/// Why a function written with `arity` arguments cannot exist: a function
+/// takes at most [`MAX_ARITY`], as on the BEAM. `form` names what was written
+/// (`def f/256`, a closure, a capture), for the message.
+pub(crate) fn arity_refusal(form: impl std::fmt::Display, arity: usize) -> Option<(DiagCode, String)> {
+    (arity > MAX_ARITY).then(|| {
+        (
+            crate::diag::codes::PARSE_TOO_MANY_ARGUMENTS,
+            format!("{form} takes {arity} arguments; a function takes at most {MAX_ARITY}"),
+        )
+    })
+}
 
 pub(crate) trait CallableSurface {
     fn name(&self) -> &str;
@@ -24,6 +38,7 @@ pub(crate) trait CallableSurface {
         self.extern_abi()?;
         Some(SpecDecl {
             name: self.name().to_string(),
+            item: 0,
             param_body_tokens: self.extern_param_tokens().to_vec(),
             result_body_tokens: self.extern_ret_tokens().clone(),
             constraints: self.extern_constraints().to_vec(),
@@ -47,14 +62,26 @@ pub struct FunctionSurface {
     /// The kind an extern's `delivers:` tail declares, when calling it hands
     /// its first argument to the nearest handler.
     pub extern_delivers: Option<fz_runtime::failure::RaiseKind>,
+    /// Whether an extern's `borrows: true` tail promises that what it is given
+    /// comes back at most in its result.
+    pub extern_borrows: bool,
     /// The property an extern's `projects:` tail declares it reads of its one
     /// argument and nothing else.
     pub(crate) extern_projects: Option<crate::dispatch_matrix::ProjectedProperty>,
     /// What an extern's `reads:` tail declares its result is, as a function of
     /// its argument types.
     pub(crate) extern_reads: Option<ExternReads>,
-    pub attrs: Vec<Attribute>,
+    /// Every `@spec` written for the function.
+    pub specs: Vec<SpecDecl>,
     pub span: Span,
+}
+
+impl FunctionSurface {
+    /// Whether an extern lets nothing it is given reach other code: it says so,
+    /// or says it only reads or measures its argument.
+    pub(crate) fn extern_only_borrows(&self) -> bool {
+        self.extern_borrows || self.extern_projects.is_some() || self.extern_reads.is_some()
+    }
 }
 
 /// What an extern's result is, as a function of its argument types.

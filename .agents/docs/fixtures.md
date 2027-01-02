@@ -75,10 +75,11 @@ Behavioural keys, read by the matrix:
 
 - `purpose:` — the one-line description (required). The single source of the
   fixture's headline.
-- `kind:` — `run` or `test`; it picks the compiler2 front-door subcommand (see
-  [The compiler2 matrix](#the-compiler2-matrix)). Defaults to `run` when the
-  source contains a line with `def main(` or `def main `, otherwise `test`. A
-  script fixture (top-level expressions, no `def main`) declares `kind: run`.
+- `kind:` — `test` for a file of tests; it picks the compiler2 front-door
+  subcommand (see [The compiler2 matrix](#the-compiler2-matrix)). A fixture
+  without it is a program, however its `main/0` is written or made from
+  top-level expressions. A file of tests that omits it fails as a program
+  with no `main/0`, never as an empty run of tests.
 - `expect:` — `success` (default), `abort`, or `diagnostic`; the pass/fail
   contract (see [Pass/fail rules](#passfail-rules)).
 - `diagnostic.code:` — for `expect: diagnostic`, the telemetry code to assert
@@ -178,9 +179,24 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02340-02359` | fz-mue |
 | `02360-02379` | fz-5bq (the `02180-02199` block is full) |
 | `02380-02399` | fz-5bq (the `02360-02379` block is full) |
-| `02400-02419` | fz-sc8 (the `02300-02319` block is full; in use through `02409`; `02400`-`02402` are fz-sc8.403's, `02403` is fz-sc8.404's, `02404` is fz-sc8.413's, `02407` is fz-sc8.406's and `02409` is fz-sc8.411's) |
-| `02420-02439` | fz-9zq (the `01340-01359` and `01960-01979` blocks are full; in use through `02425`) |
+| `02400-02419` | fz-sc8 (the `02300-02319` block is full; in use through `02411`; `02400`-`02402` are fz-sc8.403's, `02403` is fz-sc8.404's, `02404` is fz-sc8.413's, `02407` is fz-sc8.406's, `02409` is fz-sc8.411's and `02410` and `02411` are fz-sc8.288.2's) |
+| `02420-02439` | fz-9zq (the `01340-01359` and `01960-01979` blocks are full; in use through `02428`) |
 | `02440-02449` | fz-5bq (`02380-02399` is full) |
+| `02450-02469` | fz-sm4 / fz-75p |
+| `02470-02489` | Elixir Parity (fz-i89, fz-sc8.418) |
+| `02490-02509` | fz-jxo (fz-xfu.6.9 holds `02498` and fz-xfu.6.10 holds `02499`) |
+| `02510-02539` | Elixir Parity (fz-ugf; fz-sc8.309 holds `02514` and `02515`, fz-xfu.19 holds `02535` and `02536`) |
+| `02540-02549` | fz-xfu.10 |
+| `02550-02559` | Bugs and Cleanup (fz-9zq.125 holds `02550`-`02552`, fz-t93.76 holds `02553`) |
+| `02560-02569` | fz-ub4.39 (spawn callback arity) |
+| `02570-02589` | Bugs and Cleanup (the `02550-02559` block is full) |
+| `02590-02599` | Remediation (fz-xfu.24) |
+| `02600-02609` | fz-mue.177 (spawn monitor and link callback parity) |
+| `02610-02619` | fz-ub4.15 (bitstring integer match range, `02610-02611`), fz-q5m (wide integer construction, `02612-02613`), fz-q5m.1 (runtime width transport, `02614`) |
+| `02620-02639` | Bugs and Cleanup (the `02570-02589` block is full) |
+| `02640-02649` | fz-9zq.62.127 (a closure that captures its own kind settles) |
+| `02650-02669` | Bugs and Cleanup (the `02620-02639` block is full) |
+| `02670-02689` | Bugs and Cleanup (the `02650-02669` block is full) |
 
 
 ### Routing and ordering
@@ -363,7 +379,10 @@ Every integration-test target takes its temp paths from `tests/support`:
 `ScratchPath::new(prefix, suffix)` is a path under the temp dir named by prefix,
 pid and a per-process counter, and dropping it removes the file, the directory
 tree and the `<path>.o` a link leaves beside its output. A test that panics or
-returns early therefore leaves nothing for a recycled pid to collide with. CI
+returns early therefore leaves nothing for a recycled pid to collide with. The
+path starts from the physical temp dir, so a test may compare it with the name
+fz shows for a source, which has every `..` resolved (`absolute_path`,
+`src/compiler2/cli.rs`). CI
 gives the test run a `TMPDIR` of its own and runs
 `.github/scripts/no-temp-leftovers` on it afterwards; `tests/no_temp_leftovers_test.rs`
 pins what the script refuses.

@@ -11,6 +11,7 @@ use crate::types::ClosureTarget;
 use super::code::SourceOwner;
 use super::module_interface::{InterfaceExpectation, ModuleInterface};
 use super::namespace::{Namespace, NamespaceSymbol};
+use super::param_set::ParamSet;
 use super::quoted_surface::ScopeSurface;
 use super::source::{Horizon, QuotedSourceRoot};
 use super::type_expr::{TypeDefBody, TypeExpr};
@@ -118,35 +119,7 @@ pub struct CycleSeat {
     /// The activation that entered the cycle.
     pub entry: (FunctionId, Ty),
     /// The input slots the cycle supplies. The key holds no type there.
-    pub supplied: SuppliedSlots,
-}
-
-/// A set of input slots, as a bit mask over slot indexes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SuppliedSlots(u64);
-
-impl SuppliedSlots {
-    pub fn from_slots(slots: impl IntoIterator<Item = usize>) -> Self {
-        Self(slots.into_iter().fold(0, |mask, slot| {
-            assert!(
-                slot < u64::BITS as usize,
-                "slot {slot} is past the last a slot set can hold"
-            );
-            mask | (1 << slot)
-        }))
-    }
-
-    pub fn contains(self, slot: usize) -> bool {
-        slot < u64::BITS as usize && self.0 & (1 << slot) != 0
-    }
-
-    pub fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    pub fn bits(self) -> u64 {
-        self.0
-    }
+    pub supplied: ParamSet,
 }
 
 /// What an activation key says about one input slot: a type, or that the
@@ -447,7 +420,7 @@ pub(crate) struct TypePredicate {
 pub struct FunctionSource {
     pub owner: SourceOwner,
     pub owner_module: ModuleId,
-    pub namespace: Namespace,
+    pub(crate) scopes: ClauseScopes,
     pub capture_params: Vec<crate::ast::Var>,
     pub variadic: bool,
     /// What the function's per-clause `@spec`s say when it is a type
@@ -459,6 +432,55 @@ pub struct FunctionSource {
 impl FunctionSource {
     pub fn declared_root(&self) -> Option<&QuotedSourceRoot> {
         self.body.declared_root()
+    }
+
+    /// The namespace the definition captured. Expansion leaves every clause
+    /// readable in it.
+    pub fn namespace(&self) -> Namespace {
+        self.scopes.captured
+    }
+}
+
+/// The namespaces a function's clauses were written in. A definition is a list
+/// of items, its clauses and their `@spec`s, and an attribute, an `alias` or an
+/// `import` between two clauses puts the later one in another namespace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ClauseScopes {
+    /// The namespace the first clause was written in.
+    captured: Namespace,
+    /// Each item from which on the definition is in another namespace.
+    moves: Vec<(usize, Namespace)>,
+}
+
+impl ClauseScopes {
+    /// The items from `item` on were written in `namespace`.
+    pub(crate) fn move_to(&mut self, item: usize, namespace: Namespace) {
+        if self.at(item) != namespace {
+            self.moves.push((item, namespace));
+        }
+    }
+
+    /// The namespace the item at `item` was written in.
+    pub(crate) fn at(&self, item: usize) -> Namespace {
+        self.moves
+            .iter()
+            .rev()
+            .find(|(from, _)| *from <= item)
+            .map_or(self.captured, |(_, namespace)| *namespace)
+    }
+
+    /// The namespaces a later item was written in, past the first one's.
+    pub(crate) fn later(&self) -> impl Iterator<Item = Namespace> {
+        self.moves.iter().map(|(_, namespace)| *namespace)
+    }
+}
+
+impl From<Namespace> for ClauseScopes {
+    fn from(captured: Namespace) -> Self {
+        Self {
+            captured,
+            moves: Vec::new(),
+        }
     }
 }
 
@@ -833,7 +855,7 @@ impl FunctionMap {
     /// is tracked by the rescope that reads the new source — nothing has to
     /// notice that it changed. Two contradicting declarations inside one module
     /// never reach here: grouping the quoted surface refuses them first, as
-    /// `parse/mixed-function-visibility`.
+    /// `resolve/duplicate-function`.
     pub fn declare_kind(&mut self, id: FunctionId, kind: DeclaredCallableKind) {
         self.declared_kinds[id.0 as usize] = Some(kind);
     }
@@ -942,12 +964,14 @@ impl ExpandedFunctionSourceMap {
 }
 
 /// What each submitted source declares: the modules it writes, the functions
-/// it defines, the `@type`s and `@callback`s it declares, in the order they were noted. A
+/// it defines and the `@type`s it declares, in the order they were noted, each
+/// by name, so the check of a source an edit replaced meets what stands now. A
 /// declaration is checked because its source wrote it, whether or not
 /// anything reaches it, and this is where that check finds them.
 #[derive(Debug, Default)]
 pub struct SourceDeclarationMap {
     by_owner: HashMap<SourceOwner, SourceDeclarations>,
+    callbacks: HashMap<ModuleId, Vec<NotedCallback>>,
 }
 
 #[derive(Debug, Default)]
@@ -955,12 +979,12 @@ pub struct SourceDeclarations {
     pub modules: Vec<ModuleId>,
     pub functions: Vec<FunctionId>,
     pub types: Vec<TypeName>,
-    pub callbacks: Vec<NotedCallback>,
+    top_level_callbacks: Vec<NotedCallback>,
 }
 
 /// A `@callback` as written: its signature, the namespace it resolves in, and
 /// what its type positions refer to. A callback belongs to no function, so
-/// the source it was written in carries it.
+/// the module it was written in carries it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NotedCallback {
     pub spec: crate::ast::SpecDecl,
@@ -970,8 +994,23 @@ pub struct NotedCallback {
 }
 
 impl SourceDeclarationMap {
-    pub fn note_callback(&mut self, owner: SourceOwner, callback: NotedCallback) {
-        note_once(&mut self.by_owner.entry(owner).or_default().callbacks, callback);
+    /// The `@callback`s of `module` as defined now, in place of those before.
+    /// Those outside any module are `owner`'s own.
+    pub fn define_callbacks(&mut self, owner: SourceOwner, module: ModuleId, callbacks: Vec<NotedCallback>) {
+        if module.is_global() {
+            self.by_owner.entry(owner).or_default().top_level_callbacks = callbacks;
+        } else {
+            self.callbacks.insert(module, callbacks);
+        }
+    }
+
+    /// The `@callback`s `owner`'s source writes outside any module, and those
+    /// of every module it writes.
+    pub fn callbacks(&self, owner: SourceOwner) -> impl Iterator<Item = &NotedCallback> {
+        self.by_owner.get(&owner).into_iter().flat_map(|declared| {
+            let in_modules = declared.modules.iter().filter_map(|module| self.callbacks.get(module));
+            declared.top_level_callbacks.iter().chain(in_modules.flatten())
+        })
     }
 
     pub fn note_module(&mut self, owner: SourceOwner, module: ModuleId) {
@@ -1173,29 +1212,42 @@ impl NameableModules {
 /// One thing a raise can hand a handler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Raised {
-    /// A struct of this exception module.
-    Exception(ModuleId),
+    /// A struct of this exception module, `shape` of it: the keys the raise
+    /// proves, each held as `any`.
+    Exception { module: ModuleId, shape: Ty },
+    /// The exception of this module the runtime builds from its
+    /// `defexception`. Its shape is the declaration's, so it is read off the
+    /// published definition when a handler is handed it.
+    Declared(ModuleId),
     /// A value no exception module accounts for.
     Anything,
 }
 
-/// What a raise of one kind can hand a handler: structs of these exception
-/// modules, in the order each was first noted, and whether it can also be
-/// any other value. Both only grow.
+/// What a raise of one kind can hand a handler: the shapes of exception it
+/// can hand over and the exception modules whose declared exception it can
+/// hand over, each in the order first noted, and whether it can also be any
+/// other value. All only grow. A raise joins only when what a handler is
+/// already handed does not cover it (`World::note_raisable`), since only then
+/// does it change what a handler reads.
 #[derive(Debug, Default)]
 pub(crate) struct RaisableOfKind {
-    exceptions: indexmap::IndexSet<ModuleId>,
+    shapes: indexmap::IndexSet<Ty>,
+    declared: indexmap::IndexSet<ModuleId>,
     anything_else: bool,
 }
 
 impl RaisableOfKind {
     /// Whether no raise of this kind is known.
     pub(crate) fn is_empty(&self) -> bool {
-        self.exceptions.is_empty() && !self.anything_else
+        self.shapes.is_empty() && self.declared.is_empty() && !self.anything_else
     }
 
-    pub(crate) fn exceptions(&self) -> impl Iterator<Item = ModuleId> + '_ {
-        self.exceptions.iter().copied()
+    pub(crate) fn shapes(&self) -> impl Iterator<Item = Ty> + '_ {
+        self.shapes.iter().copied()
+    }
+
+    pub(crate) fn declared(&self) -> impl Iterator<Item = ModuleId> + '_ {
+        self.declared.iter().copied()
     }
 
     pub(crate) fn anything_else(&self) -> bool {
@@ -1212,7 +1264,8 @@ impl Raisable {
     pub(crate) fn note(&mut self, kind: RaiseKind, raised: Raised) -> bool {
         let of_kind = &mut self.0[kind as usize];
         match raised {
-            Raised::Exception(module) => of_kind.exceptions.insert(module),
+            Raised::Exception { shape, .. } => of_kind.shapes.insert(shape),
+            Raised::Declared(module) => of_kind.declared.insert(module),
             Raised::Anything => !std::mem::replace(&mut of_kind.anything_else, true),
         }
     }
@@ -1377,7 +1430,7 @@ impl FunctionState {
 fn source_same(left: &FunctionSource, right: &FunctionSource) -> bool {
     left.owner == right.owner
         && left.owner_module == right.owner_module
-        && left.namespace == right.namespace
+        && left.scopes == right.scopes
         && left.capture_params == right.capture_params
         && left.variadic == right.variadic
         && left.body.same_as(&right.body)

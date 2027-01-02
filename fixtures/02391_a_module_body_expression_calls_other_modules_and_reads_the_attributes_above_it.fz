@@ -1,8 +1,7 @@
 #---
 # purpose: "A module body expression calls another module and reads the attributes set above it, as in Elixir"
-# kind: run
 # oracle: self
-# oracle.stamp: b98a0296e2467749
+# oracle.stamp: e2d26d62bf703ddb
 #---
 defmodule Helper do
   def shout(text), do: String.upcase(text)

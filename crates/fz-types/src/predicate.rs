@@ -132,7 +132,8 @@ impl RuntimeTestAxis {
             // this row would have to be re-derived with them (fz-kdt.131).
             Self::Ints | Self::Floats | Self::Opaques => AxisPrecision::Separating,
             // A list test decides empty-or-cons and, where the projection
-            // could name the element type, the first element's own question.
+            // could name the element type, the first element's own question --
+            // and, where the type names the tail exactly, the tail's.
             // A list type's cells all lie in one element type (`ListSig`'s
             // `elem`), so a head OUTSIDE the element question proves the value
             // outside the surface -- exact on rejection -- while a head INSIDE
@@ -240,8 +241,11 @@ impl BitstringAlignment {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeTypePredicate {
-    pub ints: FiniteSet<i64>,
-    pub floats: FiniteSet<u64>,
+    /// Whether an integer passes. The type lattice holds numbers as presence
+    /// bits, so a test admits every integer or none.
+    pub ints: bool,
+    /// Whether a float passes: every float or none, as `ints`.
+    pub floats: bool,
     pub atoms: FiniteSet<String>,
     /// The whole list axis: which shapes, and -- where the projection could
     /// name the element type -- what a cons cell's HEAD asks. See
@@ -275,8 +279,9 @@ impl RuntimeTypePredicate {
         self.atoms.values.iter().for_each(|name| f(name));
         let nested = self
             .lists
-            .heads
+            .cells
             .iter()
+            .flat_map(|cell| std::iter::once(&cell.head).chain(&cell.tail))
             .chain(self.tuples.shapes.iter().flatten())
             .chain(self.callables.shapes.iter().flat_map(|shape| &shape.captures));
         for predicate in nested {
@@ -286,8 +291,8 @@ impl RuntimeTypePredicate {
 
     pub fn none() -> Self {
         Self {
-            ints: FiniteSet::none(),
-            floats: FiniteSet::none(),
+            ints: false,
+            floats: false,
             atoms: FiniteSet::none(),
             lists: ListShapes::none(),
             tuples: TupleShapes::exact(Vec::new()),
@@ -305,8 +310,8 @@ impl RuntimeTypePredicate {
     /// element asks its head.
     pub fn any() -> Self {
         Self {
-            ints: FiniteSet::any(),
-            floats: FiniteSet::any(),
+            ints: true,
+            floats: true,
             atoms: FiniteSet::any(),
             lists: ListShapes::any(),
             tuples: TupleShapes::any(),
@@ -459,7 +464,12 @@ impl RuntimeTypePredicate {
     fn sub_predicates_on(&self, axis: RuntimeTestAxis) -> Vec<&Self> {
         match axis {
             RuntimeTestAxis::Tuples => self.tuples.shapes().iter().flatten().collect(),
-            RuntimeTestAxis::Lists => self.lists.heads().iter().collect(),
+            RuntimeTestAxis::Lists => self
+                .lists
+                .cells()
+                .iter()
+                .flat_map(|cell| std::iter::once(&cell.head).chain(&cell.tail))
+                .collect(),
             // A callable test asks its capture questions of the values a
             // closure holds, so a tuple nested in a capture is a question
             // about a value and needs its schema registered.
@@ -483,8 +493,8 @@ impl RuntimeTypePredicate {
     /// Whether this test says nothing at all on `axis`.
     fn is_none_on(&self, axis: RuntimeTestAxis) -> bool {
         match axis {
-            RuntimeTestAxis::Ints => self.ints.is_none(),
-            RuntimeTestAxis::Floats => self.floats.is_none(),
+            RuntimeTestAxis::Ints => !self.ints,
+            RuntimeTestAxis::Floats => !self.floats,
             RuntimeTestAxis::Atoms => self.atoms.is_none(),
             RuntimeTestAxis::Lists => self.lists.shapes().is_none(),
             RuntimeTestAxis::Tuples => self.tuples.arities().is_none(),
@@ -498,11 +508,6 @@ impl RuntimeTypePredicate {
         }
     }
 
-    /// Whether the test admits any list.
-    pub fn admits_a_list(&self) -> bool {
-        !self.is_none_on(RuntimeTestAxis::Lists)
-    }
-
     /// What this test answers for every value held unboxed in the scalar lane
     /// `kind`, when that is the same answer for all of them: `Some(true)` where
     /// the axis the lane reaches admits every value, `Some(false)` where it
@@ -510,8 +515,8 @@ impl RuntimeTypePredicate {
     /// and for a kind no scalar lane holds.
     pub fn settled_for_scalar_lane(&self, kind: ValueKind) -> Option<bool> {
         let (is_any, is_none) = match kind {
-            ValueKind::INT => (self.ints.is_any(), self.ints.is_none()),
-            ValueKind::FLOAT => (self.floats.is_any(), self.floats.is_none()),
+            ValueKind::INT => (self.ints, !self.ints),
+            ValueKind::FLOAT => (self.floats, !self.floats),
             ValueKind::ATOM => (self.atoms.is_any(), self.atoms.is_none()),
             _ => return None,
         };
@@ -530,8 +535,8 @@ impl RuntimeTypePredicate {
     /// admits too.
     fn axis_contained_in(&self, other: &Self, axis: RuntimeTestAxis) -> bool {
         match axis {
-            RuntimeTestAxis::Ints => other.ints.contains_all(&self.ints),
-            RuntimeTestAxis::Floats => other.floats.contains_all(&self.floats),
+            RuntimeTestAxis::Ints => other.ints || !self.ints,
+            RuntimeTestAxis::Floats => other.floats || !self.floats,
             RuntimeTestAxis::Atoms => other.atoms.contains_all(&self.atoms),
             RuntimeTestAxis::Lists => other.lists.contains_all(&self.lists),
             RuntimeTestAxis::Tuples => other.tuples.contains_all(&self.tuples),
@@ -548,8 +553,8 @@ impl RuntimeTypePredicate {
     /// Whether one value could pass both tests on `axis`.
     fn axis_overlaps(&self, other: &Self, axis: RuntimeTestAxis) -> bool {
         match axis {
-            RuntimeTestAxis::Ints => self.ints.overlaps(&other.ints),
-            RuntimeTestAxis::Floats => self.floats.overlaps(&other.floats),
+            RuntimeTestAxis::Ints => self.ints && other.ints,
+            RuntimeTestAxis::Floats => self.floats && other.floats,
             RuntimeTestAxis::Atoms => self.atoms.overlaps(&other.atoms),
             RuntimeTestAxis::Lists => self.lists.overlaps(&other.lists),
             RuntimeTestAxis::Tuples => self.tuples.overlaps(&other.tuples),
@@ -625,9 +630,10 @@ impl RuntimeTypePredicate {
     /// atom, while `{:ok, [int]}` and `{:ok, [int | :ok]}` are one and the
     /// same question.
     ///
-    /// The list axis carries one head question per cons-admitting clause, and
-    /// its law is one-sided: rejection is exact and acceptance is not, so
-    /// DISJOINT heads separate and any overlap at all erases. See
+    /// The list axis carries one cell question per cons-admitting clause -- a
+    /// head, and a tail where the clause names it exactly -- and its law is
+    /// one-sided: rejection is exact and acceptance is not, so DISJOINT heads
+    /// or DISJOINT exact tails separate and any other overlap erases. See
     /// `ListShapes::erasing_overlap`, which states it in full.
     pub fn overlaps_on_an_erasing_axis(&self, other: &Self) -> bool {
         RuntimeTestAxis::ALL
@@ -639,32 +645,20 @@ impl RuntimeTypePredicate {
     ///
     /// Axis by axis, because a value reaches exactly the axes its kind names:
     /// two tests can both admit a value only where some axis admits one to
-    /// both. It is the SEPARATION question `callsite_dispatch::seating` asks
-    /// first of a pair of arms, one subject at a time -- a plan row is a
-    /// conjunction over its subjects, so one subject that admits nothing to
-    /// both keeps the two arms apart outright, whatever the others say
-    /// (fz-kdt.186).
+    /// both. A plan row is a conjunction over its subjects, so one subject that
+    /// admits nothing to both keeps two arms apart outright, whatever the
+    /// others say.
     ///
-    /// It OVER-ESTIMATES, axis by axis, and that is the direction a seat needs:
-    /// every axis answers yes wherever it cannot rule a shared value out -- two
-    /// cofinite sets, a head neither side asks, an inexact tuple or callable
-    /// store -- so a `false` here is a claim no value passes both tests, and
-    /// never merely that this layer could not tell.
+    /// It OVER-ESTIMATES, axis by axis: every axis answers yes wherever it
+    /// cannot rule a shared value out -- two cofinite sets, a head neither side
+    /// asks, an inexact tuple or callable store -- so a `false` here is a claim
+    /// no value passes both tests, and never merely that this layer could not
+    /// tell.
     ///
-    /// The bridge from SURFACES to tests is the other half, and it holds
-    /// wherever the projection is a coarsening of the surface it came from:
-    /// two surfaces that share a value then project to two tests that overlap.
-    /// `callsite_dispatch::tests::a_separated_pair_of_tests_is_a_disjoint_pair_of_surfaces`
-    /// holds every axis of a wide battery to it. It is not universal, and the
-    /// gap is a projection defect rather than a fact about this relation: a
-    /// tuple clause with a SUBTRACTED signature loses that whole arity in
-    /// `runtime_type_predicate_tuple_arities`, so `{any, any} & not({int,
-    /// int})` -- a surface holding every pair that is not two ints -- projects
-    /// to a test that admits nothing and does not overlap ITSELF. No seat and
-    /// no drop may turn on that: `callsite_dispatch::seating` treats a position
-    /// where the two arms ask the IDENTICAL question as no separation at all,
-    /// so an unrealizable test can only ever describe an arm the plan's own
-    /// emitted test already refuses.
+    /// The bridge from types to tests is the other half: a test admits
+    /// everything its type holds, so two types that share a value project to two
+    /// tests that overlap. `tests_that_refuse_each_other_belong_to_types_that_share_no_value`
+    /// (`callsite_dispatch_test.rs`) holds every axis of a wide battery to it.
     pub fn overlaps(&self, other: &Self) -> bool {
         RuntimeTestAxis::ALL
             .into_iter()
@@ -679,7 +673,7 @@ impl RuntimeTypePredicate {
 /// in one element type, so a list holds no cell outside it. That is what makes
 /// a single head load worth reading.
 ///
-/// `heads` holds one entry per list CLAUSE that admits a cons cell, which is
+/// `cells` holds one entry per list CLAUSE that admits a cons cell, which is
 /// what keeps the clauses correlated -- the same reason [`TupleShapes`] keeps
 /// one shape per clause. `exact` records whether every such clause could be
 /// projected; an inexact axis is the shape-only reading this layer had before
@@ -687,15 +681,57 @@ impl RuntimeTypePredicate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListShapes {
     shapes: FiniteSet<ListShape>,
-    heads: Vec<RuntimeTypePredicate>,
+    cells: Vec<ConsQuestion>,
     exact: bool,
+}
+
+/// What one list clause asks of a cons cell: its head, and -- where the clause
+/// names exactly what follows the first cell -- its tail.
+///
+/// A clause whose tail is exact is a list of a known length, or a known
+/// prefix: `[int | []]` is one cell and `[int | [int]]` is two or more. Two
+/// such clauses can agree on every head and still share no value, and a body
+/// built for one reads cells the other does not have, so the tail is asked
+/// wherever the type states it. A tail is one load, as a head is, and it is
+/// asked only as deep as the type's own exact cells go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsQuestion {
+    pub head: RuntimeTypePredicate,
+    pub tail: Option<RuntimeTypePredicate>,
+}
+
+impl ConsQuestion {
+    /// A clause that states nothing about what follows its first cell.
+    pub fn head_only(head: RuntimeTypePredicate) -> Self {
+        Self { head, tail: None }
+    }
+
+    /// Whether one cons cell could pass both questions. A tail neither asks,
+    /// or only one asks, separates nothing.
+    fn overlaps(&self, other: &Self) -> bool {
+        self.head.overlaps(&other.head)
+            && match (&self.tail, &other.tail) {
+                (Some(ours), Some(theirs)) => ours.overlaps(theirs),
+                _ => true,
+            }
+    }
+
+    /// Whether every cell `self` admits, `other` admits too.
+    fn contained_in(&self, other: &Self) -> bool {
+        self.head.contained_in(&other.head)
+            && match (&self.tail, &other.tail) {
+                (_, None) => true,
+                (None, Some(_)) => false,
+                (Some(ours), Some(theirs)) => ours.contained_in(theirs),
+            }
+    }
 }
 
 impl ListShapes {
     pub fn none() -> Self {
         Self {
             shapes: FiniteSet::none(),
-            heads: Vec::new(),
+            cells: Vec::new(),
             exact: true,
         }
     }
@@ -704,25 +740,25 @@ impl ListShapes {
     pub fn shape_only(shapes: FiniteSet<ListShape>) -> Self {
         Self {
             shapes,
-            heads: Vec::new(),
+            cells: Vec::new(),
             exact: false,
         }
     }
 
-    /// These shapes, with one head question per cons-admitting clause.
+    /// These shapes, with one cell question per cons-admitting clause.
     ///
-    /// INVARIANT: an axis that admits `NonEmpty` carries at least one head.
+    /// INVARIANT: an axis that admits `NonEmpty` carries at least one cell.
     /// A cons-admitting axis with nothing to ask is the shape-only reading and
     /// must be built as one, or it would claim to CONTAIN sharper axes while
     /// asking strictly less than they do.
-    pub fn exact(shapes: FiniteSet<ListShape>, heads: Vec<RuntimeTypePredicate>) -> Self {
+    pub fn exact(shapes: FiniteSet<ListShape>, cells: Vec<ConsQuestion>) -> Self {
         debug_assert!(
-            !shapes.contains(&ListShape::NonEmpty) || !heads.is_empty(),
+            !shapes.contains(&ListShape::NonEmpty) || !cells.is_empty(),
             "an exact list axis that admits a cons cell must ask its head something",
         );
         Self {
             shapes,
-            heads,
+            cells,
             exact: true,
         }
     }
@@ -739,8 +775,8 @@ impl ListShapes {
         &self.shapes
     }
 
-    pub fn heads(&self) -> &[RuntimeTypePredicate] {
-        &self.heads
+    pub fn cells(&self) -> &[ConsQuestion] {
+        &self.cells
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -756,20 +792,20 @@ impl ListShapes {
     /// stated anyway because the answer must not depend on the invariant
     /// holding.
     pub fn asks_the_head(&self) -> bool {
-        self.exact && !self.heads.is_empty() && self.shapes.contains(&ListShape::NonEmpty)
+        self.exact && !self.cells.is_empty() && self.shapes.contains(&ListShape::NonEmpty)
     }
 
-    /// Whether one cons cell could pass both head questions.
+    /// Whether one cons cell could pass both cell questions.
     ///
-    /// An axis that asks the head nothing admits every head, so it overlaps
+    /// An axis that asks the head nothing admits every cell, so it overlaps
     /// with anything: what a test declines to ask is never a separation.
-    fn heads_overlap(&self, other: &Self) -> bool {
+    fn cells_overlap(&self, other: &Self) -> bool {
         if !self.asks_the_head() || !other.asks_the_head() {
             return true;
         }
-        self.heads
+        self.cells
             .iter()
-            .any(|left| other.heads.iter().any(|right| left.overlaps(right)))
+            .any(|left| other.cells.iter().any(|right| left.overlaps(right)))
     }
 
     /// Whether every list `other` admits, this axis admits too.
@@ -787,9 +823,9 @@ impl ListShapes {
             return false;
         }
         other
-            .heads
+            .cells
             .iter()
-            .all(|theirs| self.heads.iter().any(|ours| theirs.contained_in(ours)))
+            .all(|theirs| self.cells.iter().any(|ours| theirs.contained_in(ours)))
     }
 
     /// Whether one list could pass both tests.
@@ -803,7 +839,7 @@ impl ListShapes {
         if self.shapes.contains(&ListShape::Empty) && other.shapes.contains(&ListShape::Empty) {
             return true;
         }
-        self.heads_overlap(other)
+        self.cells_overlap(other)
     }
 
     /// Whether one list could pass both tests through what NEITHER test reads.
@@ -815,10 +851,12 @@ impl ListShapes {
     ///   so a head outside the element question proves the whole value lies
     ///   outside the surface;
     /// - ERASING ON ACCEPTANCE: a head inside it proves nothing about the tail,
-    ///   which no test reads.
+    ///   which no test reads unless the clause names it exactly.
     ///
-    /// So DISJOINT heads are the only claimable separation. Two `NonEmpty`
-    /// tests whose heads overlap AT ALL erase -- `[int]` and `[int | :ok]`
+    /// So DISJOINT heads are one claimable separation, and DISJOINT exact
+    /// tails are the other: a tail both clauses state is read, and two tails
+    /// no value passes together keep the cells apart whatever their heads say.
+    /// Two `NonEmpty` tests whose cells overlap AT ALL erase -- `[int]` and `[int | :ok]`
     /// disagree only about a tail, and seating the narrow one first hands
     /// `[1, :ok]` to a body that reads every element as an int. Claiming
     /// otherwise is precisely what re-created the abort this axis exists to
@@ -835,7 +873,7 @@ impl ListShapes {
         if !self.shapes.contains(&ListShape::NonEmpty) || !other.shapes.contains(&ListShape::NonEmpty) {
             return false;
         }
-        self.heads_overlap(other)
+        self.cells_overlap(other)
     }
 }
 
@@ -888,14 +926,15 @@ pub enum TuplePositions<'a> {
 /// The gap between the two readings is the LIST SPINE, and nothing else. Every
 /// tuple position a shape carries is one all three lowerings decide
 /// (fz-kdt.138), so the two scopes agree there; a cons cell's head is one load
-/// the lowerings can afford and its tail is not, so they part company on the
-/// list axis alone. That is what makes the difference measurable: subtracting
+/// the lowerings can afford, and so is a tail the type names exactly, but the
+/// rest of the spine is not, so they part company on the list axis alone. That is what makes the difference measurable: subtracting
 /// one reading from the other is exactly the one-sided filter's acceptance
 /// residue, which is what the `surface_membership` tripwire counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PositionScope {
-    /// What the three lowerings decide: every tuple position, and one head per
-    /// cons-admitting list clause.
+    /// What the three lowerings decide: every tuple position, and one head --
+    /// with its exact tail, where the clause names one -- per cons-admitting
+    /// list clause.
     Lowered,
     /// What the surface names: every tuple position, and every ELEMENT of a
     /// list, under one clause's element question. The gap between this and

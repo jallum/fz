@@ -1,8 +1,7 @@
 #---
 # purpose: "code outside any module may use max/2 and an imported sum/1 by their bare names though the module M defines a max/2 and a sum/1 of its own, as in Elixir: only a module answers for the names its own functions use"
-# kind: run
 # oracle: self
-# oracle.stamp: bc1538f24a391dc6
+# oracle.stamp: 538a2b2828539c80
 #---
 defmodule M do
   def max(a, b), do: a + b

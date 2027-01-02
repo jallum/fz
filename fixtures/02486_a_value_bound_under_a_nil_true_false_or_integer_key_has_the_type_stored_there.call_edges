@@ -1,0 +1,36 @@
+Main.at_false/1[%{:false: int, :nil: int, :true: int, 7: int}] | @189-199 | direct | Main.g_false/1(int) => {:got, int} => {:got, int}
+Main.at_int/1[%{:false: int, :nil: int, :true: int, 7: int}] | @257-265 | direct | Main.g_int/1(int) => {:got, int} => {:got, int}
+Main.at_nil/1[%{:false: int, :nil: int, :true: int, 7: int}] | @49-57 | direct | Main.g_nil/1(int) => {:got, int} => {:got, int}
+Main.at_true/1[%{:false: int, :nil: int, :true: int, 7: int}] | @117-126 | direct | Main.g_true/1(int) => {:got, int} => {:got, int}
+Main.main/0[] | @440-461 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @447-460 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @467-800 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [:no, ...] => [:no, ...]
+Main.main/0[] | @467-800 | direct | Enum.reverse/1([:no, ...]) => [:no, ...] => [:no, ...]
+Main.main/0[] | @480-485 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [:no, ...]] | @520-526 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [:no, ...]] | @537-543 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [:no, ...]] | @550-556 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [:no, ...]] | @564-599 | direct | IO.inspect/2({:got, int}, [{:label, binary}, ...]) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, [:no, ...]] | @575-584 | direct | Main.at_nil/1(%{:false: int, :nil: int, :true: int, 7: int}) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, [:no, ...]] | @606-643 | direct | IO.inspect/2({:got, int}, [{:label, binary}, ...]) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, [:no, ...]] | @617-627 | direct | Main.at_true/1(%{:false: int, :nil: int, :true: int, 7: int}) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, [:no, ...]] | @650-689 | direct | IO.inspect/2({:got, int}, [{:label, binary}, ...]) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, [:no, ...]] | @661-672 | direct | Main.at_false/1(%{:false: int, :nil: int, :true: int, 7: int}) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, [:no, ...]] | @696-731 | direct | IO.inspect/2({:got, int}, [{:label, binary}, ...]) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, [:no, ...]] | @707-716 | direct | Main.at_int/1(%{:false: int, :nil: int, :true: int, 7: int}) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, [:no, ...]] | @738-792 | direct | IO.inspect/2(:no, [{:label, binary}, ...]) => :no => :no
+Main.main/0#lambda@0/2[int, [:no, ...]] | @749-769 | direct | Main.at_nil/1(%{:true: int}) => :no => :no
+Main.main/0#lambda@0/2[int, []] | @520-526 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, []] | @537-543 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, []] | @550-556 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, []] | @564-599 | direct | IO.inspect/2({:got, int}, [{:label, binary}, ...]) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, []] | @575-584 | direct | Main.at_nil/1(%{:false: int, :nil: int, :true: int, 7: int}) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, []] | @606-643 | direct | IO.inspect/2({:got, int}, [{:label, binary}, ...]) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, []] | @617-627 | direct | Main.at_true/1(%{:false: int, :nil: int, :true: int, 7: int}) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, []] | @650-689 | direct | IO.inspect/2({:got, int}, [{:label, binary}, ...]) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, []] | @661-672 | direct | Main.at_false/1(%{:false: int, :nil: int, :true: int, 7: int}) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, []] | @696-731 | direct | IO.inspect/2({:got, int}, [{:label, binary}, ...]) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, []] | @707-716 | direct | Main.at_int/1(%{:false: int, :nil: int, :true: int, 7: int}) => {:got, int} => {:got, int}
+Main.main/0#lambda@0/2[int, []] | @738-792 | direct | IO.inspect/2(:no, [{:label, binary}, ...]) => :no => :no
+Main.main/0#lambda@0/2[int, []] | @749-769 | direct | Main.at_nil/1(%{:true: int}) => :no => :no
+main/0[] | @812-823 | direct | Main.main/0() => [:no, ...] => [:no, ...]

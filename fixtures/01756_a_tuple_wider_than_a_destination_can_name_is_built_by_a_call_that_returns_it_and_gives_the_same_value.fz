@@ -1,6 +1,5 @@
 #---
 # purpose: a tuple whose recursive field lies past the fields a destination can name is built after its call returns, and the value is the one Elixir builds
-# kind: run
 # oracle: 01756_a_tuple_wider_than_a_destination_can_name_is_built_by_a_call_that_returns_it_and_gives_the_same_value.oracle.exs
 # oracle.stamp: 73333820bd506090
 #---

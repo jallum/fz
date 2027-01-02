@@ -1,8 +1,7 @@
 #---
 # purpose: "A user enumerable whose reduce wraps the reducer in a new closure on each lap compiles, and reducing a decoded map with it prints what Elixir prints"
-# kind: run
 # oracle: self
-# oracle.stamp: aec54313c4e83b14
+# oracle.stamp: 1afe4acfcb93653a
 #---
 defmodule W do
   defstruct [:enum]

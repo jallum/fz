@@ -1,0 +1,35 @@
+#---
+# purpose: "the body of a defimpl calls a module, and goes through a protocol, written above the call in that same body"
+# oracle: self
+# oracle.stamp: 87eafa33ed6e2e6b
+#---
+defprotocol Size do
+  def size(x)
+end
+
+defimpl Size, for: Integer do
+  defmodule Scale do
+    defmodule Unit do
+      def name(), do: "cm"
+    end
+
+    IO.inspect(Unit.name())
+    def by(x), do: x * 10
+  end
+
+  defprotocol Label do
+    def label(x)
+  end
+
+  defimpl Label, for: Atom do
+    def label(x), do: {:label, x}
+  end
+
+  IO.inspect(Scale.by(7))
+  IO.inspect(Label.label(:wide))
+
+  @limit Scale.by(2)
+  def size(x), do: {Scale.by(x), @limit, Scale.Unit.name()}
+end
+
+IO.inspect(Size.size(3))

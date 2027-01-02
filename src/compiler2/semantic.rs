@@ -8,6 +8,7 @@ use super::target::{CodeTarget, Host};
 use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet};
 use std::cmp::Ordering;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -143,38 +144,286 @@ impl CallVerdicts {
     }
 }
 
-/// What one callsite the semantic walk REACHED knows about its targets.
-///
-/// Three answers, three representations. The fact's ABSENCE says the call
-/// never happens: the walk never reached the callsite, or it proved the call
-/// dead (an uninhabited callee, a proven-empty argument). Presence says the
-/// walk reached a live call, and the two variants separate the pair that
-/// absence used to carry together -- `Unresolved` is "no target is nameable
-/// yet", which is NOT a provider boundary (a RESOLVED edge whose
-/// `CallTargetEdge::activation` is `None`) and NOT an empty target list.
-///
-/// `Unresolved` is the lattice BOTTOM. [`CallSiteMap`] and
-/// `CallSiteTargetsMap` never let it overwrite a resolved answer, so
-/// re-emitting it moves no revision and an analysis round that stopped
-/// resolving narrows nothing. That is exactly what
-/// `World::preserved_analysis_claims` used to do for these two kinds, stated
-/// in the value instead of in the ledger (fz-kdt.69.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallSiteResolution<T> {
-    Unresolved,
-    Resolved(T),
+/// Why a path has no value yet. Every reason is the absence of a fact the walk
+/// needs, so the path may still answer once that fact arrives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnknownWhy {
+    /// The return of a callee is itself open, or not there yet. This says
+    /// nothing of its own: the callee holds the reason.
+    PartnerRead,
+    /// The clause's joined input evidence has fewer columns than its params.
+    ClauseInputShort,
+    /// A direct call's argument has no type in scope.
+    DirectCallOperand,
+    /// A module-value call's module has no type in scope.
+    ModuleValueOperand,
+    /// A closure call's callee or argument has no type in scope.
+    ClosureCallOperand,
+    /// A dispatch input has no type in scope.
+    DispatchOperand,
+    /// A delivered value has no type in scope.
+    DeliveredValue,
+    /// The callee's type still has open variables, so no target can be named.
+    CalleeTypeOpen,
+    /// An extern, which has no body to walk, may take the arguments it was
+    /// sent, but its declaration names no result for them.
+    ExternWithoutContract,
+    /// A wait is registered that will wake this run.
+    Awaited,
 }
 
-impl<T> CallSiteResolution<T> {
-    pub fn resolved(&self) -> Option<&T> {
+impl UnknownWhy {
+    /// The one reason kept of two paths that are both open. A wait is kept
+    /// before any other, because it ends with this run made again. `PartnerRead`
+    /// gives way to any other, so an answer that is still open for it waits on
+    /// callees and on nothing else. Of two other reasons either would do. The one
+    /// whose name sorts first is kept, which is arbitrary, but is the same one
+    /// whichever path was looked at first.
+    fn joined(self, other: Self) -> Self {
+        match (self, other) {
+            (UnknownWhy::Awaited, _) | (_, UnknownWhy::Awaited) => UnknownWhy::Awaited,
+            (UnknownWhy::PartnerRead, why) | (why, UnknownWhy::PartnerRead) => why,
+            (one, other) if one.name() <= other.name() => one,
+            (_, other) => other,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Unresolved => None,
+            UnknownWhy::PartnerRead => "partner_read",
+            UnknownWhy::ClauseInputShort => "clause_input_short",
+            UnknownWhy::DirectCallOperand => "direct_call_operand",
+            UnknownWhy::ModuleValueOperand => "module_value_operand",
+            UnknownWhy::ClosureCallOperand => "closure_call_operand",
+            UnknownWhy::DispatchOperand => "dispatch_operand",
+            UnknownWhy::DeliveredValue => "delivered_value",
+            UnknownWhy::CalleeTypeOpen => "callee_type_open",
+            UnknownWhy::ExternWithoutContract => "extern_without_contract",
+            UnknownWhy::Awaited => "awaited",
+        }
+    }
+}
+
+/// Why a path provably does not return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NoReturnWhy {
+    /// No path contributed: no clause of the body was reached, a dispatch or
+    /// receive had no reachable arm, or the join folded no results (the seed of
+    /// every fold). It is the weakest reason and the identity of the join.
+    NoPath,
+    /// A callee list that came out empty: no target to return from.
+    NoTargets,
+    /// The lowered body says control never gets here.
+    Unreachable,
+    /// A protocol call no implementation provides the callback for.
+    NoImpl,
+    /// An extern whose declared contract takes none of the values it was sent,
+    /// so the call raises whenever it is made.
+    ContractRejects,
+    /// A callee that provably never returns.
+    CalleeNeverReturns,
+}
+
+impl NoReturnWhy {
+    fn name(self) -> &'static str {
+        match self {
+            NoReturnWhy::NoPath => "no_path",
+            NoReturnWhy::NoTargets => "no_targets",
+            NoReturnWhy::Unreachable => "unreachable",
+            NoReturnWhy::NoImpl => "no_impl",
+            NoReturnWhy::ContractRejects => "contract_rejects",
+            NoReturnWhy::CalleeNeverReturns => "callee_never_returns",
+        }
+    }
+}
+
+/// What a path through the walk answers, with the reason when it answers no
+/// value. It is also what a return is stored as, so whoever reads the return
+/// learns whether a value is missing because nobody knows it yet or because
+/// there provably is none.
+///
+/// Several paths answer together. In `if ok, do: 1, else: f()`, where nobody
+/// knows yet what `f/0` returns, the whole is not `1`: it is `1` so far, and
+/// still open for the reason `f()` gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathResult {
+    /// No evidence yet; more facts may produce some.
+    Unknown(UnknownWhy),
+    /// The path provably does not return.
+    NeverReturns(NoReturnWhy),
+    /// Some paths gave this value and at least one is open, for this reason. A
+    /// reader in the middle of the derivation may go on with the value. Settled
+    /// code may not take it for the whole.
+    ValueSoFar(Ty, UnknownWhy),
+    /// Every path that returns gives a value of this type. A path that ends in
+    /// a call is such a path only when the callee's own return is whole.
+    ///
+    /// This is final only once the return is settled. Until then it is what the
+    /// callees had answered when it was stored, and a caller may have been the
+    /// first to pass a callee some of its inputs. Doing that queues the callee,
+    /// and the caller is not settled until it has answered for them. If its
+    /// return opens, or its value moves, the caller is woken and answers again.
+    Value(Ty),
+}
+
+impl PathResult {
+    /// The join of no paths.
+    pub(crate) const NO_PATH: Self = PathResult::NeverReturns(NoReturnWhy::NoPath);
+
+    /// The value answered up to now, when there is one. Whether more may come
+    /// is for `open` to say.
+    pub fn value_so_far(self) -> Option<Ty> {
+        match self {
+            PathResult::Value(ty) | PathResult::ValueSoFar(ty, _) => Some(ty),
+            PathResult::Unknown(_) | PathResult::NeverReturns(_) => None,
+        }
+    }
+
+    /// Why the answer may still change, when it may.
+    pub(crate) fn open(self) -> Option<UnknownWhy> {
+        match self {
+            PathResult::Unknown(why) | PathResult::ValueSoFar(_, why) => Some(why),
+            PathResult::Value(_) | PathResult::NeverReturns(_) => None,
+        }
+    }
+
+    /// A value, beside a path that is open where `open` says why.
+    fn of_value(ty: Ty, open: Option<UnknownWhy>) -> Self {
+        match open {
+            Some(why) => PathResult::ValueSoFar(ty, why),
+            None => PathResult::Value(ty),
+        }
+    }
+
+    /// The same answer with its value read as `read` says.
+    pub(crate) fn map_value(self, read: impl FnOnce(Ty) -> Ty) -> Self {
+        match self {
+            PathResult::Value(ty) => PathResult::Value(read(ty)),
+            PathResult::ValueSoFar(ty, why) => PathResult::ValueSoFar(read(ty), why),
+            PathResult::Unknown(_) | PathResult::NeverReturns(_) => self,
+        }
+    }
+
+    /// The telemetry name of the answer's kind, and of its reason.
+    pub(crate) fn kind(self) -> (&'static str, &'static str) {
+        match self {
+            PathResult::Value(_) => ("value", ""),
+            PathResult::Unknown(why) => ("unknown", why.name()),
+            PathResult::ValueSoFar(_, why) => ("value_so_far", why.name()),
+            PathResult::NeverReturns(why) => ("never_returns", why.name()),
+        }
+    }
+
+    /// The same answer beside a path that is open for `why`.
+    pub(crate) fn left_open(self, why: UnknownWhy) -> Self {
+        match self {
+            PathResult::Value(ty) => PathResult::ValueSoFar(ty, why),
+            PathResult::ValueSoFar(ty, standing) => PathResult::ValueSoFar(ty, standing.joined(why)),
+            PathResult::Unknown(standing) => PathResult::Unknown(standing.joined(why)),
+            PathResult::NeverReturns(_) => PathResult::Unknown(why),
+        }
+    }
+
+    /// What a function that answered this gives to a call of it. The value goes
+    /// to the caller, and so does the openness: a caller of an open function is
+    /// open too. The reason stays with the function that holds it.
+    pub(crate) fn as_call_return(self) -> Self {
+        match self {
+            PathResult::Value(ty) => PathResult::Value(ty),
+            PathResult::ValueSoFar(ty, _) => PathResult::ValueSoFar(ty, UnknownWhy::PartnerRead),
+            PathResult::Unknown(_) => PathResult::Unknown(UnknownWhy::PartnerRead),
+            PathResult::NeverReturns(_) => PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
+        }
+    }
+
+    /// Whether a reader of `self` has to read again now that `next` stands: the
+    /// value moved, or the answer was closed and is open now, so a reader that
+    /// took it for the whole has to take that back. An answer that closes with
+    /// the same value is nothing to read again: whoever stands on an open one
+    /// asks `World::conclude_return`, which reads the callee as it is by then.
+    /// Neither is another reason for being open.
+    fn superseded_by(self, next: Self) -> bool {
+        self.value_so_far() != next.value_so_far() || self.open().is_none() && next.open().is_some()
+    }
+}
+
+/// Join two path results: the values by union, open while either side is. So a
+/// join claims neither "never returns" nor "this is all it returns" while some
+/// path may still answer. Of two proofs that nothing returns, the later-declared
+/// reason is kept.
+pub(crate) fn join_path_results(types: &mut Types, a: PathResult, b: PathResult) -> PathResult {
+    match (a, b) {
+        (PathResult::NeverReturns(a), PathResult::NeverReturns(b)) => PathResult::NeverReturns(a.max(b)),
+        (PathResult::NeverReturns(_), answer) | (answer, PathResult::NeverReturns(_)) => answer,
+        (PathResult::Unknown(why), answer) | (answer, PathResult::Unknown(why)) => answer.left_open(why),
+        (PathResult::Value(a), PathResult::Value(b)) => PathResult::Value(join_values(types, a, b)),
+        (PathResult::ValueSoFar(a, why), PathResult::Value(b))
+        | (PathResult::Value(a), PathResult::ValueSoFar(b, why)) => {
+            PathResult::ValueSoFar(join_values(types, a, b), why)
+        }
+        (PathResult::ValueSoFar(a, why), PathResult::ValueSoFar(b, other)) => {
+            PathResult::ValueSoFar(join_values(types, a, b), why.joined(other))
+        }
+    }
+}
+
+fn join_values(types: &mut Types, a: Ty, b: Ty) -> Ty {
+    if a == b { a } else { types.union(a, b) }
+}
+
+/// The answer at a reached callsite. An unresolved call carries its result
+/// without naming a target. A provider boundary names a target without an
+/// activation. A site never reached has no entry in the map.
+///
+/// A later unresolved observation updates the result and leaves previously
+/// named targets in [`CallSiteMap`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallSiteAnswer {
+    Unresolved(PathResult),
+    Resolved(CallSiteSummary),
+}
+
+impl CallSiteAnswer {
+    pub fn resolved(&self) -> Option<&CallSiteSummary> {
+        match self {
+            Self::Unresolved(_) => None,
             Self::Resolved(value) => Some(value),
         }
     }
 
     pub fn is_unresolved(&self) -> bool {
-        matches!(self, Self::Unresolved)
+        matches!(self, Self::Unresolved(_))
+    }
+
+    /// What the call answers, whether or not it names a target.
+    pub(crate) fn answer(&self) -> PathResult {
+        match self {
+            Self::Unresolved(answer) => *answer,
+            Self::Resolved(summary) => summary.return_ty,
+        }
+    }
+
+    /// Takes the answer of a round that named no target. The call answers
+    /// `answer`. The targets an earlier round named stay, each with its own
+    /// return: one that is an activation was not asked this round, so the value
+    /// it gave may no longer be all, and a proof it gave is withdrawn. Whether
+    /// anything changed.
+    fn take_unnamed_answer(&mut self, answer: PathResult) -> bool {
+        let mut changed = std::mem::replace(self.answer_mut(), answer) != answer;
+        if let Self::Resolved(summary) = self {
+            for target in summary.targets.iter_mut().filter(|target| target.activation.is_some()) {
+                let unasked = target.return_ty.left_open(UnknownWhy::PartnerRead);
+                changed |= std::mem::replace(&mut target.return_ty, unasked) != unasked;
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn answer_mut(&mut self) -> &mut PathResult {
+        match self {
+            Self::Unresolved(answer) => answer,
+            Self::Resolved(summary) => &mut summary.return_ty,
+        }
     }
 }
 
@@ -198,8 +447,11 @@ pub struct UndefinedFunction {
     pub modules_without: Vec<String>,
 }
 
+/// One target of a call. `R` is what the summary holds of the target's return:
+/// a walk writes a [`PathResult`], because the callee may not have answered
+/// yet, and settled code reads a [`Ty`] (`SettledTarget`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallTargetSummary {
+pub struct CallTargetSummary<R = PathResult> {
     pub callee: SelectedCallee,
     /// The modules that choose this target when the call is made on a module
     /// value: the part of the receiver's type naming them. The receiver is
@@ -209,7 +461,10 @@ pub struct CallTargetSummary {
     /// the target was chosen by narrowing it: nothing says the value ever
     /// reaches this target, and the call faulting here proves nothing about
     /// the call site. Only a protocol dispatch chooses targets by their
-    /// argument; every other target takes exactly what was sent.
+    /// argument. A call on a module value that is an argument's `__struct__`
+    /// hands each target only that argument's structs of its own module, but
+    /// the module value chose the target, and every value it chose it for
+    /// reaches it.
     pub narrowed: bool,
     /// The semantic call surface this callsite can send to the callee.
     ///
@@ -227,32 +482,58 @@ pub struct CallTargetSummary {
     /// The one property an extern reads of its argument, when it declares
     /// `projects:`; absent for every other target.
     pub extern_projects: Option<ProjectedProperty>,
-    /// `None` means the callee has produced no return evidence yet — an
-    /// honest snapshot mid-ascent. Settledness guarantees resolution before
-    /// consumers read; at the fixpoint a still-`None` return *is* the empty
-    /// type (a callee that provably never returns), see `settled_return`.
-    pub return_ty: Option<Ty>,
+    pub return_ty: R,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallTargetEdge {
-    pub callee: SelectedCallee,
-    pub activation: Option<ActivationKey>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallSiteTargets {
-    pub targets: Vec<CallTargetEdge>,
-}
+/// A target whose return is known: its type, or `none` where it is proven that
+/// the target never returns.
+pub type SettledTarget = CallTargetSummary<Ty>;
 
 impl CallTargetSummary {
-    /// The Kleene reading of a settled summary: evidence absent at the
-    /// fixpoint means no value ever flows — the empty type. Only valid
-    /// behind the settled materialization gate.
-    pub fn settled_return(&self, types: &mut Types) -> Ty {
-        self.return_ty.unwrap_or_else(|| types.none())
+    /// The activation whose own open return left this target's open.
+    pub(crate) fn open_callee(&self) -> Option<&ActivationKey> {
+        self.activation
+            .as_ref()
+            .filter(|_| self.return_ty.open() == Some(UnknownWhy::PartnerRead))
     }
 
+    fn settled(self, ty: impl Fn(PathResult) -> Ty) -> SettledTarget {
+        CallTargetSummary {
+            callee: self.callee,
+            selector: self.selector,
+            narrowed: self.narrowed,
+            surface_inputs: self.surface_inputs,
+            activation: self.activation,
+            activation_inputs: self.activation_inputs,
+            extern_params: self.extern_params,
+            extern_projects: self.extern_projects,
+            return_ty: ty(self.return_ty),
+        }
+    }
+}
+
+impl<R> CallTargetSummary<R> {
+    /// The type of each input a call hands this target under `need`: what the
+    /// call surface sends, then the inputs the need adds. A call that builds
+    /// `Into` a field adds one, the field's `destination`.
+    pub(crate) fn call_inputs(&self, need: ExecutableNeed, destination: Ty) -> impl Iterator<Item = Ty> + '_ {
+        let added = std::iter::repeat_n(destination, need.extra_inputs());
+        self.surface_inputs.iter().copied().chain(added)
+    }
+}
+
+impl CallSiteSummary {
+    /// The same callsite with `ty` of every answer in place of the answer.
+    pub(crate) fn settled(self, ty: impl Fn(PathResult) -> Ty) -> SettledCallSite {
+        CallSiteSummary {
+            return_ty: ty(self.return_ty),
+            last_resort: self.last_resort,
+            targets: self.targets.into_iter().map(|target| target.settled(&ty)).collect(),
+        }
+    }
+}
+
+impl<R> CallTargetSummary<R> {
     /// The runtime executable this target demands, if it names one at all.
     ///
     /// A provider boundary names no compiler2 activation, so it has no
@@ -307,19 +588,24 @@ pub fn callee_takes_no_call_of_arity(types: &Types, callee: Ty, arg_count: usize
     })
 }
 
+/// What a callsite resolved to. `R` is what it holds of the call's return, as
+/// in [`CallTargetSummary`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallSiteSummary {
-    pub targets: Vec<CallTargetSummary>,
-    pub return_ty: Option<Ty>,
+pub struct CallSiteSummary<R = PathResult> {
+    pub targets: Vec<CallTargetSummary<R>>,
+    pub return_ty: R,
     /// What the call raises for a receiver no target takes; present only when
     /// the receiver type reaches beyond every target.
     pub last_resort: Option<LastResort>,
 }
 
+/// A callsite of a settled activation, whose return and whose targets' returns
+/// are known.
+pub type SettledCallSite = CallSiteSummary<Ty>;
+
 impl CallSiteSummary {
-    /// See [`CallTargetSummary::settled_return`].
-    pub fn settled_return(&self, types: &mut Types) -> Ty {
-        self.return_ty.unwrap_or_else(|| types.none())
+    pub(crate) fn activations(&self) -> impl Iterator<Item = &ActivationKey> {
+        self.targets.iter().filter_map(|target| target.activation.as_ref())
     }
 
     fn coalesce_targets(&mut self, types: &mut Types) {
@@ -332,7 +618,7 @@ impl CallSiteSummary {
                     &mut current.activation_inputs,
                     target.activation_inputs.as_deref(),
                 );
-                current.return_ty = join_optional_ty(types, current.return_ty, target.return_ty);
+                current.return_ty = join_path_results(types, current.return_ty, target.return_ty);
             } else {
                 coalesced.push(target);
             }
@@ -341,49 +627,26 @@ impl CallSiteSummary {
     }
 }
 
-impl CallSiteTargets {
-    /// The membership projection, resolution and all: an unresolved callsite
-    /// names no members either, and saying so is what keeps the two facts two
-    /// answers of one derivation.
-    pub fn of(summary: &CallSiteResolution<CallSiteSummary>) -> CallSiteResolution<Self> {
-        match summary {
-            CallSiteResolution::Unresolved => CallSiteResolution::Unresolved,
-            CallSiteResolution::Resolved(summary) => CallSiteResolution::Resolved(Self::from_summary(summary)),
-        }
-    }
-
-    pub fn from_summary(summary: &CallSiteSummary) -> Self {
-        let mut targets = Vec::new();
-        for target in &summary.targets {
-            let edge = CallTargetEdge {
-                callee: target.callee.clone(),
-                activation: target.activation.clone(),
-            };
-            if !targets.contains(&edge) {
-                targets.push(edge);
-            }
-        }
-        Self { targets }
-    }
-}
-
 fn same_call_target(left: &CallTargetSummary, right: &CallTargetSummary) -> bool {
     left.callee == right.callee && left.activation == right.activation
 }
 
-fn merge_callsite_input_vec(types: &mut Types, current: &mut Vec<Ty>, observed: &[Ty]) {
-    if current.len() < observed.len() {
-        current.resize_with(observed.len(), || types.any());
-    }
-    for (slot, next_ty) in observed.iter().copied().enumerate() {
-        if current[slot] == next_ty {
+/// Joins what two records of one call target say of its inputs, input by input.
+fn merge_callsite_input_vec(types: &mut Types, current: &mut [Ty], observed: &[Ty]) {
+    assert_eq!(
+        current.len(),
+        observed.len(),
+        "two records of one call target name the same inputs"
+    );
+    for (current, &observed) in current.iter_mut().zip(observed) {
+        if *current == observed {
             continue;
         }
-        if types.is_equivalent(&current[slot], &next_ty) {
-            current[slot] = next_ty;
+        *current = if types.is_equivalent(current, &observed) {
+            observed
         } else {
-            current[slot] = types.union(current[slot], next_ty);
-        }
+            types.union(*current, observed)
+        };
     }
 }
 
@@ -392,15 +655,6 @@ fn merge_callsite_optional_input_vec(types: &mut Types, current: &mut Option<Vec
         (Some(current), Some(observed)) => merge_callsite_input_vec(types, current, observed),
         (current @ None, Some(observed)) => *current = Some(observed.to_vec()),
         _ => {}
-    }
-}
-
-fn join_optional_ty(types: &mut Types, current: Option<Ty>, observed: Option<Ty>) -> Option<Ty> {
-    match (current, observed) {
-        (Some(current), Some(observed)) if current != observed => Some(types.union(current, observed)),
-        (Some(current), _) => Some(current),
-        (None, Some(observed)) => Some(observed),
-        (None, None) => None,
     }
 }
 
@@ -420,19 +674,78 @@ impl CallableSurface {
     }
 }
 
+/// One place that builds a callable: the value `value` of `owner`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CallableConstructionTargetKey {
+pub struct CallableConstructionKey {
     pub(crate) owner: ExecutableKey,
     pub(crate) value: ValueId,
-    pub(crate) surface: CallableSurface,
 }
 
-impl SemanticOrd<Types> for CallableConstructionTargetKey {
+impl SemanticOrd<Types> for CallableConstructionKey {
     fn semantic_cmp(&self, other: &Self, types: &Types) -> Ordering {
         self.owner
             .semantic_cmp(&other.owner, types)
             .then_with(|| self.value.cmp(&other.value))
-            .then_with(|| types.cmp_activation_tys(&self.surface.inputs, &other.surface.inputs))
+    }
+}
+
+/// Who may enter a callable. There is no "nobody else": code still to be
+/// analyzed can always hand the callable on, so until the drive settles the
+/// calls in view are only those found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnseenCaller {
+    /// Only calls the compiler sees were found, each with the types of its
+    /// arguments.
+    OnlyInView(BTreeSet<CallableSurface>),
+    /// A caller the compiler cannot see.
+    MayEnter,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CallableConstructionTargetsKey {
+    pub(crate) owner: ExecutableKey,
+    pub(crate) value: ValueId,
+    /// Every surface the callable is entered at, in semantic order: which of
+    /// them are one body turns on them all.
+    pub(crate) surfaces: Box<[CallableSurface]>,
+}
+
+impl CallableConstructionTargetsKey {
+    pub(crate) fn new(
+        types: &Types,
+        owner: ExecutableKey,
+        value: ValueId,
+        surfaces: impl IntoIterator<Item = CallableSurface>,
+    ) -> Self {
+        let mut surfaces = surfaces.into_iter().collect::<Box<[_]>>();
+        #[cfg(test)]
+        super::call_arms::arrival::shuffle(&mut surfaces);
+        surfaces.sort_by(|a, b| types.cmp_activation_tys(&a.inputs, &b.inputs));
+        Self { owner, value, surfaces }
+    }
+}
+
+/// One body a constructed callable enters, and the surface it is entered at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CallableConstructionTarget {
+    pub(crate) surface: CallableSurface,
+    pub(crate) resolution: ExecutableKey,
+}
+
+impl SemanticOrd<Types> for CallableConstructionTargetsKey {
+    fn semantic_cmp(&self, other: &Self, types: &Types) -> Ordering {
+        self.owner
+            .semantic_cmp(&other.owner, types)
+            .then_with(|| self.value.cmp(&other.value))
+            .then_with(|| self.surfaces.len().cmp(&other.surfaces.len()))
+            .then_with(|| {
+                self.surfaces
+                    .iter()
+                    .zip(&other.surfaces)
+                    .map(|(a, b)| types.cmp_activation_tys(&a.inputs, &b.inputs))
+                    .find(|order| order.is_ne())
+                    .unwrap_or(Ordering::Equal)
+            })
     }
 }
 
@@ -850,7 +1163,7 @@ impl RuntimeDemand {
     /// [`ground_dispatch_surfaces`].
     pub(crate) fn ground_callable_surfaces(&mut self, types: &Types) {
         if !self.callable.unnamed.is_empty() {
-            self.callable.unnamed = ground_dispatch_surfaces(types, &self.callable.unnamed, &self.callable.unnamed);
+            self.callable.unnamed = ground_dispatch_surfaces(types, std::mem::take(&mut self.callable.unnamed));
         }
         if let ShapeDemand::TupleFields(fields) = &mut self.shape {
             for field in fields {
@@ -901,6 +1214,7 @@ pub struct CallableActivationInput {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RuntimeDemandTypeInputs {
     pub(crate) any: Ty,
+    pub(crate) destination: Ty,
     pub(crate) surfaces: HashMap<Vec<Ty>, CallableSurface>,
 }
 
@@ -908,7 +1222,6 @@ pub(crate) struct RuntimeDemandTypeInputs {
 pub(crate) struct RuntimeDemandTypeProjection {
     pub(crate) boundary: RuntimeDemand,
     pub(crate) dispatch: RuntimeDemand,
-    pub(crate) callable_value_demand: Option<RuntimeDemand>,
     /// Whether a value of this type can be something other than a callable.
     /// A callable at such a position has to be told apart from the rest, so
     /// it travels boxed.
@@ -941,9 +1254,10 @@ impl Lanes {
 }
 
 impl RuntimeDemandTypeInputs {
-    pub(crate) fn new(any: Ty) -> Self {
+    pub(crate) fn new(any: Ty, destination: Ty) -> Self {
         Self {
             any,
+            destination,
             surfaces: HashMap::default(),
         }
     }
@@ -970,42 +1284,22 @@ impl RuntimeDemandTypeInputs {
 /// erasure and forces an impossible multi-boundary publication in native (one
 /// boxed value has exactly one entry).
 ///
-/// Each surface is therefore grounded: a ground surface is kept, and a template
-/// is replaced only by the same carried set or producer flow's ground surfaces
-/// that instantiate it under one consistent substitution
-/// ([`Types::key_list_subsumes`]). When the callable is invoked at any ground
-/// shape, every template is an inference artifact, so only ground dispatch
-/// shapes are published. A callable with no ground surface in that flow is a
-/// genuinely polymorphic escape, so its templates are kept verbatim.
-pub(crate) fn ground_dispatch_surfaces<'a>(
+/// So where any surface in the set is ground, only the ground ones are
+/// published. A callable with none is a genuinely polymorphic escape, and its
+/// templates are the only surfaces it is published at.
+///
+/// The set must already hold every surface the callable is entered at. A
+/// surface is never filled in from some other call, whose argument types say
+/// nothing about this one's.
+pub(crate) fn ground_dispatch_surfaces(
     types: &Types,
-    surfaces: &'a BTreeSet<CallableSurface>,
-    ground_source: impl IntoIterator<Item = &'a CallableSurface>,
+    surfaces: BTreeSet<CallableSurface>,
 ) -> BTreeSet<CallableSurface> {
-    let ground_candidates = surfaces
-        .iter()
-        .chain(ground_source)
-        .filter(|surface| !types.key_has_open_vars(&surface.inputs))
-        .collect::<BTreeSet<&CallableSurface>>();
-    let mut grounded = BTreeSet::new();
-    for surface in surfaces {
-        if !types.key_has_open_vars(&surface.inputs) {
-            grounded.insert(surface.clone());
-            continue;
-        }
-        grounded.extend(
-            ground_candidates
-                .iter()
-                .filter(|candidate| types.key_list_subsumes(&candidate.inputs, &surface.inputs))
-                .map(|candidate| (*candidate).clone()),
-        );
+    let is_ground = |surface: &CallableSurface| !types.key_has_open_vars(&surface.inputs);
+    if !surfaces.iter().any(is_ground) {
+        return surfaces;
     }
-    if grounded.is_empty() {
-        // No ground dispatch shape exists: a genuinely polymorphic escape. Keep
-        // its templates — they are the only surfaces the callable is published at.
-        return surfaces.clone();
-    }
-    grounded
+    surfaces.into_iter().filter(is_ground).collect()
 }
 
 /// The full runtime-demand projection for one analyzed executable.
@@ -1015,7 +1309,14 @@ pub struct ExecutableRuntimeDemand {
     pub callable_activation_inputs: Vec<CallableActivationInput>,
     pub return_demand: RuntimeDemand,
     pub input_demands: Vec<RuntimeDemand>,
+    /// What the executable needs of each value: every read of it, including what
+    /// a clause's dispatch reads of a clause parameter to make the arguments
+    /// the clause is handed. Layouts are chosen from it.
     pub value_demands: ValueMap<RuntimeDemand>,
+    /// What each clause body itself reads of its own parameter, without the
+    /// dispatch's reads that `value_demands` also holds. A parameter the body
+    /// never reads has none, and the clause is entered without it.
+    pub clause_param_reads: HashMap<ValueId, RuntimeDemand>,
     pub entry_capture_demands: HashMap<ControlEntryId, Vec<RuntimeDemand>>,
     pub call_arg_demands: HashMap<CallSiteId, Vec<RuntimeDemand>>,
     pub callable_flows: ValueMap<CallableFlowFact>,
@@ -1058,6 +1359,7 @@ impl ExecutableRuntimeDemand {
             return_demand: RuntimeDemand::default(),
             input_demands: Vec::new(),
             value_demands: ValueMap::for_values(value_count),
+            clause_param_reads: HashMap::default(),
             entry_capture_demands: HashMap::default(),
             call_arg_demands: HashMap::default(),
             callable_flows: ValueMap::for_values(value_count),
@@ -1076,6 +1378,9 @@ impl ExecutableRuntimeDemand {
             demand.ground_callable_surfaces(types);
         }
         for demand in self.value_demands.values_mut() {
+            demand.ground_callable_surfaces(types);
+        }
+        for demand in self.clause_param_reads.values_mut() {
             demand.ground_callable_surfaces(types);
         }
         for demands in self.entry_capture_demands.values_mut() {
@@ -1115,22 +1420,82 @@ impl EntryReachability {
     }
 }
 
+/// What one reachable clause of an activation answers, as far as its walk
+/// knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClauseOutcome {
+    /// The clause gives a value.
+    Answers,
+    /// The clause is proven to give none: it never returns, or what it
+    /// returns is `none`.
+    Silent,
+    /// The clause has given no value so far, and one of its paths is still
+    /// open: whether it gives one waits on an answer nobody has yet.
+    Open,
+}
+
+impl ClauseOutcome {
+    /// What a clause whose paths answered `result` gives. A path with no value
+    /// that is still open is not proof that none will come.
+    pub fn of(result: PathResult, types: &Types) -> Self {
+        match result {
+            PathResult::Value(ty) | PathResult::ValueSoFar(ty, _) if !types.is_empty(&ty) => Self::Answers,
+            PathResult::Value(_) | PathResult::NeverReturns(_) => Self::Silent,
+            PathResult::Unknown(_) | PathResult::ValueSoFar(..) => Self::Open,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Answers => "answers",
+            Self::Silent => "silent",
+            Self::Open => "open",
+        }
+    }
+
+    /// What a clause reached by several input rows gives: a value from any row
+    /// answers, and otherwise any row still open leaves it open.
+    pub fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Answers, _) | (_, Self::Answers) => Self::Answers,
+            (Self::Open, _) | (_, Self::Open) => Self::Open,
+            (Self::Silent, Self::Silent) => Self::Silent,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationAnalysis {
     /// Correlated rows already read by the activation analysis.
     pub input_rows: Vec<Rc<[Ty]>>,
     pub entry_reachability: EntryReachability,
-    /// The reachable clauses whose body can answer a value: a clause that
-    /// only raises is absent.
-    pub answering_clauses: Vec<u32>,
+    /// What each reachable clause answers.
+    pub clause_outcomes: BTreeMap<u32, ClauseOutcome>,
     /// The dispatch plans these inputs leave.
     pub(crate) trimmed: TrimmedPlans,
     pub reachable_entries: Vec<ControlEntryId>,
     /// Tail entries whose direct call was explicitly proved unreachable by
     /// source analysis, even though the generated dispatch can name them.
     pub unreachable_call_tails: Vec<ControlEntryId>,
+    /// The callsites this analysis resolved, and no others. A callsite it did
+    /// not resolve may keep the targets an earlier one named, whose returns
+    /// nobody asked for again, so settled code is made from this list and not
+    /// from every summary there is.
     pub callsites: Vec<CallSiteId>,
+    /// The callsites it reached and learned nothing of: they name no target,
+    /// and what they answer is unknown.
+    pub unanswered_callsites: Vec<CallSiteId>,
     pub value_types: ValueMap<Ty>,
+}
+
+impl ActivationAnalysis {
+    /// What the reachable clauses other than `clause` give together.
+    pub fn outcome_without(&self, clause: u32) -> ClauseOutcome {
+        self.clause_outcomes
+            .iter()
+            .filter(|(other, _)| **other != clause)
+            .fold(ClauseOutcome::Silent, |joined, (_, outcome)| joined.join(*outcome))
+    }
 }
 
 /// The dispatch plans an activation's inputs leave, which are the plans it
@@ -1149,10 +1514,35 @@ pub(crate) struct TrimmedPlans {
 }
 
 impl ActivationAnalysis {
+    /// The entries control reaches: each the walk answered, and the entry of
+    /// each clause the dispatch reaches.
+    pub(crate) fn reached_entries(&self, clauses: &[super::body::LoweredClause]) -> Vec<ControlEntryId> {
+        reached_entries(&self.reachable_entries, &self.entry_reachability, clauses)
+    }
+
     /// Whether some decision of the entry dispatch ends with no clause.
     pub fn fail_reachable(&self) -> bool {
         self.trimmed.entry.as_ref().is_some_and(|plan| plan.can_fail())
     }
+}
+
+/// The entries control reaches, sorted: `walked`, and the entry of each
+/// clause `reachability` reaches.
+pub(crate) fn reached_entries(
+    walked: &[ControlEntryId],
+    reachability: &EntryReachability,
+    clauses: &[super::body::LoweredClause],
+) -> Vec<ControlEntryId> {
+    let mut entries = walked.to_vec();
+    entries.extend(
+        reachability
+            .clauses()
+            .iter()
+            .map(|clause| clauses[*clause as usize].entry),
+    );
+    entries.sort_by_key(|entry| entry.as_u32());
+    entries.dedup();
+    entries
 }
 
 impl TrimmedPlans {
@@ -1183,18 +1573,21 @@ pub(crate) struct GuardedReturnChanges {
 }
 
 pub(crate) enum ReturnEvidence {
-    Whole(Option<Ty>),
-    Guarded(Vec<(Rc<[Ty]>, Option<Ty>)>),
+    Whole(PathResult),
+    Guarded(Vec<(Rc<[Ty]>, PathResult)>),
 }
 
 #[derive(Debug, Clone)]
 pub struct ActivationSlot {
     first_submission: Option<SourceOwner>,
-    // Evidence published before the guarded partition, or from a retired row.
-    return_base: Option<Ty>,
-    whole_return: Option<Option<Ty>>,
+    /// The last answer published for every row at once, `None` before there is
+    /// one. Beside a guarded partition only a value stands here: what earlier
+    /// answers and retired rows add to the rows below.
+    return_base: Option<PathResult>,
+    /// The join of the base and the guarded rows, once something asked for it.
+    whole_return: Option<PathResult>,
     whole_observed: bool,
-    guarded_returns: Vec<(Rc<[Ty]>, Option<Ty>)>,
+    guarded_returns: Vec<(Rc<[Ty]>, PathResult)>,
     analysis: Option<ActivationAnalysis>,
 }
 
@@ -1202,6 +1595,10 @@ pub struct ActivationSlot {
 pub struct ActivationMap {
     submission: Option<SourceOwner>,
     slots: HashMap<ActivationKey, ActivationSlot>,
+    /// The activations whose open paths are proven never to answer more. A proof
+    /// covers every activation whose answer and calls it stands on, so it stands
+    /// until one of those is analysed again.
+    proven_closed: HashSet<ActivationKey>,
 }
 
 impl SemanticOrd<Types> for ActivationKey {
@@ -1217,14 +1614,6 @@ impl SemanticOrd<Types> for ActivationKey {
 impl SemanticOrd<Types> for FunctionId {
     fn semantic_cmp(&self, other: &Self, types: &Types) -> Ordering {
         types.cmp_function((*self).into(), (*other).into())
-    }
-}
-
-impl SemanticOrd<Types> for CallSiteKey {
-    fn semantic_cmp(&self, other: &Self, types: &Types) -> Ordering {
-        self.activation
-            .semantic_cmp(&other.activation, types)
-            .then_with(|| self.callsite.cmp(&other.callsite))
     }
 }
 
@@ -1364,10 +1753,6 @@ impl<K> Default for ContributionReplace<K> {
 /// rows, joined as a canonical antichain of alternatives (fz-9i4.7.10.2).
 pub type ActivationInputMap<P> = ContributionMap<ActivationKey, P, ActivationInputAlternatives>;
 
-/// Maximum number of rows analyzed at an activation. When exact factoring
-/// cannot fit the members within this budget, analysis uses the column-wise join.
-pub const ACTIVATION_INPUT_ROW_BUDGET: usize = 8;
-
 /// One correlated publication of an activation's inputs: these columns arrived
 /// together from one call analysis and may only be read together. A row is
 /// never synthesized by mixing columns of different rows — that Cartesian
@@ -1382,12 +1767,60 @@ pub struct ActivationInputRow {
     /// only grows. It is judged, never keyed: the two rows of one function
     /// that differ only here are one row.
     entry: Vec<MapReach>,
+    /// Where this row stands in a recursion, if a function sent it into its
+    /// own recursion: see [`Rung`].
+    rung: Option<Rung>,
+}
+
+/// The place of a row a function sent into its own recursion. Rows that share
+/// a rung climb one chain: each is the next rung of the one before, so a new
+/// rung takes the place of the old one joined with it. A chain belongs to one
+/// callsite of one caller and to the row from outside the recursion it started
+/// from, so two callers' rows, or two rows from outside, climb apart and never
+/// meet in one row.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Rung {
+    pub caller: FunctionId,
+    pub callsite: CallSiteId,
+    /// The row from outside the recursion this chain started from.
+    pub origin: Rc<[Ty]>,
 }
 
 impl ActivationInputRow {
     pub fn new(columns: Vec<Ty>, entry: Vec<MapReach>) -> Self {
         debug_assert_eq!(columns.len(), entry.len());
-        Self { columns, entry }
+        Self {
+            columns,
+            entry,
+            rung: None,
+        }
+    }
+
+    /// This row, at `rung` of its caller's own recursion.
+    pub fn on_rung(self, rung: Rung) -> Self {
+        Self {
+            rung: Some(rung),
+            ..self
+        }
+    }
+
+    /// The row from outside the recursion this row descends from: its rung's
+    /// origin, or the row itself when it came from outside.
+    pub fn origin(&self) -> Rc<[Ty]> {
+        self.rung
+            .as_ref()
+            .map_or_else(|| self.columns.as_slice().into(), |rung| Rc::clone(&rung.origin))
+    }
+
+    /// Takes in the rung below this one, its columns and its entry. This row
+    /// is the next iterate of that rung, so each column folds where it
+    /// repeats the one below.
+    fn climb_from(&mut self, types: &mut Types, below: &ActivationInputRow) {
+        for (column, lower) in self.columns.iter_mut().zip(&below.columns) {
+            let climbed = types.union(*column, *lower);
+            *column = types.clash_fold(*lower, climbed).unwrap_or(climbed);
+        }
+        join_reach_rows(&mut self.entry, &below.entry);
     }
 
     pub fn columns(&self) -> &[Ty] {
@@ -1416,6 +1849,8 @@ pub struct ActivationInput {
     pub passed: Vec<MapReach>,
     /// Positions whose source operand is a literal at every contributing site.
     pub(super) literals: smallvec::SmallVec<[usize; 2]>,
+    /// Where the caller sends this row in its own recursion; see [`Rung`].
+    pub rung: Option<Rung>,
 }
 
 impl ActivationInput {
@@ -1435,6 +1870,7 @@ impl From<Vec<Ty>> for ActivationInput {
             passed: Vec::new(),
             literals: smallvec::SmallVec::new(),
             bounded: false,
+            rung: None,
         }
     }
 }
@@ -1442,26 +1878,16 @@ impl From<Vec<Ty>> for ActivationInput {
 /// A finite canonical antichain of correlated input rows, plus the derived
 /// column-wise joined projection.
 ///
-/// The `members` are the antichain of every row contributed; the rows are
-/// derived from them. Above `ACTIVATION_INPUT_ROW_BUDGET`, analysis reads
-/// exact factored products when they fit the budget, or the single joined row.
-/// The `joined` projection exists for consumers whose question is genuinely
+/// The `members` are the antichain of every row contributed, and analysis
+/// reads each of them on its own. The `joined` projection exists for consumers whose question is genuinely
 /// uncorrelated — per-column transport typing after semantic decisions — and
 /// is maintained at the single write point (`rebuild`), where the type store
 /// is at hand, so reads stay borrow-free.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationInputAlternatives {
-    /// The antichain of every row contributed. Never truncated, so the
-    /// budget decision is a function of the contribution set.
+    /// The antichain of every row contributed.
     members: Vec<ActivationInputRow>,
-    budgeted: Option<BudgetedInputRows>,
     joined: Vec<Ty>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum BudgetedInputRows {
-    Factored(Vec<ActivationInputRow>),
-    Widened(ActivationInputRow),
 }
 
 impl ActivationInputAlternatives {
@@ -1469,24 +1895,12 @@ impl ActivationInputAlternatives {
         Self {
             joined: row.columns.clone(),
             members: vec![row],
-            budgeted: None,
-        }
-    }
-
-    pub(crate) fn collapsed_members(&self) -> Option<&[ActivationInputRow]> {
-        match self.budgeted {
-            Some(BudgetedInputRows::Widened(_)) => Some(&self.members),
-            _ => None,
         }
     }
 
     /// The correlated products analyzed one at a time.
     pub fn rows(&self) -> &[ActivationInputRow] {
-        match &self.budgeted {
-            Some(BudgetedInputRows::Factored(rows)) => rows,
-            Some(BudgetedInputRows::Widened(row)) => std::slice::from_ref(row),
-            None => &self.members,
-        }
+        &self.members
     }
 
     /// The column-wise joined projection: each column is the union of that
@@ -1536,9 +1950,10 @@ impl ActivationInputAlternatives {
         self.rebuild(types);
     }
 
-    /// Insert one alternative. A covering row takes over the incoming row's
-    /// entry evidence. If the new row covers standing rows it replaces them
-    /// and takes their entry evidence. Both directions use the same relation,
+    /// Insert one alternative. A new rung first takes in the rung it climbs
+    /// from, which leaves. A covering row takes over the incoming row's entry
+    /// evidence. If the new row covers standing rows it replaces them and
+    /// takes their entry evidence. Both directions use the same relation,
     /// including when the two rows have equivalent runtime value types.
     fn insert_row(&mut self, types: &mut Types, row: ActivationInputRow) -> bool {
         if !self.members.is_empty() {
@@ -1552,12 +1967,25 @@ impl ActivationInputAlternatives {
         // that covers it takes in its entry, so no caller's passed type is
         // lost to the antichain, and a change of entry is a change.
         let mut row = row;
+        let below = row
+            .rung
+            .as_ref()
+            .and_then(|rung| {
+                self.members
+                    .iter()
+                    .position(|standing| standing.rung.as_ref() == Some(rung))
+            })
+            .map(|index| self.members.remove(index));
+        let climbed = below.is_some();
+        if let Some(below) = below {
+            row.climb_from(types, &below);
+        }
         if let Some(standing) = self
             .members
             .iter_mut()
             .find(|standing| types.row_dominates(&row.columns, &standing.columns))
         {
-            return standing.absorb_entry(&row.entry);
+            return standing.absorb_entry(&row.entry) || climbed;
         }
         self.members.retain(|standing| {
             let dominated = types.row_dominates(&standing.columns, &row.columns);
@@ -1568,7 +1996,12 @@ impl ActivationInputAlternatives {
         });
         if let Some((index, fused, entry)) = self.fusion_with(types, &row) {
             self.members.remove(index);
-            self.insert_row(types, ActivationInputRow::new(fused, entry));
+            let fused = ActivationInputRow {
+                columns: fused,
+                entry,
+                rung: row.rung.clone(),
+            };
+            self.insert_row(types, fused);
             return true;
         }
         self.members.push(row);
@@ -1592,8 +2025,7 @@ impl ActivationInputAlternatives {
     }
 
     /// Restore the row-set form: surviving incomparable rows in the type
-    /// store's semantic order, the budget widening applied, and the joined
-    /// projection recomputed.
+    /// store's semantic order, and the joined projection recomputed.
     fn rebuild(&mut self, types: &mut Types) {
         self.members
             .sort_by(|left, right| types.cmp_activation_tys(&left.columns, &right.columns));
@@ -1602,78 +2034,6 @@ impl ActivationInputAlternatives {
             joined.join_assign(&row.columns, types);
         }
         self.joined = joined;
-        if self.members.len() <= ACTIVATION_INPUT_ROW_BUDGET {
-            self.budgeted = None;
-            return;
-        }
-        if let Some(rows) = self.factor_within_budget(types) {
-            self.budgeted = Some(BudgetedInputRows::Factored(rows));
-            return;
-        }
-        if !matches!(self.budgeted, Some(BudgetedInputRows::Widened(_))) {
-            types.note_activation_input_collapse();
-        }
-        let mut entry = self.members[0].entry.clone();
-        for row in &self.members[1..] {
-            join_reach_rows(&mut entry, &row.entry);
-        }
-        self.budgeted = Some(BudgetedInputRows::Widened(ActivationInputRow::new(
-            self.joined.clone(),
-            entry,
-        )));
-    }
-
-    /// Factor a coordinate only when the other columns and entry evidence
-    /// agree within each cohort, and a common sibling separates the cohorts.
-    fn factor_within_budget(&self, types: &mut Types) -> Option<Vec<ActivationInputRow>> {
-        (0..self.joined.len())
-            .filter_map(|column| self.factor_at(types, column))
-            .min_by_key(Vec::len)
-    }
-
-    fn factor_at(&self, types: &mut Types, column: usize) -> Option<Vec<ActivationInputRow>> {
-        let mut groups = Vec::<Vec<&ActivationInputRow>>::new();
-        let mut by_siblings = HashMap::default();
-        for row in &self.members {
-            let key = (&row.columns[..column], &row.columns[column + 1..], &row.entry);
-            let group = *by_siblings.entry(key).or_insert(groups.len());
-            if group == groups.len() {
-                groups.push(Vec::new());
-            }
-            groups[group].push(row);
-        }
-        if groups.len() < 2 || groups.len() > ACTIVATION_INPUT_ROW_BUDGET {
-            return None;
-        }
-        let separated = (0..self.joined.len()).filter(|&axis| axis != column).any(|axis| {
-            groups.iter().enumerate().all(|(index, left)| {
-                groups[..index].iter().all(|right| {
-                    let left = left[0].columns();
-                    let right = right[0].columns();
-                    types.is_disjoint(&left[axis], &right[axis])
-                        || (left[..column] == right[..column] && left[column + 1..] == right[column + 1..])
-                })
-            })
-        });
-        if !separated {
-            return None;
-        }
-        let mut rows = Vec::with_capacity(groups.len());
-        for group in groups {
-            if group.len() > 1
-                && let Some(joined) = types.exact_ground_union(group.iter().map(|row| row.columns[column]))
-            {
-                let mut row = group[0].clone();
-                row.columns[column] = joined;
-                rows.push(row);
-            } else {
-                rows.extend(group.into_iter().cloned());
-            }
-            if rows.len() > ACTIVATION_INPUT_ROW_BUDGET {
-                return None;
-            }
-        }
-        Some(rows)
     }
 }
 
@@ -1683,14 +2043,14 @@ impl JoinContribution for ActivationInputAlternatives {
     fn bottom() -> Self {
         Self {
             members: Vec::new(),
-            budgeted: None,
             joined: Vec::new(),
         }
     }
 
     /// Antichain union. Rows never cross-pollinate columns; the join is row
-    /// insertion under `insert_row`'s equivalence and dominance judgements,
-    /// then one canonical rebuild when a row went in.
+    /// insertion under `insert_row`'s rung, equivalence and dominance
+    /// judgements, then one canonical rebuild when a row went in. This is one
+    /// publisher's join of its new rows into its prior ones, so a rung climbs.
     fn join_assign(&mut self, other: &Self, types: &mut Types) -> bool {
         if self.members.is_empty() {
             self.clone_from(other);
@@ -1706,15 +2066,15 @@ impl JoinContribution for ActivationInputAlternatives {
         changed
     }
 
-    /// The same rows `join_assign` would settle on, rebuilt once at the end
-    /// instead of after every value. The budget is applied by `rebuild` to the
-    /// whole antichain, so batching cannot change which rows collapse.
+    /// The rows a callee reads: every publisher's rows. A rung names its caller
+    /// and its origin, so two publishers' chains climb apart. Rebuilt once at
+    /// the end instead of after every value.
     fn join_all<'a>(types: &mut Types, values: impl Iterator<Item = &'a Self>) -> Self {
         let mut joined = Self::bottom();
         let mut unsorted = false;
         for value in values {
             if joined.members.is_empty() {
-                joined.clone_from(value);
+                joined = value.clone();
                 continue;
             }
             for row in &value.members {
@@ -1754,12 +2114,7 @@ enum SlotEntry<V> {
 
 #[derive(Debug, Default)]
 pub struct CallSiteMap {
-    slots: HashMap<CallSiteKey, CallSiteResolution<CallSiteSummary>>,
-}
-
-#[derive(Debug, Default)]
-pub struct CallSiteTargetsMap {
-    slots: HashMap<CallSiteKey, CallSiteResolution<CallSiteTargets>>,
+    slots: HashMap<CallSiteKey, CallSiteAnswer>,
 }
 
 impl ActivationMap {
@@ -1780,6 +2135,25 @@ impl ActivationMap {
             .is_some_and(|slot| slot.first_submission != self.submission)
     }
 
+    /// Whether a proof stands that no open path of `key` ever answers more.
+    pub(crate) fn is_proven_closed(&self, key: &ActivationKey) -> bool {
+        self.proven_closed.contains(key)
+    }
+
+    pub(crate) fn keep_proof(&mut self, closed: Vec<ActivationKey>) {
+        self.proven_closed.extend(closed);
+    }
+
+    /// The answer and the calls of `key` are replaced. A proof stands on those
+    /// of every activation it covers, and proofs stand on each other, so when
+    /// one covers `key` none is kept.
+    pub(crate) fn withdraw_proofs_about(&mut self, key: &ActivationKey) {
+        if self.is_proven_closed(key) {
+            self.proven_closed.clear();
+        }
+    }
+
+    /// The slot of `key`, to define what it holds.
     fn slot(&mut self, key: &ActivationKey) -> &mut ActivationSlot {
         self.slots
             .entry(key.clone())
@@ -1790,18 +2164,30 @@ impl ActivationMap {
         self.slots.remove(key);
     }
 
+    /// Drops the values an activation has answered, so that its next answer
+    /// may be narrower. Whether there was one. A return without a value holds
+    /// nothing back, since the next answer replaces it, so it stands: only
+    /// against it can that answer be seen to withdraw a proof.
     pub fn reset_return(&mut self, key: &ActivationKey) -> bool {
-        self.slots.get_mut(key).is_some_and(|slot| {
-            let had_return = slot.has_return_evidence();
-            slot.return_base = None;
-            slot.whole_return = None;
-            slot.whole_observed = false;
-            slot.guarded_returns.clear();
-            had_return
-        })
+        let Some(slot) = self.slots.get_mut(key) else {
+            return false;
+        };
+        if !slot.has_return_value() {
+            return false;
+        }
+        slot.return_base = None;
+        slot.whole_return = None;
+        slot.whole_observed = false;
+        slot.guarded_returns.clear();
+        true
     }
 
-    pub(crate) fn project_return(&mut self, types: &mut Types, key: &ActivationKey, observe: bool) -> Option<Ty> {
+    pub(crate) fn project_return(
+        &mut self,
+        types: &mut Types,
+        key: &ActivationKey,
+        observe: bool,
+    ) -> Option<PathResult> {
         let slot = self.slots.get_mut(key)?;
         slot.whole_observed |= observe;
         slot.project_whole(types)
@@ -1811,13 +2197,17 @@ impl ActivationMap {
         self.slots.get(key)
     }
 
-    /// Install one round's return evidence — the single join point of the
-    /// fixpoint. `None` is the ascent's bottom: no evidence adds nothing and
-    /// never erases standing evidence. `Some` evidence JOINS by union (which
-    /// preserves closure identities; `refine_widen` does not and is not
-    /// idempotent), so within an epoch the stored value only ascends —
-    /// descent is unrepresentable. A `rebased` publisher REPLACES instead:
-    /// the only narrowing path, taken when its ground shifted.
+    /// Install one round's answer: the single join point of the fixpoint. A
+    /// value JOINS the standing one by union (which preserves closure
+    /// identities; `refine_widen` does not and is not idempotent), and an
+    /// answer without a value adds nothing to it, so within an epoch the
+    /// stored value only ascends: descent is unrepresentable. Whether the
+    /// answer is open, and why, is always what the latest round said: a round
+    /// walks every path, so it knows of each that is open. A `rebased`
+    /// publisher REPLACES whatever stands: the only narrowing path, taken when
+    /// its ground shifted.
+    ///
+    /// Returns whether the readers of the return have to read it again.
     ///
     /// A ladder that repeats itself ends at its clash fold. Any other is
     /// climbed one join at a time for as many rounds as it has: nothing here
@@ -1826,37 +2216,41 @@ impl ActivationMap {
         &mut self,
         types: &mut Types,
         key: &ActivationKey,
-        evidence: Option<Ty>,
+        evidence: PathResult,
         rebased: bool,
     ) -> bool {
         let slot = self.slot(key);
         let prior = slot.project_whole(types);
         slot.guarded_returns.clear();
         let next = join_return(types, prior, evidence, rebased);
-        slot.return_base = next;
+        slot.return_base = Some(next);
         slot.whole_return = None;
-        prior != next
+        return_moved(prior, next)
     }
 
     pub(crate) fn define_guarded_returns(
         &mut self,
         types: &mut Types,
         key: &ActivationKey,
-        mut observed: Vec<(Rc<[Ty]>, Option<Ty>)>,
+        mut observed: Vec<(Rc<[Ty]>, PathResult)>,
         rebased: bool,
     ) -> GuardedReturnChanges {
         let slot = self.slot(key);
-        let had_evidence = slot.has_return_evidence();
-        let prior_whole = slot.whole_observed.then(|| slot.project_whole(types));
+        let had_value = slot.has_return_value();
+        let prior_whole = if slot.whole_observed {
+            slot.project_whole(types)
+        } else {
+            None
+        };
         let standing = std::mem::take(&mut slot.guarded_returns);
         let mut output = Vec::with_capacity(observed.len());
         for (inputs, answer) in &mut observed {
             let prior = standing
                 .iter()
                 .find(|(guard, _)| guard == inputs)
-                .and_then(|(_, answer)| *answer);
+                .map(|(_, answer)| *answer);
             *answer = join_return(types, prior, *answer, rebased);
-            output.push((Rc::clone(inputs), *answer != prior));
+            output.push((Rc::clone(inputs), return_moved(prior, *answer)));
         }
         if !rebased && standing == observed {
             slot.guarded_returns = standing;
@@ -1868,9 +2262,15 @@ impl ActivationMap {
         if rebased {
             slot.return_base = None;
         } else {
+            // What is open is for the rows analysed now to say; a row that is
+            // gone leaves only the values it gave.
+            let given = |answer: PathResult| answer.value_so_far().map(PathResult::Value);
+            slot.return_base = slot.return_base.and_then(given);
             for (guard, answer) in standing {
-                if !observed.iter().any(|(current, _)| *current == guard) {
-                    slot.return_base = join_return(types, slot.return_base, answer, false);
+                if let Some(answer) = given(answer)
+                    && !observed.iter().any(|(current, _)| *current == guard)
+                {
+                    slot.return_base = Some(join_return(types, slot.return_base, answer, false));
                 }
             }
         }
@@ -1878,12 +2278,12 @@ impl ActivationMap {
         slot.whole_return = None;
         let whole_changed = match prior_whole {
             Some(prior) => {
-                let current = slot.project_whole(types);
-                let joined = join_return(types, prior, current, rebased);
+                let current = slot.project_whole(types).expect("a published partition has an answer");
+                let joined = join_return(types, Some(prior), current, rebased);
                 slot.whole_return = Some(joined);
-                prior != joined
+                prior.superseded_by(joined)
             }
-            None => had_evidence != slot.has_return_evidence(),
+            None => had_value != slot.has_return_value(),
         };
         GuardedReturnChanges {
             whole: whole_changed,
@@ -2135,22 +2535,31 @@ where
     }
 }
 
-fn join_return(types: &mut Types, prior: Option<Ty>, evidence: Option<Ty>, rebased: bool) -> Option<Ty> {
-    if rebased {
+fn join_return(types: &mut Types, prior: Option<PathResult>, evidence: PathResult, rebased: bool) -> PathResult {
+    let Some(prior) = prior.and_then(PathResult::value_so_far).filter(|_| !rebased) else {
         return evidence;
-    }
-    match (prior, evidence) {
-        (None, evidence) => evidence,
-        (prior, None) => prior,
-        (Some(prior), Some(next)) if prior == next => Some(prior),
-        (Some(prior), Some(next)) => {
+    };
+    let value = match evidence.value_so_far() {
+        Some(next) if next != prior => {
             let joined = types.union(prior, next);
-            Some(if joined == prior {
+            if joined == prior {
                 prior
             } else {
                 types.clash_fold(prior, joined).unwrap_or(joined)
-            })
+            }
         }
+        Some(_) | None => prior,
+    };
+    PathResult::of_value(value, evidence.open())
+}
+
+/// Whether publishing `next` over `prior` gives the return's readers something
+/// to read again. A first answer without a value does not: they have all read
+/// that there is none.
+fn return_moved(prior: Option<PathResult>, next: PathResult) -> bool {
+    match prior {
+        Some(prior) => prior.superseded_by(next),
+        None => next.value_so_far().is_some(),
     }
 }
 
@@ -2166,41 +2575,65 @@ impl ActivationSlot {
         }
     }
 
-    pub fn return_ty(&self) -> Option<&Ty> {
+    /// The published answer, `None` before the first and while a guarded
+    /// partition's rows have not been joined.
+    pub fn return_answer(&self) -> Option<PathResult> {
         if self.guarded_returns.is_empty() {
-            self.return_base.as_ref()
+            self.return_base
         } else {
-            self.whole_return.as_ref()?.as_ref()
+            self.whole_return
         }
     }
 
-    pub(crate) fn has_return_evidence(&self) -> bool {
-        self.return_base.is_some() || self.guarded_returns.iter().any(|(_, answer)| answer.is_some())
+    pub(crate) fn has_return_value(&self) -> bool {
+        self.return_values().next().is_some()
     }
 
-    fn project_whole(&mut self, types: &mut Types) -> Option<Ty> {
+    /// Whether the activation has published an answer.
+    pub(crate) fn has_answered(&self) -> bool {
+        self.return_base.is_some() || !self.guarded_returns.is_empty()
+    }
+
+    /// Why the published answer may still change, over all its rows; `None` when
+    /// all of it stands.
+    pub(crate) fn return_open(&self) -> Option<UnknownWhy> {
+        self.return_answers()
+            .filter_map(PathResult::open)
+            .reduce(UnknownWhy::joined)
+    }
+
+    fn return_answers(&self) -> impl Iterator<Item = PathResult> + '_ {
+        self.return_base
+            .into_iter()
+            .chain(self.guarded_returns.iter().map(|(_, answer)| *answer))
+    }
+
+    fn return_values(&self) -> impl Iterator<Item = Ty> + '_ {
+        self.return_answers().filter_map(PathResult::value_so_far)
+    }
+
+    fn project_whole(&mut self, types: &mut Types) -> Option<PathResult> {
         if self.guarded_returns.is_empty() {
             return self.return_base;
         }
-        *self.whole_return.get_or_insert_with(|| {
+        Some(*self.whole_return.get_or_insert_with(|| {
             self.return_base
                 .into_iter()
-                .chain(self.guarded_returns.iter().filter_map(|(_, answer)| *answer))
-                .reduce(|left, right| if left == right { left } else { types.union(left, right) })
-        })
+                .chain(self.guarded_returns.iter().map(|(_, answer)| *answer))
+                .fold(PathResult::NO_PATH, |left, right| join_path_results(types, left, right))
+        }))
     }
 
     pub(crate) fn covers_whole_return(&self, types: &Types, answer: Ty) -> bool {
         if let Some(whole) = self.whole_return {
-            return whole.is_some_and(|whole| types.is_equivalent(&whole, &answer));
+            return whole
+                .value_so_far()
+                .is_some_and(|whole| types.is_equivalent(&whole, &answer));
         }
-        self.return_base
-            .into_iter()
-            .chain(self.guarded_returns.iter().filter_map(|(_, answer)| *answer))
-            .all(|part| types.is_subtype(&part, &answer))
+        self.return_values().all(|part| types.is_subtype(&part, &answer))
     }
 
-    pub(crate) fn guarded_returns(&self) -> &[(Rc<[Ty]>, Option<Ty>)] {
+    pub(crate) fn guarded_returns(&self) -> &[(Rc<[Ty]>, PathResult)] {
         &self.guarded_returns
     }
 
@@ -2221,71 +2654,40 @@ impl CallSiteMap {
     }
 
     /// A run's observation of a callsite replaces what it last observed, with
-    /// one exception: `Unresolved` is kept only where nothing stands yet. A
-    /// site that stops resolving keeps the targets it last named, so that
-    /// when it resolves again `superseded_activations` withdraws the ones it
-    /// no longer names. Returns whether the stored summary changed.
-    pub fn define(
-        &mut self,
-        types: &mut Types,
-        key: CallSiteKey,
-        observed: CallSiteResolution<CallSiteSummary>,
-    ) -> bool {
-        let CallSiteResolution::Resolved(mut summary) = observed else {
-            return self.define_unresolved(key);
+    /// one exception. A site that stops resolving keeps the targets it last
+    /// named, so that when it resolves again `superseded_activations` withdraws
+    /// the ones it no longer names; what the call answers is this run's.
+    /// Returns whether the stored summary changed.
+    pub fn define(&mut self, types: &mut Types, key: CallSiteKey, observed: CallSiteAnswer) -> bool {
+        let mut summary = match observed {
+            CallSiteAnswer::Resolved(summary) => summary,
+            CallSiteAnswer::Unresolved(answer) => return self.define_unresolved(key, answer),
         };
         summary.coalesce_targets(types);
-        let summary = CallSiteResolution::Resolved(summary);
+        let summary = CallSiteAnswer::Resolved(summary);
         self.slots.insert(key, summary.clone()).as_ref() != Some(&summary)
     }
 
-    fn define_unresolved(&mut self, key: CallSiteKey) -> bool {
-        if self.slots.contains_key(&key) {
-            return false;
+    fn define_unresolved(&mut self, key: CallSiteKey, answer: PathResult) -> bool {
+        match self.slots.entry(key) {
+            Entry::Occupied(mut slot) => slot.get_mut().take_unnamed_answer(answer),
+            Entry::Vacant(slot) => {
+                slot.insert(CallSiteAnswer::Unresolved(answer));
+                true
+            }
         }
-        self.slots.insert(key, CallSiteResolution::Unresolved);
-        true
     }
 
-    pub fn get(&self, key: &CallSiteKey) -> Option<&CallSiteResolution<CallSiteSummary>> {
+    pub fn get(&self, key: &CallSiteKey) -> Option<&CallSiteAnswer> {
         self.slots.get(key)
     }
 
     pub fn resolved(&self, key: &CallSiteKey) -> Option<&CallSiteSummary> {
-        self.get(key).and_then(CallSiteResolution::resolved)
+        self.get(key).and_then(CallSiteAnswer::resolved)
     }
 }
 
-impl CallSiteTargetsMap {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// See [`CallSiteMap::define`]: same lattice, and a resolved membership set
-    /// replaces rather than joins, exactly as it always did.
-    pub fn define(&mut self, key: CallSiteKey, observed: CallSiteResolution<CallSiteTargets>) -> bool {
-        if observed.is_unresolved() {
-            if self.slots.contains_key(&key) {
-                return false;
-            }
-            self.slots.insert(key, observed);
-            return true;
-        }
-        let changed = self.slots.get(&key) != Some(&observed);
-        self.slots.insert(key, observed);
-        changed
-    }
-
-    pub fn get(&self, key: &CallSiteKey) -> Option<&CallSiteResolution<CallSiteTargets>> {
-        self.slots.get(key)
-    }
-
-    pub fn resolved(&self, key: &CallSiteKey) -> Option<&CallSiteTargets> {
-        self.get(key).and_then(CallSiteResolution::resolved)
-    }
-}
-
-impl CallSiteSummary {
+impl<R> CallSiteSummary<R> {
     /// How many values the choice among targets can read: the arguments,
     /// and ahead of them the module value when the call is made on one. A
     /// call with no target reads what its last resort shows.
@@ -2316,8 +2718,12 @@ impl CallSiteSummary {
             .any(|target| matches!(target.callee, SelectedCallee::Undefined(_)))
     }
 
-    pub fn single_target(&self) -> Option<&CallTargetSummary> {
-        (self.targets.len() == 1).then_some(&self.targets[0])
+    /// An unresolved receiver or a dispatch with no implementation has no unique target.
+    pub fn single_target(&self) -> Option<&CallTargetSummary<R>> {
+        match self.targets.as_slice() {
+            [only] => Some(only),
+            _ => None,
+        }
     }
 
     /// The one compiler-owned activation this callsite resolves to, if it
@@ -2332,7 +2738,7 @@ impl CallSiteSummary {
     /// call that does not answer here is opaque, and transport calls it
     /// through the boxed apply seam. A target's `activation` and
     /// `activation_inputs` are always set together.
-    pub fn single_owned_target(&self) -> Option<(&CallTargetSummary, &ActivationKey)> {
+    pub fn single_owned_target(&self) -> Option<(&CallTargetSummary<R>, &ActivationKey)> {
         let target = self.single_target()?;
         let (SelectedCallee::Function(_), Some(activation)) = (&target.callee, &target.activation) else {
             return None;

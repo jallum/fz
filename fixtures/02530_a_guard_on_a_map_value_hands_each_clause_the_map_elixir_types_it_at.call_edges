@@ -1,0 +1,14 @@
+Main.classify/1[%{:a: int | :x}] | @135-139 | direct | Main.g/1(%{:a: int}) => {:int, int} => {:int, int}
+Main.classify/1[%{:a: int | :x}] | @155-163 | direct | Main.h/1(%{:a: :x}) => :x => :x
+Main.main/0[] | @333-354 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @340-353 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @360-433 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [:x | {:int, int}, ...] => [:x | {:int, int}, ...]
+Main.main/0[] | @360-433 | direct | Enum.reverse/1([:x | {:int, int}, ...]) => [:x | {:int, int}, ...] => [:x | {:int, int}, ...]
+Main.main/0[] | @373-378 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [:x | {:int, int}, ...]] | @389-425 | direct | IO.inspect/1(:x | {:int, int}) => :x | {:int, int} => :x | {:int, int}
+Main.main/0#lambda@0/2[int, [:x | {:int, int}, ...]] | @400-424 | direct | Main.classify/1(%{:a: int | :x}) => :x | {:int, int} => :x | {:int, int}
+Main.main/0#lambda@0/2[int, [:x | {:int, int}, ...]] | @414-422 | direct | Main.value/1(int) => int | :x => int | :x
+Main.main/0#lambda@0/2[int, []] | @389-425 | direct | IO.inspect/1(:x | {:int, int}) => :x | {:int, int} => :x | {:int, int}
+Main.main/0#lambda@0/2[int, []] | @400-424 | direct | Main.classify/1(%{:a: int | :x}) => :x | {:int, int} => :x | {:int, int}
+Main.main/0#lambda@0/2[int, []] | @414-422 | direct | Main.value/1(int) => int | :x => int | :x
+main/0[] | @445-456 | direct | Main.main/0() => [:x | {:int, int}, ...] => [:x | {:int, int}, ...]

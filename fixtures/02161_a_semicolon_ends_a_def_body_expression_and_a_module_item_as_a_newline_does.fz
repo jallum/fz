@@ -1,8 +1,7 @@
 #---
 # purpose: "a semicolon ends an expression as a newline does: in a def body, between module items, in a do-block module, and at the top level of a script, with a newline allowed on either side of it"
-# kind: run
 # oracle: self
-# oracle.stamp: a7e9b805c0e3eb8d
+# oracle.stamp: 5783a30fd39b8427
 #---
 defmodule M do; def one, do: 1; def two, do: 2; end
 

@@ -1,0 +1,55 @@
+#---
+# purpose: Only a variable or a module attribute written on a line of its own warns that it has no effect. `__MODULE__`, a call without arguments, a value given to `_`, a macro call that answers a variable, a quoted block, which is not run, and the last line of a block, a module body or a script do not, as in Elixir.
+# oracle: self
+# oracle.stamp: 32402e5520869449
+#---
+defmodule Build do
+  defmacro same(value) do
+    value
+  end
+end
+
+defmodule Ending do
+  __MODULE__
+  def name(), do: :ending
+  last = 5
+  last
+end
+
+defmodule Main do
+  require Build
+  @limit 3
+
+  def limit(), do: @limit
+
+  def quiet(x) do
+    __MODULE__
+    limit()
+    _ = x
+    _ = @limit
+    Build.same(x)
+    (limit(); x)
+    x
+  end
+
+  def quoted() do
+    quote do
+      x
+      @limit
+      2
+    end
+
+    :quoted
+  end
+
+  def main() do
+    IO.inspect(quiet(7))
+    IO.inspect(quoted())
+    IO.inspect(limit())
+    IO.inspect(Ending.name())
+  end
+end
+
+Main.main()
+last = 1
+last

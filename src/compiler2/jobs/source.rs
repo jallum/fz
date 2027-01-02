@@ -14,11 +14,12 @@ use super::super::quoted_surface::{
     read_scope_surface,
 };
 use super::super::scope::ScopeSnapshot;
-use super::super::scope_directives::{ScopeDirective, advance_scope};
+use super::super::scope_directives::{DirectivePlace, ScopeDirective, advance_scope};
 use super::super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceRoot};
 use super::super::source_publish::{self, ScopePublication};
 use super::super::world::World;
 use super::super::{QuotedCodeSource, parse_quoted_program};
+use crate::source::Span;
 use fz_engine::FatalError;
 
 /// Parses a code submission and records the parts other jobs can ask for later.
@@ -44,17 +45,14 @@ pub(super) fn index_code(
     };
     let surface = read_surface(&quoted_root, &source_map.borrow())
         .map_err(|error| emit_surface_read_error(tel, "quoted surface read failed", &error))?;
+    let mut indexed = Vec::new();
+    source_publish::discover_modules(world, tel, source_owner, ModuleId::GLOBAL, &surface, &mut indexed)?;
     let mut outputs = Vec::new();
     let mut changed = Vec::new();
-    source_publish::discover_modules(
-        world,
-        tel,
-        source_owner,
-        ModuleId::GLOBAL,
-        &surface,
-        &mut outputs,
-        &mut changed,
-    )?;
+    for module in indexed {
+        outputs.extend(module.outputs);
+        changed.extend(module.changed);
+    }
 
     let quoted = QuotedCodeSource {
         quoted: quoted_root,
@@ -163,7 +161,7 @@ pub(super) fn scope_code(
                 ..JobEffects::default()
             })
         }
-        ScopePublication::Blocked(effects) => Ok(effects),
+        ScopePublication::Blocked(effects) => Ok(*effects),
     }
 }
 
@@ -214,23 +212,12 @@ pub(super) fn define_module(
             ModuleSourceKind::Body(surface) => {
                 source_publish::publish_scope(world, tel, products, source.owner, scope, surface)?
             }
-            ModuleSourceKind::Protocol(surface) => source_publish::publish_protocol_surface(
-                world,
-                tel,
-                source.owner,
-                module_id,
-                scope.namespace(),
-                surface,
-            )?,
-            ModuleSourceKind::ProtocolImpl(impl_source) => source_publish::publish_protocol_impl_surface(
-                world,
-                tel,
-                products,
-                source.owner,
-                module_id,
-                scope.namespace(),
-                impl_source,
-            )?,
+            ModuleSourceKind::Protocol(surface) => {
+                source_publish::publish_protocol_surface(world, tel, products, source.owner, scope, surface)?
+            }
+            ModuleSourceKind::ProtocolImpl(impl_source) => {
+                source_publish::publish_protocol_impl_surface(world, tel, products, scope, &source, impl_source)?
+            }
         };
         return match result {
             ScopePublication::Complete {
@@ -263,7 +250,7 @@ pub(super) fn define_module(
                     ..JobEffects::default()
                 })
             }
-            ScopePublication::Blocked(effects) => Ok(effects),
+            ScopePublication::Blocked(effects) => Ok(*effects),
         };
     }
 
@@ -463,7 +450,6 @@ struct FunctionSourceExpander<'world, 'tel, T: crate::telemetry::Telemetry> {
     product_reads: Vec<super::super::drive::ProductAddress>,
     function: FunctionId,
     current_module: ModuleId,
-    namespace: Namespace,
     reads: Vec<FactKey>,
     /// See `ScopeSession::expansions_visited` (source_publish.rs).
     expansions_visited: i64,
@@ -474,10 +460,8 @@ struct FunctionSourceExpander<'world, 'tel, T: crate::telemetry::Telemetry> {
     scope_handoff: ScopeHandoff,
     /// The function's own source, whose heap holds what the expansion builds.
     declared: QuotedSourceRoot,
-    /// Where the definition stands, which is the line `__ENV__` reports.
-    definition_site: CallSite,
-    /// The `__ENV__` of each scope this body has read it in.
-    envs: crate::fast_hash::HashMap<Namespace, QuotedSourceRoot>,
+    /// The `__ENV__` of each scope and place this body has read it in.
+    envs: crate::fast_hash::HashMap<(Namespace, CallSite), QuotedSourceRoot>,
 }
 
 impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for FunctionSourceExpander<'world, 'tel, T> {
@@ -514,11 +498,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for Functi
     }
 
     /// `__ENV__` is the env at the position the name is read, so it is
-    /// projected from the scope the expansion has reached, and `__MODULE__`
-    /// is the module's atom.
-    fn environment_splice(&mut self, name: &str, scope: ScopeSnapshot) -> Option<QuotedSourceRoot> {
+    /// projected from the scope the expansion has reached and from where the
+    /// name is written. `__DIR__` is the directory of that file, and
+    /// `__MODULE__` is the module's atom.
+    fn environment_splice(&mut self, name: &str, scope: ScopeSnapshot, span: Option<Span>) -> Option<QuotedSourceRoot> {
         match name {
-            "__ENV__" => Some(self.env_at(scope)),
+            "__ENV__" => Some(self.env_at(scope, self.site_of(span))),
+            "__DIR__" => {
+                let directory = self.declared.builder().utf8_binary(self.site_of(span).directory());
+                Some(self.declared.subroot(directory))
+            }
             "__MODULE__" => Some(
                 self.declared.subroot(
                     self.world
@@ -539,12 +528,14 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for Functi
             .function_source(self.function)
             .expect("a function being expanded has its source")
             .owner;
+        let place = DirectivePlace::of_body(self.world, self.function);
         advance_scope(
             ScopeDirective {
                 world: &mut *self.world,
                 telemetry: self.telemetry,
                 current_module: self.current_module,
                 source_owner,
+                place,
                 reads: &mut self.reads,
                 namespace: scope.namespace(),
             },
@@ -596,16 +587,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
             .declared_root()
             .expect("only declared functions are expanded")
             .clone();
-        let definition_span = declared
-            .cursor()
-            .ast_node(&world.source_map().borrow())
-            .ok()
-            .flatten()
-            .and_then(|node| node.span);
-        let definition_site = CallSite::locate(definition_span, &world.source_map().borrow());
         Self {
             declared,
-            definition_site,
             envs: Default::default(),
             world,
             telemetry,
@@ -613,7 +596,6 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
             product_reads: Vec::new(),
             function,
             current_module,
-            namespace: source.namespace,
             reads: Vec::new(),
             expansions_visited: 0,
             expansion_context: ExpansionContext::Expression,
@@ -623,23 +605,27 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
 
     /// The env of the scope a body has reached, as a splice: the definition's
     /// env, with the aliases, imports and requires in force at that point.
-    fn env_at(&mut self, scope: ScopeSnapshot) -> QuotedSourceRoot {
-        if let Some(env) = self.envs.get(&scope.namespace()) {
+    fn env_at(&mut self, scope: ScopeSnapshot, site: CallSite) -> QuotedSourceRoot {
+        let read = (scope.namespace(), site);
+        if let Some(env) = self.envs.get(&read) {
             return env.clone();
         }
         let builder = self.declared.builder();
         let env = self
             .world
-            .project_env_value(&builder, scope, ExpansionContext::Expression, &self.definition_site);
+            .project_env_value(&builder, scope, ExpansionContext::Expression, &read.1);
         let env = self.declared.subroot(env);
-        self.envs.insert(scope.namespace(), env.clone());
+        self.envs.insert(read, env.clone());
         env
+    }
+
+    fn site_of(&self, span: Option<Span>) -> CallSite {
+        CallSite::locate(span, &self.world.source_map().borrow())
     }
 
     fn expand(mut self, source: &FunctionSource) -> Result<FunctionSourceExpansion, FatalError> {
         let root = self.declared.clone();
-        let scope = ScopeSnapshot::function(self.current_module, self.namespace, self.function);
-        let expanded = match self.expand_function_root(root, scope, 0)? {
+        let expanded = match self.expand_function_root(root, source, 0)? {
             ExpandedRoot::Complete(expanded) => expanded,
             ExpandedRoot::Blocked(effects) => {
                 return Ok(FunctionSourceExpansion::Blocked(Box::new(
@@ -656,12 +642,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
         })
     }
 
+    /// Expands each clause in the scope it was written in. One whose scope has
+    /// moved past the one the function captured comes back naming modules and
+    /// imported functions in full, as a body past its own `alias` does.
     fn expand_function_root(
         &mut self,
         source: QuotedSourceRoot,
-        scope: ScopeSnapshot,
+        definition: &FunctionSource,
         depth: usize,
     ) -> Result<ExpandedRoot, FatalError> {
+        let captured = ScopeSnapshot::function(self.current_module, definition.namespace(), self.function);
         let cursor = source.cursor();
         let source_map = self.world.source_map();
         if cursor
@@ -671,7 +661,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
             })?
             .is_some()
         {
-            return match self.expand_function_clause(&source, &cursor, scope, depth)? {
+            return match self.expand_function_clause(&source, &cursor, captured, depth)? {
                 ExpandedValue::Complete(value) => Ok(ExpandedRoot::Complete(source.subroot(value))),
                 ExpandedValue::Blocked(effects) => Ok(ExpandedRoot::Blocked(effects)),
             };
@@ -682,7 +672,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
         })?;
         let mut changed = false;
         let mut expanded = Vec::with_capacity(items.len());
-        for item in items {
+        for (index, item) in items.into_iter().enumerate() {
             let Some(node) = item.ast_node(&source_map.borrow()).map_err(|error| {
                 emit_internal_surface_error(self.telemetry, format!("grouped function item read failed: {error}"))
             })?
@@ -702,6 +692,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
                 expanded.push(item.root());
                 continue;
             }
+            let scope = captured.with_namespace(definition.scopes.at(index));
             match self.expand_function_clause(&source, &item, scope, depth)? {
                 ExpandedValue::Complete(value) => {
                     changed |= value != item.root();

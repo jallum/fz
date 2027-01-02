@@ -4,9 +4,8 @@
 //! call resolution consumes it to refine observed arguments before waking
 //! activations or callable-boundary demand.
 
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::HashSet;
 
-use crate::ast::Attribute;
 use crate::diag::Diagnostic;
 use crate::diag::codes;
 use crate::diag::driver::emit_through;
@@ -18,17 +17,17 @@ use crate::extern_contract::{
 use crate::function_surface::{ExternRaises, FunctionSurface};
 use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
 use crate::ground_value::GroundValue;
-use crate::types::{Types as _, ValueLane};
+use crate::types::{Sigma, Types as _, ValueLane};
 
 use super::super::body::LoweredExtern;
 use super::super::code::SourceOwner;
 use super::super::contract::FunctionContract;
-use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
+use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic, refuse_when_settled};
 use super::super::identity::{FunctionId, FunctionSource};
 use super::super::world::World;
 use super::body::record_struct_reference;
 use crate::literal_term::LiteralTerm;
-use fz_engine::FatalError;
+use fz_engine::{FactUse, FatalError};
 use fz_runtime::failure::EXCEPTION_FIELD;
 
 pub(super) fn derive_function_contract(
@@ -45,16 +44,8 @@ pub(super) fn derive_function_contract(
 
     let (source, surface) = world.function_definition(function);
     let (source, surface) = (source.clone(), surface.clone());
-    let declared_specs = surface
-        .attrs
-        .iter()
-        .filter_map(|attr| match attr {
-            Attribute::Spec(spec) => Some(spec.clone()),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    let specs = if !declared_specs.is_empty() {
-        declared_specs
+    let specs = if !surface.specs.is_empty() {
+        surface.specs.clone()
     } else {
         match extern_semantic_contract(surface.as_ref()) {
             Ok(spec) => vec![spec],
@@ -73,7 +64,7 @@ pub(super) fn derive_function_contract(
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
-            waits.push(fact);
+            waits.push(FactUse::current(fact));
         }
     }
     // Same wait, `StructDefined` side: a `%Mod{...}` in this contract needs
@@ -85,7 +76,7 @@ pub(super) fn derive_function_contract(
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
-            waits.push(fact);
+            waits.push(FactUse::current(fact));
         }
     }
     if let Some(raises) = &surface.extern_raises {
@@ -94,7 +85,7 @@ pub(super) fn derive_function_contract(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits,
             ..JobEffects::default()
         });
     }
@@ -104,10 +95,10 @@ pub(super) fn derive_function_contract(
     // spec left out would check less than the source says.
     let mut contract = Vec::with_capacity(specs.len());
     for spec in &specs {
-        let resolved = world.resolve_spec_decl(source.namespace, spec).map_err(|error| {
-            emit_job_diagnostic(tel, Diagnostic::error(codes::RESOLVE_TYPE_ALIAS, error.msg, error.span))
-        })?;
-        contract.push(resolved);
+        match world.resolve_spec_decl(source.scopes.at(spec.item), spec) {
+            Ok(resolved) => contract.push(resolved),
+            Err(error) => return refuse_when_settled(world, tel, reads, error.diagnostic()),
+        }
     }
     let contract = if surface.variadic {
         let tail = variadic_tail_domain(world.types_mut());
@@ -262,6 +253,7 @@ fn resolve_extern_wire(
         ret,
         raises,
         projects: surface.extern_projects,
+        borrows: surface.extern_only_borrows(),
     })
 }
 
@@ -278,9 +270,9 @@ fn reference_declared_exception(
     source: &FunctionSource,
     raises: &ExternRaises,
     reads: &mut Vec<FactKey>,
-) -> Result<HashSet<FactKey>, FatalError> {
+) -> Result<HashSet<FactUse<FactKey>>, FatalError> {
     let mut waits = HashSet::default();
-    let module = world.resolve_module_name(source.namespace, &raises.exception);
+    let module = world.resolve_module_name(source.namespace(), &raises.exception);
     record_struct_reference(
         world,
         tel,
@@ -316,8 +308,8 @@ fn extern_failure(
     let Some(raises) = surface.extern_raises.as_ref() else {
         return Ok(None);
     };
-    let module = world.resolve_module_name(source.namespace, &raises.exception);
-    let exception = world.module_alias_atom(source.namespace, &raises.exception);
+    let module = world.resolve_module_name(source.namespace(), &raises.exception);
+    let exception = world.module_alias_atom(source.namespace(), &raises.exception);
     let def = world
         .struct_def(module)
         .expect("a contract waits for the struct its declared failure names");
@@ -380,7 +372,7 @@ fn extern_wire_ty(
     types: &mut super::super::types::Types,
     body: &crate::ast::TypeExprBody,
     semantic_ty: &super::super::types::Ty,
-    constraints: &HashMap<super::super::types::TypeVarId, super::super::types::Ty>,
+    constraints: &Sigma<super::super::types::Ty>,
 ) -> crate::fz_ir::ExternTy {
     if let Some(hint) = explicit_extern_wire_hint(body) {
         return hint;
@@ -419,7 +411,7 @@ fn extern_param_wire(
     position: usize,
     body: &crate::ast::TypeExprBody,
     semantic_ty: &super::super::types::Ty,
-    constraints: &HashMap<super::super::types::TypeVarId, super::super::types::Ty>,
+    constraints: &Sigma<super::super::types::Ty>,
     abi: crate::fz_ir::ExternAbi,
 ) -> Result<crate::fz_ir::ExternTy, String> {
     let resolved = if constraints.is_empty() {
@@ -438,7 +430,7 @@ fn extern_return_wire(
     types: &mut super::super::types::Types,
     body: &crate::ast::TypeExprBody,
     semantic_ty: &super::super::types::Ty,
-    constraints: &HashMap<super::super::types::TypeVarId, super::super::types::Ty>,
+    constraints: &Sigma<super::super::types::Ty>,
     abi: crate::fz_ir::ExternAbi,
 ) -> Result<crate::fz_ir::ExternReturn, String> {
     let resolved = if constraints.is_empty() {

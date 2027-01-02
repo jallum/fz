@@ -1,0 +1,27 @@
+#---
+# purpose: a call through a value that is either a closure literal or a received one-argument function calls the received function when that is what the value holds
+# oracle: self
+# oracle.stamp: 3b8ea9b6f9790b11
+#---
+
+defmodule Main do
+  def recv() do
+    receive do
+      g when is_function(g, 1) -> g
+    end
+  end
+
+  def main() do
+    send(self(), fn x -> x + 20 end)
+
+    g =
+      case length([1]) do
+        0 -> fn x -> x + 1 end
+        _ -> recv()
+      end
+
+    IO.inspect(g.(5))
+  end
+end
+
+Main.main()

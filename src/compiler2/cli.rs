@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::fs::read_to_string;
 use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, exit};
 use std::time::Duration;
 
@@ -188,12 +188,6 @@ fn dispatch(
     program_args: Argv,
     diagnostic_status: &DiagnosticStatus,
 ) -> Result<(), CliError> {
-    // Stress settings fail eagerly, on every run: the lazy thread-local
-    // parse fires only when a perturbation site is reached, and a typo'd
-    // sweep reading green on the fixtures that never get there is exactly
-    // the silent-inert failure the grammar's panic exists to rule out
-    // (fz-kdt.141 refutation: 421/584 fixtures completed under a typo).
-    super::callsite_dispatch::dispatch_stress::validate_env().map_err(CliError::usage)?;
     match args.first().map(String::as_str) {
         Some("help" | "--help" | "-h") => {
             print_help();
@@ -202,7 +196,7 @@ fn dispatch(
         Some("run") => run_command(tel, &args[1..], program_args, diagnostic_status),
         Some("interp") => interp_command(tel, &args[1..], program_args, diagnostic_status),
         Some("build") => build_command(tel, &args[1..], diagnostic_status),
-        Some("test") => test_command(tel, &args[1..], diagnostic_status),
+        Some("test") => test_command(tel, &args[1..]),
         // Not advertised in `help`: the private per-test entry point `test_command`
         // spawns itself through, one subprocess per discovered test, so a failing
         // `assert` (which aborts the process on the JIT backend) can't take down
@@ -304,7 +298,7 @@ fn build_command(
     args: &[String],
     diagnostic_status: &DiagnosticStatus,
 ) -> Result<(), CliError> {
-    let mut compiler = configured_compiler(tel, diagnostic_status);
+    let mut compiler = configured_compiler(tel, diagnostic_status)?;
     (|| {
         let options = parse_build_options(args)?;
         let path = options.path;
@@ -339,15 +333,11 @@ fn build_command(
 /// top level or nested in a `defmodule` — and runs each as its own root.
 /// Each test runs in a fresh `run-test-root` subprocess, so a test's failure
 /// line and exit status are its own and every sibling test still runs.
-fn test_command(
-    tel: ConfiguredTelemetry,
-    args: &[String],
-    _diagnostic_status: &DiagnosticStatus,
-) -> Result<(), CliError> {
+fn test_command(tel: ConfiguredTelemetry, args: &[String]) -> Result<(), CliError> {
     let options = parse_test_options(args)?;
     let path = options.path;
     let text = read_to_string(&path).map_err(|error| CliError::failure(format!("read {}: {error}", path.display())))?;
-    let source_name = path.display().to_string();
+    let source_name = absolute_path(&path)?.display().to_string();
     let tests =
         discover_tests(&source_name, &text, &tel).map_err(|error| CliError::failure(format!("fz2 test: {error}")))?;
     let exe = std::env::current_exe().map_err(|error| CliError::failure(format!("fz2 test: {error}")))?;
@@ -440,7 +430,7 @@ fn run_test_root_command(
     };
     let module_name = (module_arg != "-").then(|| module_arg.to_string());
     let path = Path::new(path);
-    let source_name = path.display().to_string();
+    let source_name = absolute_path(path)?.display().to_string();
     let text = read_to_string(path).map_err(|error| CliError::failure(format!("read {}: {error}", path.display())))?;
     let (mut compiler, root) = load_test_root_from_text(
         tel,
@@ -450,7 +440,7 @@ fn run_test_root_command(
         name.to_string(),
         0,
         diagnostic_status,
-    );
+    )?;
     compiler.set_counting(counting);
     match backend {
         TestBackend::Interp => compiler
@@ -898,7 +888,7 @@ fn load_root(
     arity: usize,
     diagnostic_status: &DiagnosticStatus,
 ) -> Result<(Compiler2<ConfiguredTelemetry>, RootId), CliError> {
-    let mut compiler = configured_compiler(tel, diagnostic_status);
+    let mut compiler = configured_compiler(tel, diagnostic_status)?;
     let root = submit_root_from_path(&mut compiler, path, module_name, name, arity)?;
     Ok((compiler, root))
 }
@@ -906,8 +896,12 @@ fn load_root(
 fn configured_compiler(
     tel: ConfiguredTelemetry,
     diagnostic_status: &DiagnosticStatus,
-) -> Compiler2<ConfiguredTelemetry> {
+) -> Result<Compiler2<ConfiguredTelemetry>, CliError> {
     let mut compiler = Compiler2::new(tel);
+    compiler
+        .source_map()
+        .borrow_mut()
+        .set_working_directory(working_directory()?);
     DiagRenderer::new_to_stderr_with_status(
         compiler.source_map(),
         diagnostic_color_mode(),
@@ -915,7 +909,27 @@ fn configured_compiler(
     )
     .install(compiler.telemetry());
     compiler.set_drive_timeout(FZ2_COMPILER_DRIVE_TIMEOUT);
-    compiler
+    Ok(compiler)
+}
+
+/// `path` from the root, with its `.` and `..` resolved by name alone, as
+/// Elixir's `Path.expand/1` does: the name of the source it holds.
+fn absolute_path(path: &Path) -> Result<PathBuf, CliError> {
+    let mut absolute = PathBuf::new();
+    for component in working_directory()?.join(path).components() {
+        match component {
+            Component::ParentDir => {
+                absolute.pop();
+            }
+            Component::CurDir => {}
+            named => absolute.push(named),
+        }
+    }
+    Ok(absolute)
+}
+
+fn working_directory() -> Result<PathBuf, CliError> {
+    std::env::current_dir().map_err(|error| CliError::failure(format!("read the working directory: {error}")))
 }
 
 fn submit_main_root_from_path(compiler: &mut Compiler2<ConfiguredTelemetry>, path: &Path) -> Result<RootId, CliError> {
@@ -929,7 +943,7 @@ fn submit_root_from_path(
     name: String,
     arity: usize,
 ) -> Result<RootId, CliError> {
-    let source_name = path.display().to_string();
+    let source_name = absolute_path(path)?.display().to_string();
     let text = read_to_string(path).map_err(|error| CliError::failure(format!("read {}: {error}", path.display())))?;
     Ok(submit_root_from_text(
         compiler,
@@ -973,15 +987,8 @@ fn load_test_root_from_text(
     name: String,
     arity: usize,
     diagnostic_status: &DiagnosticStatus,
-) -> (Compiler2<ConfiguredTelemetry>, RootId) {
-    let mut compiler = Compiler2::new(tel);
-    DiagRenderer::new_to_stderr_with_status(
-        compiler.source_map(),
-        diagnostic_color_mode(),
-        diagnostic_status.clone(),
-    )
-    .install(compiler.telemetry());
-    compiler.set_drive_timeout(FZ2_COMPILER_DRIVE_TIMEOUT);
+) -> Result<(Compiler2<ConfiguredTelemetry>, RootId), CliError> {
+    let mut compiler = configured_compiler(tel, diagnostic_status)?;
     compiler.submit_scoped_prelude(CodeSubmission {
         name: Some(TEST_MACRO_PRELUDE_NAME.to_string()),
         text: TEST_MACRO_PRELUDE_SOURCE.to_string(),
@@ -996,7 +1003,7 @@ fn load_test_root_from_text(
         arity,
         need: ExecutableNeed::Value,
     });
-    (compiler, root)
+    Ok((compiler, root))
 }
 
 fn diagnostic_color_mode() -> ColorMode {

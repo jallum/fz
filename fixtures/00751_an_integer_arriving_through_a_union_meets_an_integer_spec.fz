@@ -1,8 +1,7 @@
 #---
 # purpose: "A union argument that overlaps a function's @spec domain is accepted, and the call answers when the member inside the domain arrives"
-# kind: run
 # oracle: self
-# oracle.stamp: 41c7fff27a2a1b74
+# oracle.stamp: 3813073b4f70431a
 #---
 defmodule M do
   @spec f(integer) :: integer

@@ -4,7 +4,7 @@
 //! `compiler2/type_expr.rs` and `compiler2/resolve.rs`. This module only keeps
 //! the cross-module data shape still shared by backend artifacts.
 
-use crate::fast_hash::HashMap;
+use std::collections::BTreeMap;
 
 use crate::types::TypeVarId;
 
@@ -12,5 +12,5 @@ use crate::types::TypeVarId;
 pub struct ResolvedSpecDecl<TypeHandle> {
     pub params: Vec<TypeHandle>,
     pub result: TypeHandle,
-    pub constraints: HashMap<TypeVarId, TypeHandle>,
+    pub constraints: BTreeMap<TypeVarId, TypeHandle>,
 }

@@ -30,6 +30,13 @@
 //! bodies themselves. The same equations, written in any order and with any
 //! redundant clause, reach the same key and so the same ids.
 //!
+//! The rewrites that need ids to read (tuple fusion, list clauses) run once the
+//! members of a cluster have some. If they change what a member says, the
+//! members are read as equations again: two that now say the same become one,
+//! which can make the members naming them equal in turn; one that left the
+//! cycle is an ordinary type, and a system solved before gives the types it
+//! gave then. Only a system no type has yet is indexed.
+//!
 //! A member's descriptor is indexed like any other, so writing out one
 //! unfolding (`nil | {int, T, T}`) interns to `T` itself.
 //!
@@ -51,7 +58,8 @@
 //! A set operation on recursive operands can likewise arrive back at itself.
 //! The operation in flight answers its own re-entry with a fresh binder, and
 //! the result that mentions the binder is committed as a recursive type
-//! (`Types::recursive_operation`).
+//! (`Types::recursive_operation`). An operation that finishes inside it and
+//! names it answers with a binder too, so it is computed once.
 //!
 //! # The residual
 //!
@@ -60,6 +68,7 @@
 //! would recognise can still get a second id for one meaning.
 
 use crate::ClosureTarget;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::hash::BuildHasher;
@@ -69,9 +78,9 @@ use crate::fast_hash::{HashMap, HashSet};
 
 use super::attrs::{self, TyAttrs};
 use super::axis;
+use super::cell::ConsSig;
 use super::descr::Descr;
 use super::order::ClauseOrder;
-use super::sigs::ConsSig;
 use super::{BinaryTypeOperation, Ty, TyCtx, TypeVarId, Types};
 
 /// The tag of a binder variable: a placeholder for a member of a recursive
@@ -96,18 +105,31 @@ pub(super) struct Recursion {
     active: bool,
     members: HashMap<Ty, Member>,
     clusters: Vec<Cluster>,
-    by_key: HashMap<Vec<Descr>, usize>,
+    /// The types each solved system of equations came to. A system is entered
+    /// under its members' normal forms, and under the spelling it arrived in.
+    by_key: HashMap<Vec<Descr>, Vec<Ty>>,
     questions: RefCell<Questions>,
     next_binder: u32,
-    /// The constructions in flight over recursive types, each with the
-    /// binder that answers a re-entry.
-    open: Vec<(Open, TypeVarId)>,
-    /// What each operation binder stands for, once its operation finished but
-    /// its result still mentioned an operation further out.
-    pending: HashMap<TypeVarId, Ty>,
+    /// The outermost construction in flight over recursive types and every
+    /// construction begun since that is not settled, in mint order.
+    constructions: Vec<Construction>,
     /// The members of the cluster whose descriptors are being put in normal
     /// form: ids already handed out and not yet indexed.
     pub(super) committing: Vec<Ty>,
+}
+
+/// A construction whose answer, for now, is its binder.
+struct Construction {
+    key: Open,
+    binder: TypeVarId,
+    /// What the binder stands for, once the construction has finished. Its
+    /// body names a construction begun before it, so it is not settled.
+    body: Option<Ty>,
+    /// Whether the key names finished types only. The solver gives a node's id
+    /// to another node once it is done with it, and a committing cluster's
+    /// descriptors are not final, so a key over either can come to name
+    /// another construction once this one has finished.
+    lasting: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -120,7 +142,6 @@ struct Cluster {
     /// Each member's descriptor with the members renamed to canonical
     /// binders, in canonical order.
     key: Vec<Descr>,
-    members: Vec<Ty>,
 }
 
 /// A construction over recursive types that can arrive back at itself: a set
@@ -131,6 +152,17 @@ pub(super) enum Open {
     Operation(BinaryTypeOperation),
     Intern(Box<Descr>),
     Map(Mapper, Ty),
+}
+
+impl Open {
+    fn names_finished_types(&self, cx: TyCtx<'_>) -> bool {
+        let lifetime = match self {
+            Self::Operation(operation) => cx.types_lifetime(operation.operands().into_iter()),
+            Self::Intern(d) => cx.answer_lifetime(d),
+            Self::Map(_, ty) => cx.types_lifetime(std::iter::once(*ty)),
+        };
+        lifetime == AnswerLifetime::Lasting
+    }
 }
 
 /// A reading of a type as a type. One that maps a type by mapping its
@@ -193,6 +225,25 @@ struct ProofFrame {
     dependents: Vec<QuestionId>,
 }
 
+/// How long a decided answer stays true: as long as what its descriptors
+/// name keeps denoting the same set. Ordered from longest to shortest, so the
+/// answer to a question about two descriptors holds for the shorter of theirs.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum AnswerLifetime {
+    /// Every part is finished: what it denotes never changes.
+    Lasting,
+    /// A part is a node of the equations being settled. Settling rewrites a
+    /// node only into the same set, and the node's id is taken back when the
+    /// settle ends.
+    Settle,
+    /// A part is a member being committed. Normal form rewrites a member only
+    /// into the same set, and members that merge are one set, so the answer
+    /// holds while the commit lasts.
+    Commit,
+    /// The answer is not to outlive its root question.
+    Root,
+}
+
 /// The questions asked since the root question began, and the answers that
 /// outlive it.
 #[derive(Default)]
@@ -201,9 +252,11 @@ struct Questions {
     hasher: crate::fast_hash::RandomState,
     entries: Vec<QuestionEntry>,
     frames: Vec<ProofFrame>,
-    /// Decided answers about finished descriptors. What such a descriptor
-    /// denotes no longer changes, so its answers are kept past their root.
-    finished: hashbrown::HashTable<FinishedAnswer>,
+    /// Decided answers about finished descriptors, kept past their root.
+    lasting: hashbrown::HashTable<KeptAnswer>,
+    /// Decided answers about the nodes of the equations being settled or the
+    /// members being committed, kept past their root until that ends.
+    settling: hashbrown::HashTable<KeptAnswer>,
     /// Every descriptor a kept answer is about, held once however many
     /// answers are about it.
     operands: HashSet<Rc<Descr>>,
@@ -222,37 +275,76 @@ struct Questions {
     /// How many kept answers were checked, and how many of those differed.
     #[cfg(test)]
     checked: (u64, u64),
+    #[cfg(test)]
+    settle_answers: SettleAnswers,
+}
+
+/// What became of the answers about a settle's nodes.
+#[cfg(test)]
+#[derive(Clone, Copy, Default, Debug)]
+pub(super) struct SettleAnswers {
+    /// Decided answers kept past their root for the rest of the settle.
+    pub(super) kept: u64,
+    /// Answers about the nodes discarded because an assumption they rested
+    /// on closed false. When a root ends no frame is open, so every answer
+    /// that is not decided is one of these.
+    pub(super) discarded: u64,
+    /// Questions answered by a kept answer instead of being decided again.
+    pub(super) reused: u64,
+}
+
+/// Structural intersections append factors in traversal order. A proof can
+/// return to the same meet in a different order before it is interned.
+/// Only the local key needs a total order: unfinished nodes can name each
+/// other, so following their descriptors for storage order would recurse.
+fn proof_operand(d: &Descr) -> Cow<'_, Descr> {
+    if d.tuples.is_sorted() && d.tuples.iter().all(|c| c.pos.is_sorted() && c.neg.is_sorted()) {
+        return Cow::Borrowed(d);
+    }
+    let mut key = d.clone();
+    for c in &mut key.tuples {
+        c.pos.sort_unstable();
+        c.neg.sort_unstable();
+    }
+    key.tuples.sort_unstable();
+    Cow::Owned(key)
 }
 
 impl Questions {
     /// Reuse a standing answer or open the question at its root-local slot.
     /// A caller inherits the outstanding assumptions of the answer it uses.
-    /// `finished` says whether the question is about finished descriptors; it
-    /// is asked only of a question met for the first time.
-    fn ask(&mut self, question: Question<&Descr>, finished: impl FnOnce() -> bool) -> Reply {
+    /// `lifetime` says how long a decided answer to the question stays true;
+    /// it is asked only of a question met for the first time.
+    fn ask(&mut self, question: Question<&Descr>, lifetime: impl FnOnce() -> AnswerLifetime) -> Reply {
         #[cfg(test)]
         {
             self.asked += 1;
         }
+        let key = question.map(proof_operand);
+        let question = key.borrowed();
         let hash = self.hasher.hash_one(question);
         let keeps = !self.forgetful();
-        let entries = &mut self.entries;
-        let id = match self.keys.find(hash, |id| entries[id.0].key.borrowed() == question) {
-            Some(id) => *id,
+        let open = self
+            .keys
+            .find(hash, |id| self.entries[id.0].key.borrowed() == question)
+            .copied();
+        let id = match open {
+            Some(id) => id,
             None => {
-                if keeps && let Some(answer) = self.finished.find(hash, |answer| answer.key.borrowed() == question) {
-                    return Reply::Kept(answer.verdict);
+                if keeps && let Some(verdict) = self.kept(hash, question) {
+                    return Reply::Kept(verdict);
                 }
                 #[cfg(test)]
                 {
                     self.owned_keys += 1;
                 }
+                let entries = &mut self.entries;
                 let id = QuestionId(entries.len());
                 entries.push(QuestionEntry {
                     hash,
-                    key: question.map(Descr::clone),
+                    key: key.map(Cow::into_owned),
                     standing: None,
-                    finished: keeps && finished(),
+                    lifetime: if keeps { lifetime() } else { AnswerLifetime::Root },
                 });
                 self.keys.insert_unique(hash, id, |id| entries[id.0].hash);
                 id
@@ -309,27 +401,66 @@ impl Questions {
         }
     }
 
-    /// The root proof is over. Its decided answers about finished descriptors
-    /// are kept; every other answer is forgotten with it.
+    /// The root proof is over. Its decided answers are kept for their
+    /// lifetime; every other answer is forgotten with it.
     fn end_root(&mut self) {
         let Self {
             keys,
             entries,
-            finished,
+            lasting,
+            settling,
             operands,
+            #[cfg(test)]
+            settle_answers,
             ..
         } = self;
         keys.clear();
         for entry in entries.drain(..) {
-            if let (true, Some(Standing::Decided(verdict))) = (entry.finished, entry.standing) {
-                let answer = FinishedAnswer {
-                    hash: entry.hash,
-                    key: entry.key.map(|descr| held_once(operands, descr)),
-                    verdict,
-                };
-                finished.insert_unique(entry.hash, answer, |answer| answer.hash);
+            let Some(Standing::Decided(verdict)) = entry.standing else {
+                #[cfg(test)]
+                if entry.lifetime == AnswerLifetime::Settle {
+                    settle_answers.discarded += 1;
+                }
+                continue;
+            };
+            #[cfg(test)]
+            if entry.lifetime == AnswerLifetime::Settle {
+                settle_answers.kept += 1;
             }
+            let kept = match entry.lifetime {
+                AnswerLifetime::Lasting => &mut *lasting,
+                AnswerLifetime::Settle | AnswerLifetime::Commit => &mut *settling,
+                AnswerLifetime::Root => continue,
+            };
+            let answer = KeptAnswer {
+                hash: entry.hash,
+                key: entry.key.map(|descr| held_once(operands, descr)),
+                verdict,
+            };
+            kept.insert_unique(entry.hash, answer, |answer| answer.hash);
         }
+    }
+
+    /// The answer kept past its root for `question`, if any.
+    fn kept(&mut self, hash: u64, question: Question<&Descr>) -> Option<bool> {
+        let same = |answer: &KeptAnswer| answer.key.borrowed() == question;
+        if let Some(answer) = self.lasting.find(hash, same) {
+            return Some(answer.verdict);
+        }
+        let verdict = self.settling.find(hash, same)?.verdict;
+        #[cfg(test)]
+        {
+            self.settle_answers.reused += 1;
+        }
+        Some(verdict)
+    }
+
+    /// The settle is over and its node ids are about to be taken back: every
+    /// answer about them goes, with the descriptors only they held.
+    fn end_settle(&mut self) {
+        debug_assert!(self.frames.is_empty(), "a settle ends between root questions");
+        self.settling.clear();
+        self.operands.retain(|held| Rc::strong_count(held) > 1);
     }
 
     fn keep(&mut self, id: QuestionId, verdict: bool, assumptions: Assumptions) {
@@ -366,11 +497,11 @@ struct QuestionEntry {
     hash: u64,
     key: Question<Descr>,
     standing: Option<Standing>,
-    /// Whether the question is about finished descriptors.
-    finished: bool,
+    /// How long a decided answer stays true.
+    lifetime: AnswerLifetime,
 }
 
-struct FinishedAnswer {
+struct KeptAnswer {
     hash: u64,
     key: Question<Rc<Descr>>,
     verdict: bool,
@@ -435,20 +566,44 @@ impl Recursion {
 
     /// Whether a construction over recursive types is in flight.
     pub(super) fn construction_in_flight(&self) -> bool {
-        !self.open.is_empty()
+        !self.constructions.is_empty()
+    }
+
+    /// The binder that answers `key`, where that construction is in flight or
+    /// has finished inside one that is.
+    fn standing_answer(&self, key: &Open) -> Option<TypeVarId> {
+        self.constructions
+            .iter()
+            .find(|construction| (construction.body.is_none() || construction.lasting) && construction.key == *key)
+            .map(|construction| construction.binder)
+    }
+
+    fn construction(&self, binder: TypeVarId) -> Option<&Construction> {
+        let at = self
+            .constructions
+            .binary_search_by_key(&binder, |construction| construction.binder)
+            .ok()?;
+        Some(&self.constructions[at])
+    }
+
+    /// The settle or the commit is over: forget what was kept about its nodes
+    /// or its members.
+    pub(super) fn end_settle(&self) {
+        self.questions.borrow_mut().end_settle();
     }
 
     /// Decide `question`, assuming it holds wherever deciding it arrives back
-    /// at it. An answer is kept until the outermost question closes. Where
-    /// `finished` holds, the question is about finished descriptors, and its
-    /// answer is kept for as long as they exist.
+    /// at it. An answer is kept until the outermost question closes. An answer
+    /// that rests on no assumption is then kept for its `lifetime`: for as
+    /// long as finished descriptors exist, or until the settle whose nodes it
+    /// names ends.
     pub(super) fn assume(
         &self,
         question: Question<&Descr>,
-        finished: impl FnOnce() -> bool,
+        lifetime: impl FnOnce() -> AnswerLifetime,
         decide: impl FnOnce() -> bool,
     ) -> bool {
-        let reply = self.questions.borrow_mut().ask(question, finished);
+        let reply = self.questions.borrow_mut().ask(question, lifetime);
         match reply {
             Reply::Assumed => true,
             Reply::Conditional(verdict) => verdict,
@@ -478,7 +633,7 @@ impl Recursion {
             ..Questions::default()
         };
         let outer = std::mem::replace(&mut *self.questions.borrow_mut(), fresh);
-        let again = self.assume(question, || false, decide);
+        let again = self.assume(question, || AnswerLifetime::Root, decide);
         let fresh = std::mem::replace(&mut *self.questions.borrow_mut(), outer);
         let mut questions = self.questions.borrow_mut();
         let _ = fresh;
@@ -491,6 +646,16 @@ impl Recursion {
     /// nothing assumed, and the two compared.
     pub(super) fn check_kept_answers(&self) {
         self.questions.borrow_mut().checking = true;
+    }
+
+    /// What became of the answers about settles' nodes since the world began.
+    pub(super) fn settle_answers(&self) -> SettleAnswers {
+        self.questions.borrow().settle_answers
+    }
+
+    /// How many answers about a settle's nodes are still held.
+    pub(super) fn settle_answers_held(&self) -> usize {
+        self.questions.borrow().settling.len()
     }
 
     /// How many questions have been asked since the world began.
@@ -585,48 +750,53 @@ impl Types {
     /// flight answers it with that construction's binder; the result that
     /// mentions the binder is the binder's right-hand side. Returns the
     /// result and whether it may be remembered: a result that still names a
-    /// construction in flight stands for something unfinished.
+    /// construction in flight stands for something unfinished. Until the
+    /// construction it names settles, its own binder answers it, so it is
+    /// computed once.
     pub(super) fn recursive_operation(&mut self, key: Open, compute: impl FnOnce(&mut Self) -> Ty) -> (Ty, bool) {
-        if let Some(&(_, id)) = self.interner.recursion.open.iter().find(|(open, _)| *open == key) {
-            return (self.type_var(id), false);
+        if let Some(binder) = self.interner.recursion.standing_answer(&key) {
+            return (self.type_var(binder), false);
         }
-        let id = self.mint_binder();
-        self.interner.recursion.open.push((key, id));
+        let binder = self.mint_binder();
+        let lasting = key.names_finished_types(self.ctx());
+        let at = self.interner.recursion.constructions.len();
+        self.interner.recursion.constructions.push(Construction {
+            key,
+            binder,
+            body: None,
+            lasting,
+        });
         let result = compute(self);
-        let mut mentioned = self.mentioned_operation_binders(result);
-        self.interner.recursion.open.pop();
+        let mentioned = self.mentioned_constructions(result);
         if mentioned.is_empty() {
+            self.interner.recursion.constructions.truncate(at);
             return (result, true);
         }
-        let binder = self.type_var(id);
-        mentioned.insert(id);
-        self.interner.recursion.pending.insert(id, result);
-        if self
-            .interner
-            .recursion
-            .open
+        self.interner.recursion.constructions[at].body = Some(result);
+        if mentioned
             .iter()
-            .any(|(_, open)| mentioned.contains(open))
+            .any(|id| *id != binder && self.construction_body(*id).is_none())
         {
-            return (binder, false);
+            return (self.type_var(binder), false);
         }
-        let binders: Vec<TypeVarId> = mentioned.into_iter().collect();
+        let mut binders = mentioned;
+        binders.insert(binder);
+        let binders: Vec<TypeVarId> = binders.into_iter().collect();
         let bodies: Vec<Ty> = binders
             .iter()
-            .map(|b| {
-                self.interner
-                    .recursion
-                    .pending
-                    .remove(b)
-                    .expect("a finished operation's body")
-            })
+            .map(|id| self.construction_body(*id).expect("a finished construction's body"))
             .collect();
+        self.interner.recursion.constructions.truncate(at);
         let solved = self.solve_equations(&binders, &bodies);
-        let at = binders
+        let own = binders
             .iter()
-            .position(|b| *b == id)
-            .expect("the operation's own binder");
-        (solved[at], true)
+            .position(|id| *id == binder)
+            .expect("the construction's own binder");
+        (solved[own], true)
+    }
+
+    fn construction_body(&self, binder: TypeVarId) -> Option<Ty> {
+        self.interner.recursion.construction(binder)?.body
     }
 
     /// `ty` mapped by `mapper`, through the in-flight protocol when `ty`
@@ -646,30 +816,25 @@ impl Types {
         self.recursive_operation(Open::Map(mapper(), ty), compute)
     }
 
-    /// Every operation binder `result` mentions, through the bodies of the
-    /// finished operations it names, in mint order.
-    fn mentioned_operation_binders(&self, result: Ty) -> std::collections::BTreeSet<TypeVarId> {
+    /// Every construction's binder `result` mentions, through the bodies of
+    /// the finished constructions it names, in mint order.
+    fn mentioned_constructions(&self, result: Ty) -> std::collections::BTreeSet<TypeVarId> {
         let mut found = std::collections::BTreeSet::new();
-        let mut pending = vec![result];
-        while let Some(ty) = pending.pop() {
+        let mut unread = vec![result];
+        while let Some(ty) = unread.pop() {
             if !self.has_vars(&ty) {
                 continue;
             }
             for id in self.free_var_ids(&ty) {
-                if !self.is_operation_binder(id) || !found.insert(id) {
+                let Some(construction) = self.interner.recursion.construction(id) else {
                     continue;
-                }
-                if let Some(body) = self.interner.recursion.pending.get(&id) {
-                    pending.push(*body);
+                };
+                if found.insert(id) {
+                    unread.extend(construction.body);
                 }
             }
         }
         found
-    }
-
-    fn is_operation_binder(&self, id: TypeVarId) -> bool {
-        let recursion = &self.interner.recursion;
-        recursion.pending.contains_key(&id) || recursion.open.iter().any(|(_, open)| *open == id)
     }
 
     /// Solve the equations `binders[i] = bodies[i]` and commit the solution.
@@ -723,45 +888,36 @@ impl Types {
         nodes
     }
 
-    /// [`Self::unfold`] with each list clause's terminator folded through the
-    /// tails it leads to, binders included, as `Types::cons` folds a tail that
-    /// is not a binder: `[] | cons(int, X)` where `X` is itself reads `[int]`.
-    /// Only a clause that is one plain sig is folded; a clause that
-    /// intersects or subtracts keeps its spelling.
+    /// [`Self::unfold`] with each list cell's elements and terminator folded
+    /// through the tails it leads to, binders included, as `Types::cons` folds
+    /// a tail that is not a binder: `[] | cons(int, X)` where `X` is itself
+    /// reads `[int]`. A cell's cells are its own whatever its clause
+    /// intersects it with or subtracts from it, so every positive cell folds.
     fn unfold_folded(&mut self, ty: &Ty, binders: &[TypeVarId], bodies: &[Ty]) -> Descr {
         let mut d = self.unfold(ty, binders, bodies);
         for at in 0..d.lists.len() {
-            let clause = &d.lists[at];
-            let plain = clause.neg.is_empty() && clause.pos.len() == 1;
-            let Some(cons) = clause.pos.first().and_then(|sig| sig.cons).filter(|_| plain) else {
-                continue;
-            };
-            let (elem, last) = self.fold_tail_read_by(cons.elem, cons.last, &mut |types, tail| {
-                types.read_binder_tail(tail, binders, bodies)
-            });
-            if self.is_empty(&elem) || self.is_empty(&last) {
-                continue;
+            for sig in 0..d.lists[at].pos.len() {
+                let Some(cons) = d.lists[at].pos[sig].cons else {
+                    continue;
+                };
+                let (elem, last) = self.fold_tail_read_by(cons.elem(), cons.last(), None, &mut |types, tail| {
+                    types.read_binder_tail(tail, binders, bodies)
+                });
+                if self.is_empty(&elem) || self.is_empty(&last) {
+                    continue;
+                }
+                d.lists[at].pos[sig].cons = Some(ConsSig::with_copies_as_written(cons.tail(), cons.head(), elem, last));
             }
-            d.lists[at].pos[0].cons = Some(ConsSig {
-                tail: cons.tail,
-                head: cons.head,
-                elem,
-                last,
-            });
         }
         d
     }
 
     /// `tail` with the binders that stand alone in it replaced by their
-    /// right-hand sides, so its lists can be read; a tail that names no
-    /// binder is itself.
-    fn read_binder_tail(&mut self, tail: Ty, binders: &[TypeVarId], bodies: &[Ty]) -> Ty {
+    /// right-hand sides, so its lists can be read without interning the
+    /// unfolded tail. An ordinary tail can be read by its existing ID.
+    fn read_binder_tail(&self, tail: Ty, binders: &[TypeVarId], bodies: &[Ty]) -> Option<Descr> {
         let names_binder = self.has_vars(&tail) && self.free_var_ids(&tail).iter().any(|id| binders.contains(id));
-        if !names_binder {
-            return tail;
-        }
-        let unfolded = self.unfold(&tail, binders, bodies);
-        self.intern(unfolded)
+        names_binder.then(|| self.unfold(&tail, binders, bodies))
     }
 
     /// `ty`'s descriptor with every binder that stands alone in it replaced by
@@ -847,8 +1003,7 @@ impl Types {
     }
 
     /// One node with its empty clauses dropped and its covered clauses
-    /// absorbed, every question walked rather than remembered: the node ids
-    /// are about to be taken back.
+    /// absorbed.
     fn settled_node(&self, ty: Ty) -> Descr {
         let cx = self.ctx();
         let none = self.core.none;
@@ -932,27 +1087,16 @@ impl Types {
     /// ordinary type over types already resolved, and a group with one is a
     /// cluster.
     fn resolve_classes(&mut self, graph: &[Descr], classes: &[usize], shapes: Vec<Descr>) -> Vec<Ty> {
-        let count = classes.iter().copied().max().map_or(0, |c| c + 1);
-        let mut representative = vec![usize::MAX; count];
-        for (node, class) in classes.iter().enumerate().rev() {
-            representative[*class] = node;
-        }
-        let edges: Vec<Vec<usize>> = representative
-            .iter()
-            .map(|node| {
-                graph[*node]
-                    .children()
-                    .filter(|(child, _)| child.0 >= NODE_BASE)
-                    .map(|(child, _)| classes[(child.0 - NODE_BASE) as usize])
-                    .collect()
-            })
-            .collect();
-        let groups = strongly_connected(&edges);
-        if let [group] = groups.as_slice()
-            && (group.len() > 1 || edges[group[0]].contains(&group[0]))
-        {
+        let partition = Partition::of(graph, classes);
+        let count = partition.count();
+        if partition.is_one_cycle() {
             return self.intern_partition(classes, shapes, count);
         }
+        let Partition {
+            representative,
+            edges,
+            groups,
+        } = partition;
         drop(shapes);
         let mut resolved: Vec<Option<Ty>> = vec![None; count];
         for group in groups {
@@ -1006,21 +1150,19 @@ impl Types {
 
     /// Intern a complete cluster in its canonical class order.
     fn intern_partition(&mut self, classes: &[usize], shapes: Vec<Descr>, count: usize) -> Vec<Ty> {
-        let mut key: Vec<Option<Descr>> = vec![None; count];
-        for (&class, shape) in classes.iter().zip(shapes) {
-            key[class].get_or_insert(shape);
+        let key = partition_key(classes, shapes, count);
+        match self.solved(&key) {
+            Some(members) => members,
+            None => self.add_cluster(key),
         }
-        let key: Vec<Descr> = key.into_iter().map(|d| d.expect("every class has a member")).collect();
-        if let Some(list) = self.list_equation(&key) {
-            return vec![list];
+    }
+
+    /// The types a system of equations already names.
+    fn solved(&mut self, key: &[Descr]) -> Option<Vec<Ty>> {
+        if let Some(list) = self.list_equation(key) {
+            return Some(vec![list]);
         }
-        if let Some(&cluster) = self.interner.recursion.by_key.get(&key) {
-            return self.interner.recursion.clusters[cluster].members.clone();
-        }
-        if let Some(members) = self.coalesce_tuple_partition(&key) {
-            return members;
-        }
-        self.add_cluster(key)
+        self.interner.recursion.by_key.get(key).cloned()
     }
 
     /// A cluster of one member that is `[] | [h | itself]`, with `h` a type
@@ -1038,52 +1180,12 @@ impl Types {
         };
         let cons = sig.cons.filter(|_| sig.empty && member.lists_alone())?;
         let itself = self.type_var(TypeVarId(CANON_TAG));
-        (cons.tail == Some(itself) && cons.head != itself).then(|| self.list(cons.head))
+        (cons.tail() == Some(itself) && cons.head() != itself).then(|| self.list(cons.head()))
     }
 
-    /// Binder aliases can expose identical siblings in two tuple products.
-    /// Factor only closed coordinates, where the union can be proved without
-    /// interpreting any of the canonical binders. Retry the partition only
-    /// when the rewritten bodies are identical and the partition must shrink.
-    fn coalesce_tuple_partition(&mut self, key: &[Descr]) -> Option<Vec<Ty>> {
-        if key.len() < 2 || !key.iter().any(|d| d.tuples.len() > 1) {
-            return None;
-        }
-        let mut graph = key.to_vec();
-        let mut changed = false;
-        for d in &mut graph {
-            changed |= self.factor_closed_tuple_coordinates(d);
-        }
-        if !changed || !graph.iter().enumerate().any(|(at, d)| graph[..at].contains(d)) {
-            return None;
-        }
-        let names = (0..key.len())
-            .map(|i| (self.type_var(TypeVarId(CANON_TAG | i as u32)), Ty(NODE_BASE + i as u32)))
-            .collect::<HashMap<_, _>>();
-        for d in &mut graph {
-            d.map_children(&mut |ty, _| names.get(&ty).copied().unwrap_or(ty));
-        }
-        let (classes, shapes) = self.refine(&graph);
-        let resolved = self.resolve_classes(&graph, &classes, shapes);
-        Some(classes.into_iter().map(|class| resolved[class]).collect())
-    }
-
-    fn factor_closed_tuple_coordinates(&mut self, d: &mut Descr) -> bool {
-        let mut rects: Vec<_> = d
-            .tuples
-            .iter()
-            .filter_map(axis::plain_tuple)
-            .map(<[Ty]>::to_vec)
-            .collect();
-        if !axis::fuse_one_coordinate_unions(&mut rects, Ty::eq, |&a, &b| self.exact_ground_union([a, b].into_iter())) {
-            return false;
-        }
-        d.tuples.retain(|clause| axis::plain_tuple(clause).is_none());
-        d.tuples.extend(rects.into_iter().map(axis::tuple_rectangle));
-        self.clause_order().sort_axes(d);
-        true
-    }
-
+    /// The types of a new cluster. Its members are placed so that normal form
+    /// can read the cycles through them, and are indexed only when what they
+    /// say in normal form is a system no type has yet.
     fn add_cluster(&mut self, key: Vec<Descr>) -> Vec<Ty> {
         let names: HashMap<Ty, usize> = (0..key.len() as u32)
             .map(|c| (self.type_var(TypeVarId(CANON_TAG | c)), c as usize))
@@ -1102,29 +1204,163 @@ impl Types {
                 d
             })
             .collect();
-        self.interner.recursion.by_key.insert(key.clone(), cluster);
-        self.interner.recursion.clusters.push(Cluster {
-            key,
-            members: ids.clone(),
-        });
-        for d in descrs {
+        self.interner.recursion.clusters.push(Cluster { key: key.clone() });
+        for d in &descrs {
             self.interner
-                .push_unindexed(d, TyAttrs::default().with_recursion(false));
+                .push_unindexed(d.clone(), TyAttrs::default().with_recursion(false));
         }
-        self.normalize_members(&ids);
+        self.normalize_members(&ids, &ids);
+        let as_written = ids.iter().zip(&descrs).all(|(id, d)| self.descr(id) == d);
+        let merged = (!as_written).then(|| self.merge_members(&ids));
+        self.interner.recursion.end_settle();
         self.assert_cycles_stay_in_cluster(&ids, base);
-        self.settle_member_attrs(&ids);
-        for id in &ids {
-            self.interner.index_existing(*id);
-        }
-        ids
+        let members = match merged {
+            Some(merged) => self.solve_normal_forms(&key, merged),
+            None => {
+                self.index_members(&ids);
+                ids
+            }
+        };
+        self.interner.recursion.by_key.insert(key, members.clone());
+        members
     }
 
-    /// Puts each member's descriptor in normal form while the members count as
-    /// committing: normalising must not intern a type that names one of them.
-    fn normalize_members(&mut self, ids: &[Ty]) {
-        let outer = std::mem::replace(&mut self.interner.recursion.committing, ids.to_vec());
+    /// Makes finished members visible to the interner.
+    fn index_members(&mut self, ids: &[Ty]) {
+        self.settle_member_attrs(ids);
         for id in ids {
+            self.interner.index_existing(*id);
+        }
+    }
+
+    /// Placed members in normal form, merged until no two say the same. One
+    /// merge can make the members that named the pair equal in turn, so those,
+    /// and only those, are put in normal form again: the others say what they
+    /// said.
+    fn merge_members(&mut self, ids: &[Ty]) -> MergedMembers {
+        let mut kept = ids.to_vec();
+        let mut stands_for: Vec<Ty> = ids.to_vec();
+        loop {
+            let mut into = self.members_with_one_descriptor(&kept);
+            if into.is_empty() {
+                let graph = self.members_as_nodes(&kept);
+                let (classes, shapes) = self.refine(&graph);
+                let partition = Partition::of(&graph, &classes);
+                if partition.count() == kept.len() {
+                    return MergedMembers {
+                        kept,
+                        stands_for,
+                        graph,
+                        classes,
+                        shapes,
+                        partition,
+                    };
+                }
+                into = kept
+                    .iter()
+                    .zip(&classes)
+                    .map(|(id, class)| (*id, kept[partition.representative[*class]]))
+                    .filter(|(id, first)| id != first)
+                    .collect();
+            }
+            kept.retain(|id| !into.contains_key(id));
+            for id in &mut stands_for {
+                *id = into.get(id).copied().unwrap_or(*id);
+            }
+            let renamed: Vec<Ty> = kept
+                .iter()
+                .copied()
+                .filter(|id| self.descr(id).children().any(|(child, _)| into.contains_key(&child)))
+                .collect();
+            for id in &renamed {
+                self.interner.arena[id.0 as usize]
+                    .map_children(&mut |child, _| into.get(&child).copied().unwrap_or(child));
+            }
+            self.normalize_members(&kept, &renamed);
+        }
+    }
+
+    /// Each member whose descriptor an earlier member has too, with that member.
+    fn members_with_one_descriptor(&self, ids: &[Ty]) -> HashMap<Ty, Ty> {
+        let mut first: HashMap<&Descr, Ty> = HashMap::default();
+        ids.iter()
+            .filter_map(|id| {
+                let said = *first.entry(self.descr(id)).or_insert(*id);
+                (said != *id).then_some((*id, said))
+            })
+            .collect()
+    }
+
+    /// The members' descriptors with each member written as a graph node.
+    fn members_as_nodes(&self, ids: &[Ty]) -> Vec<Descr> {
+        let nodes: HashMap<Ty, Ty> = ids.iter().copied().zip((NODE_BASE..).map(Ty)).collect();
+        ids.iter()
+            .map(|id| {
+                let mut d = self.descr(id).clone();
+                d.map_children(&mut |child, _| nodes.get(&child).copied().unwrap_or(child));
+                d
+            })
+            .collect()
+    }
+
+    /// The types of placed members whose normal forms are not the equations
+    /// `key` they arrived as. Normal form can take a member off the cycle, or
+    /// give a system that is already solved; the placed ids then name nothing.
+    /// Otherwise they are a new cluster, entered under its normal forms.
+    fn solve_normal_forms(&mut self, key: &[Descr], merged: MergedMembers) -> Vec<Ty> {
+        let MergedMembers {
+            kept,
+            stands_for,
+            graph,
+            classes,
+            shapes,
+            partition,
+        } = merged;
+        let by_class = if !partition.is_one_cycle() {
+            self.resolve_classes(&graph, &classes, shapes)
+        } else {
+            let normal = partition_key(&classes, shapes, kept.len());
+            match self.solved(&normal) {
+                Some(solved) => solved,
+                None => {
+                    let members: Vec<Ty> = partition.representative.iter().map(|at| kept[*at]).collect();
+                    if kept.len() < key.len() {
+                        self.regroup_members(&members, &normal);
+                    }
+                    self.index_members(&members);
+                    self.interner.recursion.by_key.insert(normal, members.clone());
+                    members
+                }
+            }
+        };
+        let solved: HashMap<Ty, Ty> = kept
+            .iter()
+            .zip(&classes)
+            .map(|(id, class)| (*id, by_class[*class]))
+            .collect();
+        stands_for.iter().map(|id| solved[id]).collect()
+    }
+
+    /// Makes `members` a cluster of their own, in the order of its key, and
+    /// puts their clauses in the order that gives them.
+    fn regroup_members(&mut self, members: &[Ty], key: &[Descr]) {
+        let cluster = self.interner.recursion.clusters.len();
+        self.interner.recursion.clusters.push(Cluster { key: key.to_vec() });
+        for (index, id) in members.iter().enumerate() {
+            self.interner.recursion.members.insert(*id, Member { cluster, index });
+        }
+        for id in members {
+            let mut d = self.descr(id).clone();
+            self.clause_order().sort_axes(&mut d);
+            self.interner.arena[id.0 as usize] = d;
+        }
+    }
+
+    /// Puts the descriptors of `changed` in normal form while `members` count
+    /// as committing: normalising must not intern a type that names one.
+    fn normalize_members(&mut self, members: &[Ty], changed: &[Ty]) {
+        let outer = std::mem::replace(&mut self.interner.recursion.committing, members.to_vec());
+        for id in changed {
             let d = self.descr(id).clone();
             let d = self.normal_form(d);
             self.interner.arena[id.0 as usize] = d;
@@ -1192,6 +1428,72 @@ impl Types {
             }
         }
     }
+}
+
+/// The members of a cluster once no two say the same.
+struct MergedMembers {
+    kept: Vec<Ty>,
+    /// For each member placed, the kept member that says what it says.
+    stands_for: Vec<Ty>,
+    /// The kept members as equations, and their partition: one class each.
+    graph: Vec<Descr>,
+    classes: Vec<usize>,
+    shapes: Vec<Descr>,
+    partition: Partition,
+}
+
+/// The classes of an equation graph, read as a graph of their own.
+struct Partition {
+    /// The first node of each class.
+    representative: Vec<usize>,
+    /// The classes each class names.
+    edges: Vec<Vec<usize>>,
+    /// The strongly connected groups of classes, sinks first.
+    groups: Vec<Vec<usize>>,
+}
+
+impl Partition {
+    fn of(graph: &[Descr], classes: &[usize]) -> Self {
+        let count = classes.iter().copied().max().map_or(0, |c| c + 1);
+        let mut representative = vec![usize::MAX; count];
+        for (node, class) in classes.iter().enumerate().rev() {
+            representative[*class] = node;
+        }
+        let edges: Vec<Vec<usize>> = representative
+            .iter()
+            .map(|node| {
+                graph[*node]
+                    .children()
+                    .filter(|(child, _)| child.0 >= NODE_BASE)
+                    .map(|(child, _)| classes[(child.0 - NODE_BASE) as usize])
+                    .collect()
+            })
+            .collect();
+        let groups = strongly_connected(&edges);
+        Self {
+            representative,
+            edges,
+            groups,
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.representative.len()
+    }
+
+    /// Whether every class reaches every class, itself included.
+    fn is_one_cycle(&self) -> bool {
+        matches!(self.groups.as_slice(), [group] if group.len() > 1 || self.edges[group[0]].contains(&group[0]))
+    }
+}
+
+/// What each class of a partition says, in class order.
+fn partition_key(classes: &[usize], shapes: Vec<Descr>, count: usize) -> Vec<Descr> {
+    let mut key: Vec<Option<Descr>> = vec![None; count];
+    for (&class, shape) in classes.iter().zip(shapes) {
+        key[class].get_or_insert(shape);
+    }
+    key.into_iter().map(|d| d.expect("every class has a member")).collect()
 }
 
 /// Remove the binders being solved from `d`'s variable axis, returning which.

@@ -871,8 +871,8 @@ fn a_solved_list_type_is_what_the_constructors_build_from_it() {
 }
 
 /// A question whose answer is kept no longer than its own root proof.
-fn unfinished() -> bool {
-    false
+fn unfinished() -> AnswerLifetime {
+    AnswerLifetime::Root
 }
 
 fn question(t: &Types, ty: Ty) -> Question<&Descr> {
@@ -1314,6 +1314,86 @@ fn nested_operations_solve_the_inner_body_that_refers_back_to_the_outer_one() {
     assert!(t.is_equivalent(&root, &expected));
 }
 
+/// `inner` finishes while the operation it names is open, so its result cannot
+/// be remembered past that operation. Until then its binder is its answer.
+#[test]
+fn an_operation_inside_an_open_one_is_computed_once() {
+    let mut t = Types::new();
+    let nil = t.nil();
+    let outer = Open::Map(Mapper::ValueLane, nil);
+    let inner = Open::Map(Mapper::RuntimeReading, nil);
+    let mut computed = 0;
+    let (root, settled) = t.recursive_operation(outer.clone(), |t| {
+        let mut link = |t: &mut Types| {
+            let (link, settled) = t.recursive_operation(inner.clone(), |t| {
+                computed += 1;
+                let (back, _) = t.recursive_operation(outer.clone(), |_| unreachable!());
+                t.non_empty_list(back)
+            });
+            assert!(!settled, "it names the open operation");
+            link
+        };
+        let links = [link(t), link(t)];
+        let pair = t.tuple(&links);
+        t.union(nil, pair)
+    });
+    assert!(settled);
+    assert_eq!(computed, 1, "the finished operation is answered by its binder");
+    let expected = t.recursive(1, |t, me| {
+        let link = t.non_empty_list(me[0]);
+        let pair = t.tuple(&[link, link]);
+        vec![t.union(nil, pair)]
+    })[0];
+    assert!(t.is_equivalent(&root, &expected));
+}
+
+/// The two types put lists at the head of lists in different ways, so taking
+/// one from the other reaches the same constructions along many paths. The
+/// work follows the constructions, and the difference is solved.
+#[test]
+fn a_difference_that_reaches_its_constructions_along_many_paths_is_solved() {
+    let mut t = Types::new();
+    let lists_of_conses = t.recursive(1, |t, me| {
+        let (int, cons) = (t.int(), t.cons(me[0], me[0]));
+        let lists = t.list(cons);
+        vec![t.union(int, lists)]
+    })[0];
+    let lists_headed_by_lists = t.recursive(1, |t, me| {
+        let (int, list) = (t.int(), t.list(me[0]));
+        let cons = t.cons(list, list);
+        vec![t.union(int, cons)]
+    })[0];
+    let left = t.difference(lists_of_conses, lists_headed_by_lists);
+    let nil = t.empty_list();
+    assert!(t.is_subtype(&nil, &left), "only the first type holds the empty list");
+    assert!(t.is_subtype(&left, &lists_of_conses));
+    assert!(t.is_disjoint(&left, &lists_headed_by_lists));
+}
+
+/// The solver writes another node at the id of a node it is done with, so one
+/// spelling of an operation over nodes can name two operations.
+#[test]
+fn an_operation_over_a_node_still_being_solved_is_computed_each_time() {
+    let mut t = Types::new();
+    let (int, nil) = (t.int(), t.nil());
+    let unsettled = attrs::TyAttrs::default().with_recursion(true);
+    let node = t.interner.push_unindexed(t.descr(&int).clone(), unsettled);
+    let outer = Open::Map(Mapper::ValueLane, nil);
+    let over_node = Open::Map(Mapper::RuntimeReading, node);
+    let mut computed = 0;
+    t.recursive_operation(outer.clone(), |t| {
+        for _ in 0..2 {
+            t.recursive_operation(over_node.clone(), |t| {
+                computed += 1;
+                let (back, _) = t.recursive_operation(outer.clone(), |_| unreachable!());
+                t.non_empty_list(back)
+            });
+        }
+        nil
+    });
+    assert_eq!(computed, 2);
+}
+
 #[test]
 fn reopening_an_already_solved_list_family_needs_no_new_partition() {
     let mut t = Types::new();
@@ -1594,4 +1674,304 @@ fn cells_headed_by_a_member_merge_their_closed_tails() {
         vec![t.union(int, cell)]
     })[0];
     assert_eq!(two_cells, one_cell, "one meaning has one id");
+}
+
+/// A ring of `rungs` pairs of members, each telling its place by a tag. The
+/// pair `X`, `Y` at one place is `rung` of the pair at the next: two spellings
+/// of one type once that pair is known to be one member. The last pair names
+/// one member of the first, so it is the only one seen to be equal at once.
+fn ladder(t: &mut Types, rungs: usize, rung: fn(&mut Types, Ty, Ty) -> [Ty; 2]) -> Vec<Ty> {
+    t.recursive(2 * rungs, |t, me| {
+        (0..rungs)
+            .flat_map(|at| {
+                let tag = t.atom_lit(&format!("t{at}"));
+                let next = 2 * ((at + 1) % rungs);
+                let twin = if at + 1 == rungs { next } else { next + 1 };
+                rung(t, me[next], me[twin]).map(|body| t.union(tag, body))
+            })
+            .collect()
+    })
+}
+
+/// `{int, X} | {:a, Y}` and `{int | :a, X}`.
+fn tuple_rung(t: &mut Types, x: Ty, y: Ty) -> [Ty; 2] {
+    let (int, a) = (t.int(), t.atom_lit("a"));
+    let either = t.union(int, a);
+    let (left, right) = (t.tuple(&[int, x]), t.tuple(&[a, y]));
+    [t.union(left, right), t.tuple(&[either, x])]
+}
+
+/// `[int | X] | [:a | Y]` and `[int | :a | X]`.
+fn cell_rung(t: &mut Types, x: Ty, y: Ty) -> [Ty; 2] {
+    let (int, a) = (t.int(), t.atom_lit("a"));
+    let either = t.union(int, a);
+    let (left, right) = (t.cons_cell(int, x), t.cons_cell(a, y));
+    [t.union(left, right), t.cons_cell(either, x)]
+}
+
+/// Finding one pair equal makes the pair before it equal. What was decided
+/// about the other members still stands, so the questions asked grow with the
+/// ladder and not with its square or cube.
+#[test]
+fn members_found_equal_one_after_another_are_not_solved_again_from_the_start() {
+    for (name, rung) in [
+        ("tuples", tuple_rung as fn(&mut Types, Ty, Ty) -> [Ty; 2]),
+        ("cells", cell_rung),
+    ] {
+        for members in [16, 64] {
+            let mut t = Types::new();
+            let solved = ladder(&mut t, members / 2, rung);
+            for pair in solved.chunks(2) {
+                assert_eq!(pair[0], pair[1], "{name}: two spellings of one member");
+            }
+            assert_eq!(solved.iter().collect::<HashSet<_>>().len(), members / 2, "{name}");
+            let asked = t.interner.recursion.questions_asked();
+            assert!(
+                asked <= 30 * members as u64,
+                "{name}: {members} members asked {asked} questions"
+            );
+            assert!(
+                t.interner.recursion.refinements <= 3,
+                "{name}: {members} members were partitioned {} times",
+                t.interner.recursion.refinements
+            );
+        }
+    }
+}
+
+/// An answer about members being committed is kept until the commit ends.
+/// Deciding each one again from nothing whenever it is used gives the same.
+#[test]
+fn an_answer_kept_during_a_commit_is_the_answer_decided_from_nothing() {
+    for rung in [tuple_rung, cell_rung] {
+        let mut t = Types::new();
+        t.interner.recursion.check_kept_answers();
+        ladder(&mut t, 8, rung);
+        let (checked, differing) = t.interner.recursion.kept_answers_checked();
+        assert!(checked > 0, "no answer was used twice");
+        assert_eq!(differing, 0);
+        assert_eq!(
+            t.interner.recursion.settle_answers_held(),
+            0,
+            "none outlives the commit"
+        );
+    }
+}
+
+/// A ladder's members have the ids of the ring written once, whichever is
+/// solved first.
+#[test]
+fn a_ladder_is_the_ring_of_its_fused_members() {
+    for rung in [tuple_rung, cell_rung] {
+        for ring_first in [false, true] {
+            let mut t = Types::new();
+            let ring = |t: &mut Types| {
+                t.recursive(4, |t, me| {
+                    (0..4)
+                        .map(|at| {
+                            let tag = t.atom_lit(&format!("t{at}"));
+                            let next = me[(at + 1) % 4];
+                            let [_, once] = rung(t, next, next);
+                            t.union(tag, once)
+                        })
+                        .collect()
+                })
+            };
+            let early = ring_first.then(|| ring(&mut t));
+            let solved = ladder(&mut t, 4, rung);
+            let ring = early.unwrap_or_else(|| ring(&mut t));
+            for (at, member) in ring.iter().enumerate() {
+                assert_eq!([solved[2 * at], solved[2 * at + 1]], [*member; 2]);
+                let tag = t.atom_lit(&format!("t{at}"));
+                let [_, once] = rung(&mut t, ring[(at + 1) % 4], ring[(at + 1) % 4]);
+                assert_eq!(t.union(tag, once), *member, "a member written out once is itself");
+            }
+        }
+    }
+}
+
+/// Asserts the type holds `value`, and that its element type is exactly
+/// `cells`, the cells its lists can hold: it leaves none of them out and adds
+/// nothing beyond them. What a type holds and what it says its lists hold are
+/// one answer.
+fn assert_element_type_is(t: &mut Types, ty: Ty, value: Ty, cells: &[Ty]) {
+    assert!(
+        t.is_subtype(&value, &ty),
+        "{} holds {}",
+        t.display(&ty),
+        t.display(&value)
+    );
+    let elements = t.list_element_type(&ty);
+    let none = t.none();
+    let expected = cells.iter().fold(none, |joined, &cell| t.union(joined, cell));
+    for cell in cells {
+        assert!(
+            t.is_subtype(cell, &elements),
+            "{} holds {} but its element type {} leaves out {}",
+            t.display(&ty),
+            t.display(&value),
+            t.display(&elements),
+            t.display(cell)
+        );
+    }
+    assert!(
+        t.is_subtype(&elements, &expected),
+        "the lists of {} hold only {}, but its element type is {}",
+        t.display(&ty),
+        t.display(&expected),
+        t.display(&elements)
+    );
+}
+
+/// `X = E | [:a | Y]`, `Y = E | (([:b | X]) - S)`: a cell over a member is
+/// subtracted from. Returns `Y`.
+fn subtracted_partner(t: &mut Types, end: Ty, subtracted: impl Fn(&mut Types) -> Ty) -> Ty {
+    let (a, b) = (t.atom_lit("a"), t.atom_lit("b"));
+    let solved = t.recursive(2, |t, me| {
+        let a_cell = t.cons_cell(a, me[1]);
+        let b_cell = t.cons_cell(b, me[0]);
+        let removed = subtracted(t);
+        let kept = t.difference(b_cell, removed);
+        vec![t.union(end, a_cell), t.union(end, kept)]
+    });
+    solved[1]
+}
+
+/// Three members whose cells all lead to one another, each subtracted from
+/// (the recursive census's seed 1315). Returns `Z`, which holds `[:a, :c]`
+/// through `Y`:
+///
+/// - `X = int | ([:a | :b | X] - [:a, :b])`
+/// - `Y = [] | ([:c | Z] - list(:b)) | ([:a | X] - [:c | list(:b)] - [:b | int])`
+/// - `Z = [] | ([:a | Y] - list(:a | :b) - list(:a)) | [:a | X]`
+fn three_subtracted_members(t: &mut Types) -> Ty {
+    let (int, a, b, c, nil) = (
+        t.int(),
+        t.atom_lit("a"),
+        t.atom_lit("b"),
+        t.atom_lit("c"),
+        t.empty_list(),
+    );
+    let a_or_b = t.union(a, b);
+    let one_b = t.cons_cell(b, nil);
+    let a_then_b = t.cons_cell(a, one_b);
+    let (b_list, a_list, a_or_b_list) = (t.list(b), t.list(a), t.list(a_or_b));
+    let c_then_bs = t.cons_cell(c, b_list);
+    let b_then_int = t.cons_cell(b, int);
+    let solved = t.recursive(3, |t, me| {
+        let x_cell = t.cons_cell(a_or_b, me[0]);
+        let x_cell = t.difference(x_cell, a_then_b);
+        let c_cell = t.cons_cell(c, me[2]);
+        let c_cell = t.difference(c_cell, b_list);
+        let a_over_x = t.cons_cell(a, me[0]);
+        let y_a_cell = t.difference(a_over_x, c_then_bs);
+        let y_a_cell = t.difference(y_a_cell, b_then_int);
+        let a_over_y = t.cons_cell(a, me[1]);
+        let z_cell = t.difference(a_over_y, a_or_b_list);
+        let z_cell = t.difference(z_cell, a_list);
+        let x = t.union(int, x_cell);
+        let y = t.union(nil, c_cell);
+        let y = t.union(y, y_a_cell);
+        let z = t.union(nil, z_cell);
+        vec![x, y, t.union(z, a_over_x)]
+    });
+    solved[2]
+}
+
+/// A cell whose tail is a member of the equations it sits in has the tail's
+/// cells as its own, whatever its clause subtracts: `Y` below holds
+/// `[:b, :a]`, so its elements are `:a | :b`. Three systems, each
+/// subtracting a different set from the `:b` cell, and a fourth where three
+/// members lead to one another through subtracted cells.
+#[test]
+fn a_subtracted_cell_over_a_member_holds_the_members_cells() {
+    let mut t = Types::new();
+    let (a, b, nil, int) = (t.atom_lit("a"), t.atom_lit("b"), t.empty_list(), t.int());
+    let a_list = t.cons_cell(a, nil);
+    let b_then_a = t.cons_cell(b, a_list);
+
+    let one_b = |t: &mut Types| {
+        let (b, nil) = (t.atom_lit("b"), t.empty_list());
+        t.cons_cell(b, nil)
+    };
+    let as_written = subtracted_partner(&mut t, nil, one_b);
+    assert_element_type_is(&mut t, as_written, b_then_a, &[a, b]);
+
+    let only_bs = |t: &mut Types| {
+        let b = t.atom_lit("b");
+        t.list(b)
+    };
+    let every_b_list = subtracted_partner(&mut t, nil, only_bs);
+    assert_element_type_is(&mut t, every_b_list, b_then_a, &[a, b]);
+
+    let b_then_int = |t: &mut Types| {
+        let (b, int) = (t.atom_lit("b"), t.int());
+        t.cons_cell(b, int)
+    };
+    let improper = subtracted_partner(&mut t, int, b_then_int);
+    let a_then_int = t.cons_cell(a, int);
+    let b_a_int = t.cons_cell(b, a_then_int);
+    assert_element_type_is(&mut t, improper, b_a_int, &[a, b]);
+
+    let c = t.atom_lit("c");
+    let three = three_subtracted_members(&mut t);
+    let c_list = t.cons_cell(c, nil);
+    let a_then_c = t.cons_cell(a, c_list);
+    assert_element_type_is(&mut t, three, a_then_c, &[a, b, c]);
+}
+
+#[test]
+fn tuple_factor_permutations_return_to_the_open_question() {
+    use crate::kernel::sigs::TupleSig;
+    let mut t = Types::new();
+    let (a, b) = (t.int(), t.str_t());
+    let mut d = Descr::tuple_of(vec![a, b]).intersect(&Descr::tuple_of(vec![b, a]));
+    d.tuples[0].neg = vec![TupleSig::rectangle(vec![a, a]), TupleSig::rectangle(vec![b, b])];
+    let recursion = Recursion::default();
+    recursion.assume(Question::Empty(&d), unfinished, || {
+        let mut other = d.clone();
+        other.tuples[0].pos.reverse();
+        other.tuples[0].neg.reverse();
+        assert!(
+            recursion.assume(Question::Empty(&other), unfinished, || false),
+            "the same meet in reverse order must reach the open assumption"
+        );
+        let mut changed = other.clone();
+        changed.tuples[0].pos[0].elems.reverse();
+        assert!(
+            !recursion.assume(Question::Empty(&changed), unfinished, || false),
+            "tuple positions matter"
+        );
+        let mut linked = other.clone();
+        linked.tuples[0].pos[0].equal.push((0, 1));
+        assert!(
+            !recursion.assume(Question::Empty(&linked), unfinished, || false),
+            "equality links matter"
+        );
+        let clause = &mut other.tuples[0];
+        std::mem::swap(&mut clause.pos, &mut clause.neg);
+        assert!(
+            !recursion.assume(Question::Empty(&other), unfinished, || false),
+            "signs matter"
+        );
+        false
+    });
+}
+
+#[test]
+fn tuple_alternatives_in_reverse_order_reuse_a_decided_answer() {
+    let mut t = Types::new();
+    let mut d = Descr::tuple_of(vec![t.int()]);
+    d.tuples.extend(Descr::tuple_of(vec![t.str_t()]).tuples);
+    let mut reversed = d.clone();
+    reversed.tuples.reverse();
+    let recursion = Recursion::default();
+    let decide = std::cell::Cell::new(0);
+    let int = t.int();
+    recursion.assume(question(&t, int), unfinished, || {
+        decided(&recursion, &Question::Empty(&d), &decide, || false);
+        decided(&recursion, &Question::Empty(&reversed), &decide, || false);
+        true
+    });
+    assert_eq!(decide.get(), 1, "the union asks one emptiness question");
 }

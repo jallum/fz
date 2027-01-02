@@ -1,9 +1,9 @@
 use super::identity::TypePredicate;
 use super::type_expr::{TypeExpr, parse_type_expr};
 use crate::ast::{
-    AfterClause, Attribute, BinOp, BitField, BitFieldSpec, BitSize, BitType, CallableName, CatchClause, Endian, Expr,
-    FnClause, LambdaClause, MatchClause, Pattern, PatternBitSize, PatternField, RescueClause, Spanned, SpecDecl,
-    TryForm, TypeExprBody, UnOp, Var, VarContext, WithBinding,
+    AfterClause, BinOp, BitField, BitFieldSpec, BitSize, BitType, CallableName, CatchClause, Endian, Expr, FnClause,
+    LambdaClause, MatchClause, ModuleTarget, Pattern, PatternBitSize, PatternField, QuoteForm, RescueClause, Spanned,
+    SpecDecl, TryForm, TypeExprBody, UnOp, Var, VarContext, WithBinding,
 };
 use crate::dispatch_matrix::ProjectedProperty;
 use crate::function_surface::FunctionSurface;
@@ -12,6 +12,7 @@ use crate::parser::lexer::{Tok, Token, function_name, keyword_spelling};
 use crate::source::{SourceMap, Span};
 
 use super::bad_arguments::{DeclaredFailure, failure_clause};
+use super::definition_time::FRAGMENT_HEAD;
 use super::frontdoor::infix_binding_power;
 use super::quoted_concat_pattern::{concat_operands, decode_concat_pattern, refuse_concat_call};
 use super::source::{META_FROM_OPERATOR_KEY, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceRoot};
@@ -20,6 +21,8 @@ use super::token_payload;
 type DecodedFnHead = (String, Vec<Spanned<Pattern>>, Span, Option<Spanned<Expr>>);
 
 const MISPLACED_TYPE_OPERATOR: &str = "misplaced operator ::/2\n\nThe :: operator is typically used in bitstrings to specify types and sizes of segments:\n\n    <<size::32-integer, letter::utf8, rest::binary>>\n\nIt is also used in typespecs, such as @type and @spec, to describe inputs and outputs";
+
+const PINNED_UNDERSCORE: &str = "invalid use of _. _ can only be used inside patterns to ignore values and cannot be used in expressions. Make sure you are inside a pattern or change it accordingly";
 
 type ExprPair = (Spanned<Expr>, Spanned<Expr>);
 
@@ -80,9 +83,7 @@ pub(crate) fn type_predicate(
     let is_clause = |head: &str| head == "def" || head == "defp";
     let clauses = heads.iter().filter(|(_, head)| is_clause(head)).count();
     let specs = heads.iter().filter(|(_, head)| head == "@spec").count();
-    let only_specs_and_clauses = heads
-        .iter()
-        .all(|(_, head)| head == "@doc" || head == "@spec" || is_clause(head));
+    let only_specs_and_clauses = heads.iter().all(|(_, head)| head == "@spec" || is_clause(head));
     if clauses < 2 || specs != clauses || !only_specs_and_clauses {
         return Ok(None);
     }
@@ -90,10 +91,7 @@ pub(crate) fn type_predicate(
     let mut answered = Vec::new();
     for (item, head) in &heads {
         if head == "@spec" {
-            let Attribute::Spec(spec) = decode_attribute(item, sources)? else {
-                return Ok(None);
-            };
-            if pending.replace(spec).is_some() {
+            if pending.replace(decode_spec(item, sources)?).is_some() {
                 return Ok(None);
             }
         } else if is_clause(head) {
@@ -146,29 +144,21 @@ pub(crate) fn derive_function_surface(
     sources: &SourceMap,
 ) -> Result<FunctionSurface, QuotedSourceError> {
     let occurrences = &mut LambdaOccurrences::default();
-    let mut attrs = Vec::new();
-    let mut attr_spans = Vec::new();
+    let mut specs = Vec::new();
+    let mut spec_spans = Vec::new();
     let mut forms = Vec::new();
     let mut clause_specs: Vec<Vec<SpecDecl>> = Vec::new();
     let mut pending_specs = Vec::new();
-    for item in root.cursor().list_iter() {
+    for (index, item) in root.cursor().list_iter().enumerate() {
         let item = item?;
         let node = expect_ast_node(&item, "grouped function item", sources)?;
         let head = node.head.atom_name()?;
-        if head == "@doc" {
-            // The publisher evaluates a function's documentation; it is not
-            // part of the surface.
-            continue;
-        }
         if head.starts_with('@') {
-            attr_spans.push(node.span.unwrap_or(Span::DUMMY));
-            let attr = decode_attribute(&item, sources)?;
-            let Attribute::Spec(spec) = &attr else {
-                attrs.push(attr);
-                continue;
-            };
+            spec_spans.push(node.span.unwrap_or(Span::DUMMY));
+            let mut spec = decode_spec(&item, sources)?;
+            spec.item = index;
             pending_specs.push(spec.clone());
-            attrs.push(attr);
+            specs.push(spec);
         } else {
             forms.push(item);
             clause_specs.push(std::mem::take(&mut pending_specs));
@@ -187,7 +177,7 @@ pub(crate) fn derive_function_surface(
                 "grouped quoted extern source cannot contain multiple non-attribute forms",
             ));
         }
-        return decode_extern_fn(&first, attrs, sources);
+        return decode_extern_fn(&first, specs, sources);
     }
 
     let is_macro = super::quoted_surface::is_macro_definition_head(&form_head);
@@ -238,27 +228,25 @@ pub(crate) fn derive_function_surface(
         clauses.push(failure_clause(failure, domain)?);
     }
 
-    for (attr, attr_span) in attrs.iter().zip(&attr_spans) {
-        if let Attribute::Spec(spec) = attr {
-            let expected_name = group_name.as_deref().unwrap_or_default();
-            let expected_arity = clauses.first().map(|clause| clause.params.len()).unwrap_or_default();
-            if spec.name != expected_name {
-                return Err(QuotedSourceError::user(
-                    crate::diag::codes::PARSE_SPEC_NAME_MISMATCH,
-                    Some(*attr_span),
-                    format!("@spec name `{}` doesn't match function `{expected_name}`", spec.name),
-                ));
-            }
-            if spec.param_body_tokens.len() != expected_arity {
-                return Err(QuotedSourceError::user(
-                    crate::diag::codes::PARSE_SPEC_ARITY_MISMATCH,
-                    Some(*attr_span),
-                    format!(
-                        "@spec arity {} doesn't match function `{expected_name}/{expected_arity}`",
-                        spec.param_body_tokens.len()
-                    ),
-                ));
-            }
+    for (spec, spec_span) in specs.iter().zip(&spec_spans) {
+        let expected_name = group_name.as_deref().unwrap_or_default();
+        let expected_arity = clauses.first().map(|clause| clause.params.len()).unwrap_or_default();
+        if spec.name != expected_name {
+            return Err(QuotedSourceError::user(
+                crate::diag::codes::PARSE_SPEC_NAME_MISMATCH,
+                Some(*spec_span),
+                format!("@spec name `{}` doesn't match function `{expected_name}`", spec.name),
+            ));
+        }
+        if spec.param_body_tokens.len() != expected_arity {
+            return Err(QuotedSourceError::user(
+                crate::diag::codes::PARSE_SPEC_ARITY_MISMATCH,
+                Some(*spec_span),
+                format!(
+                    "@spec arity {} doesn't match function `{expected_name}/{expected_arity}`",
+                    spec.param_body_tokens.len()
+                ),
+            ));
         }
     }
 
@@ -275,14 +263,15 @@ pub(crate) fn derive_function_surface(
         variadic: false,
         extern_raises: None,
         extern_delivers: None,
+        extern_borrows: false,
         extern_projects: None,
         extern_reads: None,
-        attrs,
+        specs,
         span: group_span,
     })
 }
 
-fn decode_attribute(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Attribute, QuotedSourceError> {
+fn decode_spec(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<SpecDecl, QuotedSourceError> {
     let node = expect_ast_node(cursor, "function attribute", sources)?;
     let head = node.head.atom_name()?;
     let Some(value) = node.tail.list_iter().next().transpose()? else {
@@ -291,7 +280,7 @@ fn decode_attribute(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
         )));
     };
     match head.as_str() {
-        "@spec" => decode_spec_decl(&value, sources).map(Attribute::Spec),
+        "@spec" => decode_spec_decl(&value, sources),
         other => Err(QuotedSourceError::new(format!(
             "unsupported quoted function attribute `{other}`"
         ))),
@@ -300,7 +289,7 @@ fn decode_attribute(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
 
 fn decode_extern_fn(
     node: &QuotedAstNode,
-    attrs: Vec<Attribute>,
+    specs: Vec<SpecDecl>,
     sources: &SourceMap,
 ) -> Result<FunctionSurface, QuotedSourceError> {
     let Some((abi, details)) = node.tail.list_pair()? else {
@@ -339,6 +328,7 @@ fn decode_extern_fn(
         ),
         None => None,
     };
+    let extern_borrows = details.map_value("borrows")?.is_some();
     let extern_projects = match details.map_value("projects")? {
         Some(property) => Some(
             ProjectedProperty::from_name(property.atom_name()?.as_str()).ok_or_else(|| {
@@ -379,9 +369,10 @@ fn decode_extern_fn(
         variadic,
         extern_raises,
         extern_delivers,
+        extern_borrows,
         extern_projects,
         extern_reads,
-        attrs,
+        specs,
         span,
     })
 }
@@ -652,14 +643,12 @@ fn decode_named_expr(
         return decode_struct_expr(occurrences, args, span, sources);
     }
     if name == "%" && args.len() == 2 && is_struct_payload(&args[1], sources)? {
-        return Err(QuotedSourceError::user(
-            crate::diag::codes::PARSE_STRUCT_NAME,
-            Some(span),
-            format!(
-                "expected struct name to be a compile time atom or alias, got: {}",
-                struct_name_written(&args[0], sources)?
-            ),
-        ));
+        return Err(struct_name_refusal(
+            "expected struct name to be a compile time atom or alias",
+            &args[0],
+            span,
+            sources,
+        )?);
     }
     if let Some(op) = binop_from_name(&name)
         && args.len() == 2
@@ -725,6 +714,7 @@ fn decode_named_expr(
         ("quote", 1 | 2) if args.last().is_some_and(|last| quoted_do_entry(last).is_some()) => {
             decode_quote(occurrences, args, span, sources)
         }
+        (FRAGMENT_HEAD, 1) => decode_quoted(occurrences, QuoteForm::Fragment, args[0].clone(), span, sources),
         ("unquote", 1) => {
             let inner = decode_expr(occurrences, &args[0], Some(span), sources)?;
             Ok(Spanned::new(Expr::Unquote(Box::new(inner)), span))
@@ -800,15 +790,18 @@ pub(super) fn decode_pattern(
                 let right = decode_pattern(&args[1], Some(span), sources)?;
                 Ok(Spanned::new(Pattern::Both(Box::new(left), Box::new(right)), span))
             }
-            "^" => {
-                let Some(name) = pattern_var_name(&args[0], Some(span), sources)? else {
-                    return Err(QuotedSourceError::new("pinned pattern expects a variable"));
-                };
-                Ok(Spanned::new(Pattern::Pinned(name), span))
-            }
+            "^" => decode_pinned(&args[0], span, sources),
             "%{}" => decode_map_pattern(&args, span, sources),
             "%" if names_a_module(&args[0], sources)? => decode_struct_pattern(&args, span, sources),
             "%" if args.len() == 2 && is_struct_payload(&args[1], sources)? => {
+                if !binds_struct_name(&args[0], sources)? {
+                    return Err(struct_name_refusal(
+                        "expected struct name in a match to be a compile time atom, alias or a variable",
+                        &args[0],
+                        span,
+                        sources,
+                    )?);
+                }
                 decode_struct_binder_pattern(&args, span, sources)
             }
             "{}" => Ok(Spanned::new(
@@ -1014,15 +1007,17 @@ fn decode_with(
         if let Some(node) = binding.ast_node(sources)?
             && node_head_is_atom_named(&node, "<-")?
         {
-            let Some((pattern, expr)) = node.tail.list_pair()? else {
+            let Some((head, expr)) = node.tail.list_pair()? else {
                 return Err(QuotedSourceError::new(
                     "quoted `with` match binding expects pattern and expression",
                 ));
             };
-            bindings.push(WithBinding::Match(
-                decode_pattern(&pattern, Some(span), sources)?,
-                decode_expr(occurrences, &expr, Some(span), sources)?,
-            ));
+            let (pattern, guard) = decode_guarded_pattern(occurrences, &head, span, sources)?;
+            bindings.push(WithBinding::Match {
+                pattern,
+                guard: guard.map(Box::new),
+                expr: decode_expr(occurrences, &expr, Some(span), sources)?,
+            });
             continue;
         }
         bindings.push(WithBinding::Bare(decode_expr(
@@ -1313,7 +1308,7 @@ fn split_guarded_heads(
 
 /// What a rescue head says: the variable it binds, if any, and the
 /// exceptions it takes, each with the span of its name.
-type RescueHead = (Option<Spanned<Var>>, Vec<Spanned<ModuleName>>);
+type RescueHead = (Option<Spanned<Var>>, Vec<Spanned<ModuleTarget>>);
 
 /// The head of a rescue clause: `e`, `_`, `Alias`, `[A, B]`, `e in Alias` or
 /// `e in [A, B]`. Anything else is refused with Elixir's words and the head
@@ -1335,8 +1330,11 @@ fn decode_rescue_head(
     if cursor.is_list_like() {
         return Ok((
             None,
-            rescue_aliases(cursor, clause_span, sources)?.ok_or_else(|| invalid(clause_span))?,
+            rescue_exceptions(cursor, clause_span, sources)?.ok_or_else(|| invalid(clause_span))?,
         ));
+    }
+    if let Some(exception) = rescue_exception(cursor, clause_span, sources)? {
+        return Ok((None, vec![exception]));
     }
     let Some(node) = cursor.ast_node(sources)? else {
         return Err(invalid(clause_span));
@@ -1348,19 +1346,14 @@ fn decode_rescue_head(
             Vec::new(),
         ));
     }
-    if is_alias(cursor, sources)? {
-        return Ok((None, vec![rescue_alias(cursor, span, sources)?]));
-    }
     let Some((left, right)) = rescue_in_operands(&node)? else {
         return Err(invalid(span));
     };
     let binding = rescue_binding(&left, span, sources)?.ok_or_else(|| invalid(span))?;
     let exceptions = if right.is_list_like() {
-        rescue_aliases(&right, span, sources)?
-    } else if is_alias(&right, sources)? {
-        Some(vec![rescue_alias(&right, span, sources)?])
+        rescue_exceptions(&right, span, sources)?
     } else {
-        None
+        rescue_exception(&right, span, sources)?.map(|exception| vec![exception])
     };
     Ok((binding, exceptions.ok_or_else(|| invalid(span))?))
 }
@@ -1404,33 +1397,41 @@ fn rescue_binding(
     })
 }
 
-/// The aliases of a `[A, B]` rescue list; `None` when an item is not an alias.
-fn rescue_aliases(
+/// The exceptions of a `[A, B]` rescue list; `None` when an item names none.
+fn rescue_exceptions(
     cursor: &QuotedSourceCursor,
     clause_span: Span,
     sources: &SourceMap,
-) -> Result<Option<Vec<Spanned<ModuleName>>>, QuotedSourceError> {
-    let mut aliases = Vec::new();
+) -> Result<Option<Vec<Spanned<ModuleTarget>>>, QuotedSourceError> {
+    let mut exceptions = Vec::new();
     for item in cursor.list_items()? {
-        if !is_alias(&item, sources)? {
+        let Some(exception) = rescue_exception(&item, clause_span, sources)? else {
             return Ok(None);
-        }
-        aliases.push(rescue_alias(&item, clause_span, sources)?);
+        };
+        exceptions.push(exception);
     }
-    Ok((!aliases.is_empty()).then_some(aliases))
+    Ok((!exceptions.is_empty()).then_some(exceptions))
 }
 
-/// One rescued name with the span it was written at.
-fn rescue_alias(
+/// One rescued exception with the span it was written at: an alias, or the
+/// atom an alias became where the scope had moved past the definition's. An
+/// atom carries no span, so it takes the head's.
+fn rescue_exception(
     cursor: &QuotedSourceCursor,
-    clause_span: Span,
+    head_span: Span,
     sources: &SourceMap,
-) -> Result<Spanned<ModuleName>, QuotedSourceError> {
+) -> Result<Option<Spanned<ModuleTarget>>, QuotedSourceError> {
+    if let Some(module) = module_atom(cursor) {
+        return Ok(Some(Spanned::new(ModuleTarget::Exact(module), head_span)));
+    }
+    if !is_alias(cursor, sources)? {
+        return Ok(None);
+    }
     let node = expect_ast_node(cursor, "rescue alias", sources)?;
-    Ok(Spanned::new(
-        alias_from_args(&node.tail.list_items()?)?,
-        node.span.unwrap_or(clause_span),
-    ))
+    Ok(Some(Spanned::new(
+        ModuleTarget::Unresolved(alias_from_args(&node.tail.list_items()?)?),
+        node.span.unwrap_or(head_span),
+    )))
 }
 
 fn source_text(sources: &SourceMap, span: Span) -> String {
@@ -1451,7 +1452,33 @@ fn decode_lambda(
         .iter()
         .map(|clause| decode_lambda_clause(occurrences, clause, sources))
         .collect::<Result<Vec<_>, _>>()?;
+    require_one_arity(&clauses, span)?;
     Ok(Spanned::new(Expr::Lambda { occurrence, clauses }, span))
+}
+
+/// An anonymous function has one arity, so it has a first clause and every
+/// other clause takes as many arguments. Only a macro can build one with no
+/// clauses; the parser refuses it in source text.
+fn require_one_arity(clauses: &[LambdaClause], lambda: Span) -> Result<(), QuotedSourceError> {
+    let Some((first, rest)) = clauses.split_first() else {
+        return Err(QuotedSourceError::user(
+            crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION,
+            Some(lambda),
+            "an anonymous function needs at least one clause",
+        ));
+    };
+    let arity = first.params.len();
+    let Some(odd) = rest.iter().find(|clause| clause.params.len() != arity) else {
+        return Ok(());
+    };
+    Err(QuotedSourceError::user(
+        crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION,
+        Some(odd.span),
+        format!(
+            "cannot mix clauses with different arities in anonymous functions: the first clause takes {arity}, this one takes {}",
+            odd.params.len()
+        ),
+    ))
 }
 
 fn decode_quote(
@@ -1464,9 +1491,19 @@ fn decode_quote(
     let Some((_, body)) = entries.into_iter().find(|(key, _)| key == "do") else {
         return Err(QuotedSourceError::new("quoted `quote` is missing `do` body"));
     };
+    decode_quoted(occurrences, QuoteForm::Quote, body, span, sources)
+}
+
+fn decode_quoted(
+    occurrences: &mut LambdaOccurrences,
+    form: QuoteForm,
+    body: QuotedSourceCursor,
+    span: Span,
+    sources: &SourceMap,
+) -> Result<Spanned<Expr>, QuotedSourceError> {
     let mut splices = Vec::new();
     collect_quoted_splices(occurrences, &body, sources, &mut splices)?;
-    Ok(Spanned::new(Expr::Quote(body, splices), span))
+    Ok(Spanned::new(Expr::Quote(form, body, splices), span))
 }
 
 /// Every `unquote(e)` inside a quote's body, each decoded as an ordinary
@@ -1685,28 +1722,37 @@ fn decode_match_clause(
     if patterns.len() != 1 {
         return Err(QuotedSourceError::new("quoted match clause expects one pattern"));
     }
-    let (pattern, guard) = if let Some(when) = patterns[0].ast_node(sources)?
-        && node_head_is_atom_named(&when, "when")?
-    {
-        let args = when.tail.list_items()?;
-        if args.len() != 2 {
-            return Err(QuotedSourceError::new(
-                "quoted guarded clause expects pattern and guard",
-            ));
-        }
-        (
-            decode_pattern(&args[0], Some(span), sources)?,
-            Some(decode_expr(occurrences, &args[1], Some(span), sources)?),
-        )
-    } else {
-        (decode_pattern(&patterns[0], Some(span), sources)?, None)
-    };
+    let (pattern, guard) = decode_guarded_pattern(occurrences, &patterns[0], span, sources)?;
     Ok(MatchClause {
         pattern,
         guard,
         body: decode_expr(occurrences, &parts[1], Some(span), sources)?,
         span,
     })
+}
+
+/// One pattern and the guard it may carry: `pattern when guard`, as a clause
+/// of `case` or a `<-` of `with` writes it.
+fn decode_guarded_pattern(
+    occurrences: &mut LambdaOccurrences,
+    cursor: &QuotedSourceCursor,
+    span: Span,
+    sources: &SourceMap,
+) -> Result<(Spanned<Pattern>, Option<Spanned<Expr>>), QuotedSourceError> {
+    let when = match cursor.ast_node(sources)? {
+        Some(node) if node_head_is_atom_named(&node, "when")? => node,
+        _ => return Ok((decode_pattern(cursor, Some(span), sources)?, None)),
+    };
+    let args = when.tail.list_items()?;
+    if args.len() != 2 {
+        return Err(QuotedSourceError::new(
+            "quoted guarded clause expects pattern and guard",
+        ));
+    }
+    Ok((
+        decode_pattern(&args[0], Some(span), sources)?,
+        Some(decode_expr(occurrences, &args[1], Some(span), sources)?),
+    ))
 }
 
 fn decode_after_clause(
@@ -1829,21 +1875,38 @@ fn decode_struct_binder_pattern(
     Ok(Spanned::new(Pattern::Map(entries), span))
 }
 
-/// The variable a refused `%name{}` expression wrote, as Elixir prints it.
-fn struct_name_written(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<String, QuotedSourceError> {
-    let Some(node) = cursor.ast_node(sources)? else {
-        return Ok("_".to_string());
+/// Whether a pattern's struct name stands for whatever module the value has: a
+/// variable, `_` or a pin.
+fn binds_struct_name(name: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    let Some(node) = name.ast_node(sources)? else {
+        return Ok(false);
     };
-    if node_head_is_atom_named(&node, "^")? {
-        let pinned = node.tail.list_items()?;
-        if let [pinned] = pinned.as_slice() {
-            return Ok(format!("^{}", struct_name_written(pinned, sources)?));
-        }
+    Ok(!node.tail.is_list_like() || node_head_is_atom_named(&node, "^")?)
+}
+
+fn struct_name_refusal(
+    expected: &str,
+    name: &QuotedSourceCursor,
+    span: Span,
+    sources: &SourceMap,
+) -> Result<QuotedSourceError, QuotedSourceError> {
+    Ok(QuotedSourceError::user(
+        crate::diag::codes::PARSE_STRUCT_NAME,
+        Some(span),
+        format!("{expected}, got: {}", struct_name_written(name, sources)?),
+    ))
+}
+
+/// What a refused `%name{}` put in the name's place: a variable's name, a call
+/// as the source wrote it, or a literal as `inspect` prints it.
+fn struct_name_written(name: &QuotedSourceCursor, sources: &SourceMap) -> Result<String, QuotedSourceError> {
+    let Some(node) = name.ast_node(sources)? else {
+        return name.inspect();
+    };
+    if !node.tail.is_list_like() {
+        return Ok(node.head.atom_name()?.to_string());
     }
-    if node.tail.is_list_like() {
-        return Ok("_".to_string());
-    }
-    Ok(node.head.atom_name()?.to_string())
+    Ok(source_text(sources, node.span.unwrap_or(Span::DUMMY)))
 }
 
 /// The entries of a struct's `%{}` payload.
@@ -2192,20 +2255,33 @@ pub(super) fn decode_module_target(
     )))
 }
 
-/// A wildcard has no context to decode — it cannot be referenced again, so
-/// naming it `_` for an as-bind or pin site is always `Var::user`, never a
-/// macro's or sugar's own context.
-fn pattern_var_name(
-    cursor: &QuotedSourceCursor,
-    fallback_span: Option<Span>,
+/// The variable a pin names. Only a variable holds a value from before the
+/// match, so anything else after `^` is refused in Elixir's words, with the pin
+/// as the source wrote it: by now `__MODULE__` is the atom it stands for.
+fn decode_pinned(
+    operand: &QuotedSourceCursor,
+    pin: Span,
     sources: &SourceMap,
-) -> Result<Option<Var>, QuotedSourceError> {
-    let decoded = decode_pattern(cursor, fallback_span, sources)?;
-    Ok(match decoded.node {
-        Pattern::Var(var) => Some(var),
-        Pattern::Wildcard => Some(Var::user("_")),
-        _ => None,
-    })
+) -> Result<Spanned<Pattern>, QuotedSourceError> {
+    let names_a_variable = operand.ast_node(sources)?.is_some_and(|node| !node.tail.is_list_like());
+    let (span, message) = if names_a_variable {
+        let decoded = decode_pattern(operand, Some(pin), sources)?;
+        match decoded.node {
+            Pattern::Var(var) => return Ok(Spanned::new(Pattern::Pinned(var), pin)),
+            _ => (decoded.span, PINNED_UNDERSCORE.to_string()),
+        }
+    } else {
+        let written = source_text(sources, pin);
+        (
+            pin,
+            format!("invalid argument for unary operator ^, expected an existing variable, got: {written}"),
+        )
+    };
+    Err(QuotedSourceError::user(
+        crate::diag::codes::PARSE_INVALID_PIN,
+        Some(span),
+        message,
+    ))
 }
 
 fn quoted_type_expr_body(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<TypeExprBody, QuotedSourceError> {
@@ -2423,6 +2499,7 @@ pub(crate) fn decode_spec_decl(
     parser.expect_eof("end of @spec")?;
     Ok(SpecDecl {
         name,
+        item: 0,
         param_body_tokens,
         result_body_tokens: TypeExprBody(result_body_tokens),
         constraints,
@@ -2539,10 +2616,11 @@ fn decode_bit_size(
     if let Some(node) = cursor.ast_node(sources)?
         && !node.tail.is_list_like()
     {
-        return Ok(BitSize::Var(Var {
+        let variable = Var {
             name: node.head.atom_name()?.to_string(),
             context: decode_var_context(&node)?,
-        }));
+        };
+        return Ok(BitSize::Var(Spanned::new(variable, node.span.unwrap_or(error_span))));
     }
     if cursor.ast_node(sources)?.is_some() {
         return Ok(BitSize::Expr(Box::new(decode_standalone_expr(
@@ -2557,7 +2635,10 @@ fn decode_bit_size(
         // only ever a variable the user wrote. No producer in this compiler
         // emits a bitstring size this way today; a future one that does
         // still cannot mean anything but `User`.
-        fz_runtime::any_value::ValueKind::ATOM => Ok(BitSize::Var(Var::user(cursor.atom_name()?.to_string()))),
+        fz_runtime::any_value::ValueKind::ATOM => Ok(BitSize::Var(Spanned::new(
+            Var::user(cursor.atom_name()?.to_string()),
+            error_span,
+        ))),
         other => Err(QuotedSourceError::user(
             crate::diag::codes::PARSE_BITSTRING_BAD_SIZE,
             Some(error_span),

@@ -1,4 +1,3 @@
-use crate::fast_hash::HashMap;
 use std::collections::BTreeMap;
 use std::mem;
 use std::slice;
@@ -11,25 +10,6 @@ fn module_name(name: &str) -> ModuleName {
 use crate::DispatchDemand;
 use crate::finite_set::FiniteSet;
 use crate::predicate::{CallableShape, ListShape, ListShapes, Listing, RuntimeTypePredicate};
-
-#[test]
-fn exact_ground_union_rejects_mixed_brand_axes_and_open_variables() {
-    let mut types = Types::new();
-    let integer = types.int();
-    let binary = types.str_t();
-    let meters = types.mint_brand(integer, "Meters");
-    let text = types.mint_brand(binary, "Text");
-    assert!(
-        types.exact_ground_union([meters, text].into_iter()).is_none(),
-        "joining a brand axis separately would admit crossed brands and values"
-    );
-    let alpha = types.type_var(TypeVarId(0));
-    assert!(
-        types.exact_ground_union([integer, alpha].into_iter()).is_none(),
-        "a row factored with an open variable loses the original binder boundary"
-    );
-    assert!(types.exact_ground_union(std::iter::once(alpha)).is_none());
-}
 
 #[test]
 fn ty_is_an_integer_handle() {
@@ -279,7 +259,7 @@ fn impossible_map_returns_before_the_type_boundary() {
     );
     assert_eq!(
         t.value_at(&overwritten, &KeyAt::Exact(shadowed)),
-        Some(int),
+        int,
         "the last value for a duplicate map key remains its field type"
     );
 }
@@ -320,7 +300,7 @@ fn impossible_struct_returns_before_the_type_boundary() {
     );
     assert_eq!(
         t.value_at(&overwritten, &KeyAt::Exact(shadowed)),
-        Some(int),
+        int,
         "the last value for a duplicate struct field remains its field type"
     );
 }
@@ -780,7 +760,7 @@ fn runtime_type_predicate_projects_integer_kind() {
     assert_eq!(
         predicate,
         RuntimeTypePredicate {
-            ints: FiniteSet::any(),
+            ints: true,
             ..RuntimeTypePredicate::none()
         }
     );
@@ -798,7 +778,7 @@ fn a_c_pointer_reads_at_run_time_as_an_integer_word_and_nothing_wider() {
     assert_eq!(
         t.runtime_type_predicate(&pointer),
         RuntimeTypePredicate {
-            ints: FiniteSet::any(),
+            ints: true,
             opaques: FiniteSet::lit(BuiltinOpaque::CPointer),
             ..RuntimeTypePredicate::none()
         }
@@ -807,7 +787,7 @@ fn a_c_pointer_reads_at_run_time_as_an_integer_word_and_nothing_wider() {
     let pointer_or_atom = t.union(pointer, atom);
     let predicate = t.runtime_type_predicate(&pointer_or_atom);
     assert_eq!(predicate.lists, ListShapes::none(), "a pointer or an atom is no list");
-    assert!(!predicate.maps && predicate.atoms.is_any() && predicate.ints.is_any());
+    assert!(!predicate.maps && predicate.atoms.is_any() && predicate.ints);
     assert_eq!(t.runtime_complement(pointer), None);
 }
 
@@ -864,7 +844,7 @@ fn runtime_type_predicate_projects_tuple_positions_and_list_heads() {
     );
 
     assert!(
-        ints_ask.lists.is_exact() && ints_ask.lists.heads().len() == 1,
+        ints_ask.lists.is_exact() && ints_ask.lists.cells().len() == 1,
         "one head question per cons-admitting clause, which is what keeps the clauses correlated",
     );
 
@@ -912,6 +892,33 @@ fn runtime_type_predicate_projects_tuple_positions_and_list_heads() {
     );
 }
 
+/// A test reads a tuple's arity and not what was subtracted from it, so it
+/// admits every tuple of an arity that has any left. An arity with none left is
+/// refused.
+#[test]
+fn a_tuple_type_less_some_of_its_tuples_is_tested_by_the_arity_they_leave() {
+    let mut t = Types::new();
+    let (any, int) = (t.any(), t.int());
+    let key = MapKey::Atom("more".to_string());
+    let (more, less) = (t.map(&[(key, int)]), t.map(&[]));
+    let (any_pair, int_pair) = (t.tuple(&[any, any]), t.tuple(&[int, int]));
+    let (more_pair, less_pair) = (t.tuple(&[int, more]), t.tuple(&[int, less]));
+    let triple = t.tuple(&[any, any, any]);
+    for (whole, gone) in [(any_pair, int_pair), (less_pair, more_pair)] {
+        let left = t.difference(whole, gone);
+        assert!(!t.is_empty(&left));
+        let test = t.runtime_type_predicate(&left);
+        assert!(test.overlaps(&test), "{} passes its own test", t.display(&left));
+        assert!(test.overlaps(&t.runtime_type_predicate(&gone)));
+        assert!(!test.overlaps(&t.runtime_type_predicate(&triple)));
+    }
+    let not_a_pair = t.difference(any, any_pair);
+    let not_an_int_pair = t.difference(any, int_pair);
+    let admits_pairs = |t: &Types, ty: &Ty| t.runtime_type_predicate(ty).tuples.arities().contains(&2);
+    assert!(!admits_pairs(&t, &not_a_pair));
+    assert!(admits_pairs(&t, &not_an_int_pair));
+}
+
 /// The exact tuple arity is read from the type's axes, and it is the arity the
 /// runtime predicate names when that predicate admits tuples of one arity and
 /// nothing else.
@@ -922,8 +929,8 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
         let mut arities = predicate.tuples.arities().finite_elems()?;
         let arity = arities.next()?;
         (arities.next().is_none()
-            && predicate.ints.is_none()
-            && predicate.floats.is_none()
+            && !predicate.ints
+            && !predicate.floats
             && predicate.atoms.is_none()
             && predicate.lists.shapes().is_none()
             && predicate.named_structs.is_none()
@@ -1118,6 +1125,30 @@ fn runtime_type_predicate_preserves_typed_struct_exclusions_without_narrowing_ge
     );
 }
 
+/// A closed struct holds its declared fields and `__struct__` and nothing
+/// else: it is one of the maps the open struct of the same fields describes,
+/// and no map that holds another key is one of it.
+#[test]
+fn a_closed_struct_holds_exactly_its_declared_fields() {
+    let mut t = Types::new();
+    let int = t.int();
+    let any = t.any();
+    let pt = module_name("Pkg.Pt");
+    let fields = [(MapKey::Atom("x".to_string()), int)];
+    let closed = t.closed_struct_map(&pt, &fields);
+    let open = t.struct_map(&pt, &fields);
+    assert!(t.is_subtype(&closed, &open), "a closed %Pt{{}} is a %Pt{{}}");
+    assert!(!t.is_subtype(&open, &closed), "an open %Pt{{}} may hold another key");
+    let holds_z = t.map(&[(MapKey::Atom("z".to_string()), any)]);
+    assert!(t.is_disjoint(&closed, &holds_z), "a closed %Pt{{}} never holds :z");
+    assert!(!t.is_disjoint(&open, &holds_z), "an open %Pt{{}} may hold :z");
+    assert_eq!(
+        t.struct_modules([closed]),
+        [pt].into_iter().collect(),
+        "a closed struct still names its module"
+    );
+}
+
 /// A struct is a map whose `__struct__` field is its module's atom, so two
 /// structs differ exactly when those atoms do.
 #[test]
@@ -1198,6 +1229,34 @@ fn a_type_names_its_one_struct_only_when_every_value_is_that_struct() {
 }
 
 #[test]
+fn the_maps_naming_a_module_are_its_structs_whatever_fields_they_hold() {
+    let mut t = Types::new();
+    let key = |name: &str| MapKey::Atom(name.to_string());
+    let point = ModuleName::from_segments(vec!["Point".into()]);
+    let size = ModuleName::from_segments(vec!["Size".into()]);
+    let int = t.int();
+    let a_point = t.struct_map(&point, &[(key("x"), int)]);
+    let a_size = t.struct_map(&size, &[(key("w"), int)]);
+    let either = t.union(a_point, a_size);
+    let point_atom = t.atom_lit(&point.atom_name());
+    let points = t.maps_naming(point_atom);
+
+    let own = t.intersect(either, points);
+    assert!(
+        t.is_equivalent(&own, &a_point),
+        "of Point | Size, only the Point names Point"
+    );
+    let other = t.intersect(a_size, points);
+    assert!(t.is_empty(&other), "a Size never names Point");
+    let plain = t.map(&[(key("x"), int)]);
+    let plain_point = t.intersect(plain, points);
+    assert!(
+        !t.is_empty(&plain_point),
+        "a map that writes the key by hand names the module too"
+    );
+}
+
+#[test]
 fn listed_structs_names_each_struct_a_type_can_be() {
     let mut t = Types::new();
     let key = |name: &str| MapKey::Atom(name.to_string());
@@ -1250,7 +1309,7 @@ fn replacing_the_module_of_a_struct_names_the_new_module() {
     );
     assert_eq!(
         t.value_at(&renamed, &KeyAt::Exact(key("x"))),
-        Some(int),
+        int,
         "and keeps its fields"
     );
 
@@ -1345,11 +1404,11 @@ fn a_struct_is_a_map_and_a_map_literal_is_not_a_struct() {
     let joined = t.union(foo, literal);
     let without_literal = t.difference(joined, literal);
     assert!(t.is_equivalent(&without_literal, &foo));
-    assert_eq!(t.value_at(&foo, &KeyAt::Exact(key)), Some(int));
+    assert_eq!(t.value_at(&foo, &KeyAt::Exact(key)), int);
 
     let extra = MapKey::Atom("extra".to_string());
     let refined = t.refine_map_field(&foo, &extra, &int);
-    assert_eq!(t.value_at(&refined, &KeyAt::Exact(extra.clone())), Some(int));
+    assert_eq!(t.value_at(&refined, &KeyAt::Exact(extra.clone())), int);
     assert_eq!(
         t.struct_modules([refined]),
         [module_name("Pkg.Foo")].into_iter().collect(),
@@ -1369,6 +1428,144 @@ fn a_struct_is_a_map_and_a_map_literal_is_not_a_struct() {
         Some(module_name("Pkg.Foo")),
         "a literal given a module names it"
     );
+}
+
+/// `A ∧ ¬N = A` when no value of `A` is in `N`, and a negative another one
+/// already covers is dropped: an open map known to be no struct excludes every
+/// struct, so taking a `Range` away from it removes nothing, and the result is
+/// that map's own id rather than a second spelling of it.
+#[test]
+fn a_map_difference_whose_operands_are_disjoint_is_its_left_operand() {
+    let mut t = Types::new();
+    let int = t.int();
+    let a = t.atom_lit("a");
+    let exact = t.map(&[(MapKey::Int(1), a)]);
+    let plain_map = t.plain_map();
+    let plain = t.intersect(exact, plain_map);
+    let range = t.struct_map(
+        &module_name("Range"),
+        &[
+            (MapKey::Atom("first".to_string()), int),
+            (MapKey::Atom("last".to_string()), int),
+            (MapKey::Atom("step".to_string()), int),
+        ],
+    );
+    assert!(
+        t.is_disjoint(&plain, &range),
+        "every Range names a module and no plain map does"
+    );
+
+    let without_range = t.difference(plain, range);
+
+    assert!(
+        t.is_subtype(&plain, &without_range),
+        "the plain map's own values are all still there"
+    );
+    assert_eq!(
+        t.display(&without_range),
+        t.display(&plain),
+        "nothing subtracted is written"
+    );
+    assert_eq!(without_range, plain, "one type, one id");
+}
+
+/// The same rule on tuples, and through a negative another negative already
+/// covers: `{int, int}` holds no pair of atoms, and every tuple outside
+/// `{atom, any}` is outside `{:a, int}` too.
+#[test]
+fn a_negative_its_clause_is_already_disjoint_from_is_dropped_on_the_tuple_axis() {
+    let mut t = Types::new();
+    let (int, atom, any) = (t.int(), t.atom(), t.any());
+    let a = t.atom_lit("a");
+
+    let int_pair = t.tuple(&[int, int]);
+    let atom_pair = t.tuple(&[atom, atom]);
+    assert_eq!(
+        t.difference(int_pair, atom_pair),
+        int_pair,
+        "no pair of ints is a pair of atoms"
+    );
+
+    let any_pair = t.tuple(&[any, any]);
+    let atom_first = t.tuple(&[atom, any]);
+    let not_atom_first = t.difference(any_pair, atom_first);
+    let a_then_int = t.tuple(&[a, int]);
+    assert_eq!(
+        t.difference(not_atom_first, a_then_int),
+        not_atom_first,
+        "a pair whose first is no atom never starts with :a"
+    );
+}
+
+/// Within maps whose `k` is an int or an atom, `%{k: int}` and `%{k: int |
+/// float}` take the same maps away, so each makes the other idle. Which one
+/// stays is a function of the clause, not of the order they were subtracted
+/// in.
+#[test]
+fn of_two_negatives_that_take_the_same_away_one_stays_whatever_the_order() {
+    let mut t = Types::new();
+    let (int, atom, float) = (t.int(), t.atom(), t.float());
+    let k = MapKey::Atom("k".to_string());
+    let int_or_atom = t.union(int, atom);
+    let int_or_float = t.union(int, float);
+    let either = t.map(&[(k.clone(), int_or_atom)]);
+    let int_at_k = t.map(&[(k.clone(), int)]);
+    let number_at_k = t.map(&[(k.clone(), int_or_float)]);
+
+    let int_first = t.difference(either, int_at_k);
+    let int_first = t.difference(int_first, number_at_k);
+    let number_first = t.difference(either, number_at_k);
+    let number_first = t.difference(number_first, int_at_k);
+
+    let atom_at_k = t.map(&[(k, atom)]);
+    assert!(t.is_equivalent(&int_first, &atom_at_k), "{}", t.display(&int_first));
+    assert_eq!(
+        int_first,
+        number_first,
+        "two orders, one survivor: {} | {}",
+        t.display(&int_first),
+        t.display(&number_first)
+    );
+}
+
+/// A variable is read as disjoint from every other value only until it is
+/// substituted, so a negative is idle only in a clause that names none:
+/// `{α, int} \ {int, int}` is empty once `α` is `int`, not `{int, int}`.
+#[test]
+fn a_clause_that_names_a_variable_keeps_its_negatives() {
+    let mut t = Types::new();
+    let int = t.int();
+    let alpha = t.type_var(TypeVarId(0));
+    let open_pair = t.tuple(&[alpha, int]);
+    let int_pair = t.tuple(&[int, int]);
+    let without_int_pairs = t.difference(open_pair, int_pair);
+
+    let alpha_is_int = Sigma::from_iter([(TypeVarId(0), int)]);
+    let instantiated = t.instantiate(&without_int_pairs, &alpha_is_int);
+    assert!(
+        t.is_empty(&instantiated),
+        "a pair of ints less every pair of ints is nothing: {}",
+        t.display(&instantiated)
+    );
+}
+
+/// A clause rid of a negative that took nothing away is a plain rectangle, and
+/// the tuple axis carves plain rectangles into one form: so the union below is
+/// the one pair it denotes, whichever way it was reached.
+#[test]
+fn a_clause_rid_of_an_idle_negative_is_carved_with_its_siblings() {
+    let mut t = Types::new();
+    let (int, atom) = (t.int(), t.atom());
+    let int_pair = t.tuple(&[int, int]);
+    let atom_pair = t.tuple(&[atom, atom]);
+    let int_then_atom = t.tuple(&[int, atom]);
+    let written_with_idle_negative = t.difference(int_pair, atom_pair);
+    let joined = t.union(written_with_idle_negative, int_then_atom);
+
+    let int_or_atom = t.union(int, atom);
+    let carved = t.tuple(&[int, int_or_atom]);
+    assert!(t.is_equivalent(&joined, &carved));
+    assert_eq!(joined, carved, "one union of pairs, one carving, one id");
 }
 
 /// A subtracted shape that allows every value at a key, present or absent,
@@ -1397,10 +1594,10 @@ fn giving_a_key_a_value_keeps_a_subtracted_shape_that_allows_every_value_there_h
         let j_holds_a = t.map_literal_of_entries(&[entry(&k, true, every_value), entry(&j, false, a)]);
         let j_holds_b = t.difference(line, j_holds_a);
         let with_k = t.refine_map_field(&j_holds_b, &k, &int);
-        assert_eq!(t.value_at(&with_k, &KeyAt::Exact(k.clone())), Some(int));
+        assert_eq!(t.value_at(&with_k, &KeyAt::Exact(k.clone())), int);
         assert_eq!(
             t.value_at(&with_k, &KeyAt::Exact(j.clone())),
-            Some(b),
+            b,
             "the maps whose j holds a stay subtracted"
         );
     }
@@ -1417,7 +1614,7 @@ fn semantic_struct_envelopes_keep_projectable_fields_and_predicate_envelopes_kee
     let nested = t.tuple(&[record]);
     let semantic = t.runtime_envelope(nested);
     let semantic_record = t.tuple_field_type(&semantic, 0);
-    let semantic_fields = t.value_at(&semantic_record, &KeyAt::Exact(key.clone())).unwrap();
+    let semantic_fields = t.value_at(&semantic_record, &KeyAt::Exact(key.clone()));
     assert_eq!(t.tuple_field_type(&semantic_fields, 0), hit);
     let any = t.any();
     assert_eq!(
@@ -1427,7 +1624,7 @@ fn semantic_struct_envelopes_keep_projectable_fields_and_predicate_envelopes_kee
     );
     let predicate = t.runtime_type_test_envelope(nested);
     let predicate_record = t.tuple_field_type(&predicate, 0);
-    assert_eq!(t.value_at(&predicate_record, &KeyAt::Exact(key.clone())), Some(any));
+    assert_eq!(t.value_at(&predicate_record, &KeyAt::Exact(key.clone())), any);
     assert_eq!(
         t.runtime_type_predicate(&semantic),
         t.runtime_type_predicate(&predicate),
@@ -1460,13 +1657,13 @@ fn substitution_descends_only_through_equal_record_tags() {
     let foo_witness = t.struct_map(&module_name("Pkg.Foo"), &[(key.clone(), int)]);
     let other_witness = t.struct_map(&module_name("Pkg.Bar"), &[(key, int)]);
 
-    let mut sigma = HashMap::default();
+    let mut sigma = Sigma::default();
     t.collect_instantiation_subst(&foo_pattern, &foo_witness, &mut sigma);
     assert_eq!(sigma.get(&TypeVarId(0)), Some(&int));
     let instantiated = t.instantiate(&foo_pattern, &sigma);
     assert!(t.is_equivalent(&instantiated, &foo_witness));
 
-    let mut mismatched = HashMap::default();
+    let mut mismatched = Sigma::default();
     t.collect_instantiation_subst(&foo_pattern, &other_witness, &mut mismatched);
     assert!(
         mismatched.is_empty(),
@@ -1528,6 +1725,32 @@ fn the_envelope_and_the_predicate_agree_on_a_callable_clause() {
         direct, through_envelope,
         "projecting a clause and projecting its envelope must reach the same callable axis",
     );
+    assert_eq!(
+        t.runtime_type_question(both),
+        t.runtime_type_predicate(&enveloped),
+        "a question asked once asks what the plan's test asks",
+    );
+}
+
+/// Taking one function away from another leaves the first, and its test still
+/// names it. Taking one away from every function names none.
+#[test]
+fn a_closure_less_another_is_still_that_closure() {
+    let mut t = Types::new();
+    let (f, g) = (
+        t.closure_lit(ClosureTarget(1), Vec::new(), 1),
+        t.closure_lit(ClosureTarget(2), Vec::new(), 1),
+    );
+    let either = t.union(f, g);
+    let left = t.difference(either, g);
+    let asked = |t: &mut Types, ty: Ty| {
+        let observable = t.runtime_type_test_envelope(ty);
+        t.runtime_type_predicate(&observable)
+    };
+    assert_eq!(asked(&mut t, left), asked(&mut t, f));
+    let any = t.any();
+    let open = t.difference(any, g);
+    assert!(asked(&mut t, open).overlaps(&asked(&mut t, g)));
 }
 
 /// A construction is a function at one capture layout, and a capture's literal
@@ -1937,52 +2160,6 @@ macro_rules! key_helper_conformance_tests {
             }
 
             #[test]
-            fn key_subsumes_with_binds_pure_vars() {
-                let mut t = $ctor;
-                let mut sigma = HashMap::default();
-                let int = t.int();
-                let alpha = t.type_var(TypeVarId(0));
-                assert!(t.key_subsumes_with(&int, &alpha, &mut sigma));
-                assert_eq!(sigma.get(&TypeVarId(0)), Some(&int));
-            }
-
-            #[test]
-            fn key_list_subsumes_threads_one_substitution_across_positions() {
-                let mut t = $ctor;
-                let int = t.int();
-                let atom = t.atom();
-                let alpha = t.type_var(TypeVarId(0));
-                let beta = t.type_var(TypeVarId(1));
-
-                // Distinct template vars are instantiated by any ground pair.
-                assert!(t.key_list_subsumes(&[int, atom], &[alpha, beta]));
-                // A recurring template var binds once and must agree everywhere:
-                // `[α, α]` is instantiated only when both positions match.
-                assert!(t.key_list_subsumes(&[int, int], &[alpha, alpha]));
-                assert!(
-                    !t.key_list_subsumes(&[int, atom], &[alpha, alpha]),
-                    "a recurring template var must not accept disagreeing positions",
-                );
-                // A ground template names one runtime shape — only itself instantiates it.
-                assert!(t.key_list_subsumes(&[int, atom], &[int, atom]));
-                assert!(!t.key_list_subsumes(&[atom, int], &[int, atom]));
-                // Arity must match.
-                assert!(!t.key_list_subsumes(&[int], &[alpha, beta]));
-            }
-
-            #[test]
-            fn key_subsumes_with_leaves_sigma_empty_for_non_pure_var_keys() {
-                let mut t = $ctor;
-                let mut sigma = HashMap::default();
-                let int = t.int();
-                let alpha = t.type_var(TypeVarId(0));
-                let int_top = t.int();
-                let union_key = t.union(int_top, alpha);
-                assert!(t.key_subsumes_with(&int, &union_key, &mut sigma));
-                assert!(sigma.is_empty());
-            }
-
-            #[test]
             fn key_is_strictly_more_specific_recognizes_strict_subtype_keys() {
                 let mut t = $ctor;
                 let atom = t.atom();
@@ -2039,15 +2216,15 @@ macro_rules! seam_helper_conformance_tests {
             }
 
             #[test]
-            fn list_element_type_defaults_to_any_without_list_axis() {
+            fn a_type_with_no_list_in_it_has_no_list_elements() {
                 let mut t = $ctor;
                 let int = t.int();
                 let projected = t.list_element_type(&int);
-                assert!(t.is_top(&projected));
+                assert!(t.is_empty(&projected));
             }
 
             #[test]
-            fn has_list_shape_distinguishes_list_axis_from_runtime_projection_fallback() {
+            fn has_list_shape_says_whether_a_list_is_a_member() {
                 let mut t = $ctor;
                 let int = t.int();
                 let list = t.list(int.clone());
@@ -2073,16 +2250,16 @@ macro_rules! seam_helper_conformance_tests {
                 let mut t = $ctor;
                 let any = t.any();
                 let projected = t.list_element_type(&any);
-                assert!(t.is_top(&projected));
+                assert!(t.is_equivalent(&projected, &any));
             }
 
             #[test]
-            fn tuple_projections_fall_back_to_any() {
+            fn a_type_with_no_tuple_in_it_has_no_tuple_fields() {
                 let mut t = $ctor;
                 let int = t.int();
                 let comps = t.tuple_projections(&int, 2);
                 assert_eq!(comps.len(), 2);
-                assert!(comps.iter().all(|ty| t.is_top(ty)));
+                assert!(comps.iter().all(|ty| t.is_empty(ty)));
             }
 
             #[test]
@@ -2168,7 +2345,7 @@ macro_rules! seam_helper_conformance_tests {
                 let map = t.map(&[(MapKey::Atom("ok".to_string()), forty_two.clone())]);
                 let field = t
                     .value_at(&map, &KeyAt::Exact(MapKey::Atom("ok".to_string())))
-                    .expect("known field");
+                    ;
                 assert!(t.is_equivalent(&field, &forty_two));
             }
 
@@ -2188,7 +2365,7 @@ macro_rules! seam_helper_conformance_tests {
                 assert!(!miss(&mut t, either, "a"), "both shapes have a");
                 assert!(miss(&mut t, either, "b"), "one shape lacks b");
                 assert!(miss(&mut t, any_map, "a"), "an arbitrary map proves nothing");
-                assert!(miss(&mut t, int, "a"), "a non-map has no keys");
+                assert!(!miss(&mut t, int, "a"), "a non-map answers no read, so it has nothing to miss");
             }
 
             #[test]
@@ -2199,7 +2376,7 @@ macro_rules! seam_helper_conformance_tests {
                 let refined = t.refine_map_field(&map, &MapKey::Atom("n".to_string()), &value);
                 let field = t
                     .value_at(&refined, &KeyAt::Exact(MapKey::Atom("n".to_string())))
-                    .expect("refined field");
+                    ;
                 assert!(t.is_subtype(&value, &field));
                 assert!(!t.is_empty(&field));
             }
@@ -2322,15 +2499,15 @@ macro_rules! semantic_helper_conformance_tests {
                 let mut t = $ctor;
                 let any = t.any();
                 let got = t.arrow_join_return(&any);
-                assert!(t.is_top(&got));
+                assert!(t.is_equivalent(&got, &any));
             }
 
             #[test]
             fn arrow_join_return_empty_is_any() {
                 let mut t = $ctor;
-                let int = t.int();
+                let (int, any) = (t.int(), t.any());
                 let got = t.arrow_join_return(&int);
-                assert!(t.is_top(&got));
+                assert!(t.is_equivalent(&got, &any));
             }
 
             #[test]
@@ -2424,7 +2601,7 @@ macro_rules! semantic_helper_conformance_tests {
                 let mut t = $ctor;
                 let pattern = t.type_var(TypeVarId(0));
                 let witness = t.int();
-                let mut sigma = HashMap::default();
+                let mut sigma = Sigma::default();
                 t.collect_instantiation_subst(&pattern, &witness, &mut sigma);
                 assert_eq!(sigma.len(), 1);
                 assert!(t.is_equivalent(&sigma[&TypeVarId(0)], &witness));
@@ -2435,7 +2612,7 @@ macro_rules! semantic_helper_conformance_tests {
                 let mut t = $ctor;
                 let pattern = t.int();
                 let witness = t.int();
-                let mut sigma = HashMap::default();
+                let mut sigma = Sigma::default();
                 t.collect_instantiation_subst(&pattern, &witness, &mut sigma);
                 assert!(sigma.is_empty());
             }
@@ -2446,7 +2623,7 @@ macro_rules! semantic_helper_conformance_tests {
                 let pat_arg = t.type_var(TypeVarId(0));
                 let pat_ret = t.type_var(TypeVarId(0));
                 let witness = t.int();
-                let mut sigma = HashMap::default();
+                let mut sigma = Sigma::default();
                 t.collect_instantiation_subst(&pat_arg, &witness, &mut sigma);
                 let resolved_ret = t.instantiate(&pat_ret, &sigma);
                 assert!(t.is_equivalent(&resolved_ret, &witness));
@@ -2459,7 +2636,7 @@ macro_rules! semantic_helper_conformance_tests {
                 let beta = t.type_var(TypeVarId(1));
                 let int = t.int();
                 let bool_t = t.bool();
-                let mut sigma = HashMap::default();
+                let mut sigma = Sigma::default();
                 t.collect_instantiation_subst(&alpha, &int, &mut sigma);
                 t.collect_instantiation_subst(&beta, &bool_t, &mut sigma);
                 assert_eq!(sigma.len(), 2);
@@ -2956,7 +3133,7 @@ macro_rules! closure_helper_conformance_tests {
             }
 
             #[test]
-            fn callable_value_clauses_apply_surface_to_closure_vars() {
+            fn a_surface_met_with_a_closure_specializes_its_vars() {
                 let mut t = $ctor;
                 let closure = t.fn_ref_lit(ClosureTarget(3), 1);
                 let int = t.int();
@@ -2964,7 +3141,7 @@ macro_rules! closure_helper_conformance_tests {
                 let surface = t.arrow(&[int], nil);
                 let refined = t.intersect(closure, surface);
                 let clauses = t
-                    .callable_value_clauses(&refined)
+                    .callable_clauses(&refined)
                     .expect("refined callable should expose value clauses");
                 assert_eq!(clauses.len(), 1);
                 let clause = &clauses[0];
@@ -2973,38 +3150,32 @@ macro_rules! closure_helper_conformance_tests {
                 assert!(t.is_nil(&clause.ret), "the surface should specialize the closure return");
             }
 
-            /// Construction and read are ONE specialization.
-            ///
-            /// A literal and the surface it is viewed at meet in two places: a
-            /// `Types::intersect` folds the surface into the literal's clause,
-            /// and `callable_value_clauses` views a literal through a surface
-            /// clause standing beside it in a union. Both ask the same question
-            /// -- what does this callable's own arrow look like once the
-            /// surface's witnesses are substituted through it -- so they report
-            /// one shape, and a second implementation of it could drift.
+            /// A meet and a union of a literal and a surface are different
+            /// value sets, and the clauses say so. The meet is the literal AND
+            /// answers to the surface, so its one clause is the literal seen
+            /// through it. The union is the literal OR another function, so the
+            /// literal reads as it was minted and the surface beside it as a
+            /// function of its own.
             #[test]
-            fn meeting_a_surface_and_reading_through_one_report_one_shape() {
+            fn a_surface_met_specializes_a_literal_and_a_surface_beside_it_does_not() {
                 let mut t = $ctor;
                 let closure = t.fn_ref_lit(ClosureTarget(3), 1);
                 let int = t.int();
                 let nil = t.nil();
                 let surface = t.arrow(&[int], nil);
+                let minted = t.callable_clauses(&closure).expect("a literal is callable");
 
                 let met = t.intersect(closure, surface);
-                let met = t.callable_value_clauses(&met).expect("the meet stays callable");
+                let met = t.callable_clauses(&met).expect("the meet stays callable");
+                assert_eq!(met.len(), 1);
+                assert!(met[0].closure.is_some() && t.is_integer(&met[0].args[0]) && t.is_nil(&met[0].ret));
 
                 let beside = t.union(closure, surface);
-                let read = t.callable_value_clauses(&beside).expect("the union stays callable");
-                let read: Vec<_> = read.into_iter().filter(|clause| clause.closure.is_some()).collect();
-
-                assert_eq!(met.len(), 1);
-                assert_eq!(read.len(), 1, "one literal viewed through one surface is one clause");
-                assert_eq!(
-                    (met[0].args.clone(), met[0].ret),
-                    (read[0].args.clone(), read[0].ret),
-                    "the meet and the read specialize the literal the same way",
-                );
-                assert!(t.is_integer(&read[0].args[0]) && t.is_nil(&read[0].ret));
+                let read = t.callable_clauses(&beside).expect("the union stays callable");
+                let (named, unnamed): (Vec<_>, Vec<_>) = read.into_iter().partition(|clause| clause.closure.is_some());
+                assert_eq!(named, minted, "the literal beside a surface is read as minted");
+                assert_eq!(unnamed.len(), 1, "the surface beside a literal is a function of its own");
+                assert!(t.is_integer(&unnamed[0].args[0]) && t.is_nil(&unnamed[0].ret));
             }
 
             #[test]
@@ -3020,7 +3191,7 @@ macro_rules! closure_helper_conformance_tests {
                 let b = t.intersect(fn_ref, two_surface);
                 let widened = t.refine_widen(&a, &b);
                 let clauses = t
-                    .callable_value_clauses(&widened)
+                    .callable_clauses(&widened)
                     .expect("same-target fn-ref widen should stay callable");
                 assert_eq!(clauses.len(), 1);
                 let clause = &clauses[0];
@@ -3768,9 +3939,8 @@ mod smoke {
     fn smoke_top_bottom(t: &mut Types) {
         let top = t.any();
         let bot = t.none();
-        assert!(t.is_top(&top));
         assert!(t.is_empty(&bot));
-        assert!(!t.is_top(&bot));
+        assert!(!t.is_equivalent(&bot, &top));
         assert!(!t.is_empty(&top));
     }
 
@@ -3829,7 +3999,6 @@ mod smoke {
         assert!(t.is_atom_type(&bool_t));
         assert!(t.is_atom_type(&atom));
         assert!(!t.is_atom_type(&int));
-        assert!(t.is_top(&top));
         assert!(t.is_empty(&bot));
     }
 
@@ -4202,7 +4371,7 @@ mod clause_absorption {
         let every_resource = t.resource(any);
         assert!(t.descr(&every_resource).resources.iter().all(Conj::is_top));
         assert_eq!(t.display(&every_resource), "resource(any)");
-        assert_eq!(t.resource_payload_type(&every_resource), Some(any));
+        assert_eq!(t.resource_payload_type(&every_resource), any);
 
         // A single positive clause on the other two axes is never their top:
         // a positive tuple sig fixes an arity and a positive map sig fixes a
@@ -4723,7 +4892,7 @@ mod brand_lattice_law {
         let domain = t.arrow(&[var], nil);
         let expected = t.arrow(&[none], nil);
 
-        let read = t.clause_domain_envelope(domain, &HashMap::default());
+        let read = t.clause_domain_envelope(domain, &Sigma::default());
 
         assert_eq!(read, expected, "got {}", t.display(&read));
         let int_to_nil = t.arrow(&[int], nil);
@@ -4742,8 +4911,8 @@ mod brand_lattice_law {
         let pair = t.tuple(&[int, var]);
         let identity = t.arrow(&[var], var);
 
-        let pair_read = t.clause_domain_envelope(pair, &HashMap::default());
-        let identity_read = t.clause_domain_envelope(identity, &HashMap::default());
+        let pair_read = t.clause_domain_envelope(pair, &Sigma::default());
+        let identity_read = t.clause_domain_envelope(identity, &Sigma::default());
 
         assert_eq!(pair_read, t.tuple(&[int, any]));
         assert_eq!(identity_read, t.arrow(&[none], any));
@@ -4784,7 +4953,7 @@ mod brand_lattice_law {
         let param = t.tuple(&[int, var]);
         let arg = t.tuple(&[meters, int]);
 
-        let outcome = t.match_arrow(&[param], &var, &HashMap::default(), &[arg]);
+        let outcome = t.match_arrow(&[param], &var, &BTreeMap::new(), &[arg]);
         let ArrowMatch::Known { result, .. } = outcome else {
             panic!("expected Known for {{Meters, int}} at ({{int, a}}) :: a, got {outcome:?}");
         };
@@ -5602,7 +5771,7 @@ fn a_struct_type_answers_its_module_atom_for_the_struct_key() {
     let module_atom = t.atom_lit("Elixir.Geo.Pt");
     assert_eq!(
         t.value_at(&point, &KeyAt::Exact(module_key.clone())),
-        Some(module_atom),
+        module_atom,
         "the struct's module is the singleton atom an alias in value position has"
     );
     let any_or_nil = {
@@ -5612,7 +5781,7 @@ fn a_struct_type_answers_its_module_atom_for_the_struct_key() {
     };
     assert_eq!(
         t.value_at(&plain, &KeyAt::Exact(module_key)),
-        Some(any_or_nil),
+        any_or_nil,
         "a plain map's absent key stays unconstrained"
     );
 }
@@ -6283,7 +6452,7 @@ mod terminators {
         assert!(t.is_subtype(&improper, &any_list), "but it is a list");
         assert_eq!(t.list_element_type(&improper), int);
         assert_eq!(t.list_terminator_type(&improper), end);
-        assert_eq!(t.display(&improper), "[int | :end]");
+        assert_eq!(t.display(&improper), "[int, ... | :end]", "a cons cell is never empty");
     }
 
     #[test]
@@ -6488,13 +6657,14 @@ mod terminators {
     }
 }
 
-// Every map literal carries `not(%{__struct__ => atom})`, so a union of n map literals negates to 2^n clauses
-// unless the intersection drops the clauses another clause covers. Sixteen members finish at once, and each
+// Every open map known to be no struct carries `not(%{__struct__ => atom})`, so a union of n of them negates to
+// 2^n clauses unless the intersection drops the clauses another clause covers. Sixteen members finish at once, and each
 // stays its own clause: they differ in a field, so none covers another.
 // The 2^n clause count itself is pinned in dnf_test.rs; this test keeps the union exact end to end.
 #[test]
 fn a_union_of_sixteen_four_field_maps_interns_as_sixteen_clauses() {
     let mut t = Types::new();
+    let plain_map = t.plain_map();
     let (low, high) = (t.atom_lit("a"), t.atom_lit("b"));
     let mut union = t.none();
     for member in 0..16usize {
@@ -6506,7 +6676,8 @@ fn a_union_of_sixteen_four_field_maps_interns_as_sixteen_clauses() {
                 )
             })
             .collect();
-        let map = t.map_literal(&fields);
+        let open = t.map(&fields);
+        let map = t.intersect(open, plain_map);
         union = t.union(union, map);
     }
     let any = t.any();
@@ -6639,7 +6810,7 @@ fn a_kind_of_key_reads_what_the_map_clauses_wrote() {
             };
             assert_eq!(
                 t.map_slot_ty(&ty, &MapTypeKey::Domain(domain)),
-                Some(expected),
+                expected,
                 "{name}: the {domain:?} kind holds what the clause wrote there"
             );
         }
@@ -6654,7 +6825,7 @@ fn a_kind_of_key_reads_what_the_map_clauses_wrote() {
     let joined = t.union(int, float);
     assert_eq!(
         t.map_slot_ty(&two_clauses, &MapTypeKey::Domain(MapDomain::Atom)),
-        Some(joined),
+        joined,
         "a type of several map clauses still answers the join of what they wrote"
     );
 }
@@ -6698,7 +6869,7 @@ fn a_kind_of_key_holds_the_very_type_its_sole_shape_wrote() {
         for (form, map) in [("alone", shape), ("minus another shape", minus_a_shape)] {
             assert_eq!(
                 t.map_slot_ty(&map, &MapTypeKey::Domain(MapDomain::Atom)),
-                Some(value),
+                value,
                 "{name}, {form}: atom keys hold the id the shape wrote"
             );
         }
@@ -6746,4 +6917,396 @@ fn list_row_fusion_preserves_ground_arrows_in_their_cell_positions() {
         types.fuse_list_rows(&[original], &[swapped], true).is_none(),
         "matching list projections do not preserve which cell has which arrow contract",
     );
+}
+
+/// `is_function(g, 1)` narrows a value to every one-argument function, which
+/// is spelled `none -> any`. Beside a closure literal it is a callable of its
+/// own: a call through the union may reach a function no literal names, so a
+/// reader must see that arrow, not only the literal's.
+#[test]
+fn every_function_of_an_arity_is_a_callable_clause_beside_a_closure_literal() {
+    let mut t = Types::new();
+    let every_unary = t.fun_of_arity(1);
+    let literal = t.closure_lit(ClosureTarget(7), vec![], 1);
+    let either = t.union(every_unary, literal);
+    let clauses = t.callable_clauses(&either).unwrap_or_default();
+    let unnamed = clauses.iter().filter(|clause| clause.closure.is_none()).count();
+    let named = clauses.iter().filter(|clause| clause.closure.is_some()).count();
+    assert_eq!((unnamed, named), (1, 1), "{} reads as {clauses:?}", t.display(&either));
+}
+
+/// A list test reads a tail the type names exactly: `[int | []]` is one cell
+/// and `[int | [int]]` is two or more, so they ask the same head and DISJOINT
+/// tails. That is a separation a seat may claim, and the narrower length is
+/// still inside a type that admits both.
+#[test]
+fn a_list_test_reads_a_tail_the_type_names_exactly() {
+    let mut t = Types::new();
+    let int = t.int();
+    let empty = t.empty_list();
+    let one_cell = t.cons_cell(int, empty);
+    let more = t.non_empty_list(int);
+    let two_or_more = t.cons_cell(int, more);
+    let either = t.union(one_cell, two_or_more);
+    let ask = |t: &mut Types, ty: Ty| {
+        let envelope = t.runtime_type_test_envelope(ty);
+        t.runtime_type_predicate(&envelope)
+    };
+    let (one_ask, more_ask, either_ask) = (ask(&mut t, one_cell), ask(&mut t, two_or_more), ask(&mut t, either));
+    assert!(
+        one_ask.lists.cells().iter().all(|cell| cell.tail.is_some()),
+        "a cell whose tail the type names carries a tail question, through the envelope too",
+    );
+    assert!(
+        !one_ask.overlaps(&more_ask) && !one_ask.overlaps_on_an_erasing_axis(&more_ask),
+        "one cell and two or more share every head and no tail, so no list passes both tests",
+    );
+    assert!(
+        one_ask.contained_in(&either_ask) && more_ask.contained_in(&either_ask),
+        "each length's test lies inside the test of a type admitting both",
+    );
+    let list_ask = ask(&mut t, more);
+    assert!(
+        list_ask.lists.cells().iter().all(|cell| cell.tail.is_none()),
+        "a list that names no tail asks only its head, as it always did",
+    );
+}
+
+/// `fun_of_arity(n)` is every function of `n` arguments, so a function type
+/// that subtracts it holds no function of that arity, and the run-time test
+/// of the type passes every function but those.
+#[test]
+fn a_function_type_that_excludes_one_arity_is_tested_as_excluding_it() {
+    let mut t = Types::new();
+    let functions = t.fun_top();
+    let pairs = t.fun_of_arity(2);
+    let all_but_pairs = t.difference(functions, pairs);
+
+    assert_eq!(
+        t.runtime_type_predicate(&all_but_pairs).callables.arities(),
+        &FiniteSet::cofinite([2]),
+        "the test passes every function but those of two arguments"
+    );
+}
+
+/// `not is_function(f, 2)` asks the complement of the functions of two
+/// arguments. Its run-time test asks exactly that type, so a type question
+/// can stand for it.
+#[test]
+fn the_complement_of_one_arity_is_a_type_its_run_time_test_asks_exactly() {
+    let mut t = Types::new();
+    let pairs = t.fun_of_arity(2);
+    let complement = t
+        .runtime_complement(pairs)
+        .expect("every value but the pairs is a runtime type");
+
+    let asked = t.runtime_type_test_envelope(complement);
+
+    assert!(
+        t.is_equivalent(&asked, &complement),
+        "the test of `{}` asks `{}`",
+        t.display(&complement),
+        t.display(&asked)
+    );
+}
+
+/// Subtracting the functions from `int` to `int` leaves functions of one
+/// argument that map some integer elsewhere, and a run-time test cannot tell
+/// those apart, so the test still passes every arity.
+#[test]
+fn a_function_type_that_excludes_a_narrower_arrow_is_tested_at_every_arity() {
+    let mut t = Types::new();
+    let int = t.int();
+    let functions = t.fun_top();
+    let int_to_int = t.arrow(&[int], int);
+    let rest = t.difference(functions, int_to_int);
+
+    assert!(t.runtime_type_predicate(&rest).callables.arities().is_any());
+}
+
+/// Small types from every list and tuple constructor, with type variables and
+/// recursive lists among them: the shapes a union merges clause by clause.
+fn union_sweep_types(t: &mut Types) -> Vec<Ty> {
+    let (int, binary, nil) = (t.int(), t.str_t(), t.empty_list());
+    let (object, seed) = (t.atom_lit("object"), t.atom_lit("seed"));
+    let alpha = t.type_var(TypeVarId(0));
+    let leaves = [int, binary, nil, object, seed, alpha];
+    let mut tails = vec![nil, alpha];
+    tails.push(t.list(int));
+    tails.push(t.cons_cell(seed, nil));
+    tails.push(
+        t.recursive(1, |t, me| {
+            let cell = t.cons_cell(object, me[0]);
+            let nil = t.empty_list();
+            vec![t.union(nil, cell)]
+        })[0],
+    );
+    let mut types = leaves.to_vec();
+    for &head in &leaves {
+        types.push(t.list(head));
+        types.push(t.non_empty_list(head));
+        types.push(t.tuple(&[head, seed]));
+        for &tail in &tails {
+            types.push(t.cons_cell(head, tail));
+            types.push(t.cons(head, tail));
+        }
+    }
+    types.extend(tails);
+    types
+}
+
+/// A union holds both of its operands. The list axis drops a clause another
+/// clause covers, so the rule it covers by must agree with subtyping, or the
+/// join loses the dropped clause's values.
+#[test]
+fn a_union_holds_both_of_its_operands() {
+    let mut t = Types::new();
+    let types = union_sweep_types(&mut t);
+    let mut lost = Vec::new();
+    for &a in &types {
+        for &b in &types {
+            let joined = t.union(a, b);
+            if !t.is_subtype(&a, &joined) || !t.is_subtype(&b, &joined) {
+                lost.push(format!(
+                    "{} ∪ {} = {}",
+                    t.display(&a),
+                    t.display(&b),
+                    t.display(&joined)
+                ));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "unions that lose an operand:\n{}", lost.join("\n"));
+}
+
+/// A capture of a closure that may be either of two literals of one lambda
+/// holds what either literal holds there; a callable that names no literal
+/// has no capture a type names.
+#[test]
+fn a_closure_capture_holds_what_each_literal_it_may_be_holds() {
+    let mut t = Types::new();
+    let (int, float) = (t.int(), t.float());
+    let ints = t.closure_lit(ClosureTarget(5), vec![int], 1);
+    let floats = t.closure_lit(ClosureTarget(5), vec![float], 1);
+    let either = t.union(ints, floats);
+    let number = t.union(int, float);
+
+    assert_eq!(t.closure_capture(&ints, 0), Some(int));
+    assert_eq!(t.closure_capture(&either, 0), Some(number));
+    assert_eq!(t.closure_capture(&either, 1), None, "no literal has a second capture");
+    let nil = t.nil();
+    let surface = t.arrow(&[int], nil);
+    let beside = t.union(ints, surface);
+    assert_eq!(t.closure_capture(&beside, 0), None, "a surface names no capture");
+}
+
+// What a map type says about one key has one written form, the key's field, so
+// a difference, a union and a direct spelling of one set intern to one
+// identity.
+mod map_axis_normal_form {
+    use super::*;
+
+    fn atom_key(name: &str) -> MapKey {
+        MapKey::Atom(name.into())
+    }
+
+    #[test]
+    fn a_difference_at_one_named_field_is_the_map_of_that_fields_difference() {
+        let mut t = Types::new();
+        let int = t.int();
+        let x = t.atom_lit("x");
+        let int_or_x = t.union(int, x);
+        let held = t.map(&[(atom_key("a"), int_or_x)]);
+        let taken = t.map(&[(atom_key("a"), int)]);
+
+        let through_difference = t.difference(held, taken);
+        let direct = t.map(&[(atom_key("a"), x)]);
+
+        assert_eq!(
+            through_difference,
+            direct,
+            "%{{a: int | :x}} less %{{a: int}} is %{{a: :x}}, got {}",
+            t.display(&through_difference)
+        );
+    }
+
+    #[test]
+    fn a_plain_map_folds_a_field_cut_beside_its_struct_cut() {
+        let mut t = Types::new();
+        let int = t.int();
+        let x = t.atom_lit("x");
+        let int_or_x = t.union(int, x);
+        let held = t.map_literal(&[(atom_key("a"), int_or_x)]);
+        let taken = t.map(&[(atom_key("a"), int)]);
+
+        let through_difference = t.difference(held, taken);
+        let direct = t.map_literal(&[(atom_key("a"), x)]);
+
+        assert_eq!(
+            through_difference,
+            direct,
+            "a plain %{{a: int | :x}} less %{{a: int}} is a plain %{{a: :x}}, got {}",
+            t.display(&through_difference)
+        );
+    }
+
+    /// A key the positive may lack and the negative requires is absent in
+    /// the difference wherever the negative takes every value there.
+    #[test]
+    fn an_optional_field_less_a_required_one_of_its_type_is_absent() {
+        let mut t = Types::new();
+        let int = t.int();
+        let none = t.none();
+        let entry = |optional, value| MapTypeEntry {
+            key: MapTypeKey::Literal(atom_key("a")),
+            optional,
+            value,
+        };
+        let held = t.map_of_entries(&[entry(true, int)]);
+        let taken = t.map(&[(atom_key("a"), int)]);
+
+        let through_difference = t.difference(held, taken);
+        let direct = t.map_of_entries(&[entry(true, none)]);
+
+        assert_eq!(
+            through_difference,
+            direct,
+            "an optional int field less a required one is the field absent, got {}",
+            t.display(&through_difference)
+        );
+    }
+
+    /// Two cut fields are no single map: the negative stays, and the set is
+    /// unchanged.
+    #[test]
+    fn a_difference_at_two_fields_keeps_its_negative() {
+        let mut t = Types::new();
+        let int = t.int();
+        let x = t.atom_lit("x");
+        let y = t.atom_lit("y");
+        let int_or_x = t.union(int, x);
+        let int_or_y = t.union(int, y);
+        let held = t.map(&[(atom_key("a"), int_or_x), (atom_key("b"), int_or_y)]);
+        let taken = t.map(&[(atom_key("a"), int), (atom_key("b"), int)]);
+
+        let difference = t.difference(held, taken);
+
+        assert!(
+            t.descr(&difference).maps.iter().any(|clause| !clause.neg.is_empty()),
+            "a cut at two fields stays a negative, got {}",
+            t.display(&difference)
+        );
+        let a_x = t.map(&[(atom_key("a"), x), (atom_key("b"), int_or_y)]);
+        assert!(t.is_subtype(&a_x, &difference), "the maps whose a is :x remain");
+        assert!(
+            t.is_disjoint(&taken, &difference),
+            "the maps the negative takes are gone"
+        );
+    }
+
+    /// Every map less `%{status: :ok}` is the maps whose `status` is absent
+    /// or holds anything else: one field, and no negative.
+    #[test]
+    fn a_cut_at_a_key_the_positive_does_not_name_is_that_keys_optional_field() {
+        let mut t = Types::new();
+        let any = t.any();
+        let ok = t.atom_lit("ok");
+        let not_ok = t.difference(any, ok);
+        let every_map = t.map_top();
+        let taken = t.map(&[(atom_key("status"), ok)]);
+
+        let through_difference = t.difference(every_map, taken);
+        let direct = t.map_of_entries(&[optional("status", not_ok)]);
+
+        assert_eq!(
+            through_difference,
+            direct,
+            "map less %{{status: :ok}} is one optional field, got {}",
+            t.display(&through_difference)
+        );
+    }
+
+    fn optional(name: &str, value: Ty) -> MapTypeEntry {
+        MapTypeEntry {
+            key: MapTypeKey::Literal(atom_key(name)),
+            optional: true,
+            value,
+        }
+    }
+
+    /// The maps that miss `%{k: :v}` arrive as the maps without `k` and the
+    /// maps whose `k` holds something else. Together they are one clause, so
+    /// misses of different keys do not multiply.
+    #[test]
+    fn misses_of_different_keys_are_one_clause() {
+        let mut t = Types::new();
+        let any = t.any();
+        let mut held = t.map_top();
+        for at in 0..6 {
+            let key = atom_key(&format!("k{at}"));
+            let value = t.atom_lit(&format!("v{at}"));
+            let other_value = t.difference(any, value);
+            let with_key = t.map(&[(key.clone(), any)]);
+            let without = t.difference(held, with_key);
+            let other = t.map(&[(key, other_value)]);
+            let holds_other = t.intersect(held, other);
+            held = t.union(without, holds_other);
+        }
+
+        let clauses = &t.descr(&held).maps;
+        assert_eq!(clauses.len(), 1, "got {}", t.display(&held));
+        assert!(clauses[0].neg.is_empty(), "got {}", t.display(&held));
+    }
+
+    /// An optional field that holds all its key's kind holds says nothing, so
+    /// it is not written.
+    #[test]
+    fn a_field_that_limits_nothing_is_not_written() {
+        let mut t = Types::new();
+        let any = t.any();
+        let with_key = t.map(&[(atom_key("k"), any)]);
+        let every_map = t.map_top();
+        let without = t.difference(every_map, with_key);
+
+        assert_eq!(t.union(without, with_key), every_map);
+        assert_eq!(t.map_of_entries(&[optional("k", any)]), every_map);
+    }
+
+    /// A field that takes something from every map is displayed as what it
+    /// takes, and one that states a type is displayed as that type.
+    #[test]
+    fn a_field_cut_from_every_map_displays_as_the_maps_it_excludes() {
+        let mut t = Types::new();
+        let [any, int, ok] = [t.any(), t.int(), t.atom_lit("ok")];
+        let every_map = t.map_top();
+        let taken = t.map(&[(atom_key("status"), ok)]);
+        let with_key = t.map(&[(atom_key("status"), any)]);
+
+        let without_ok = t.difference(every_map, taken);
+        let without_key = t.difference(every_map, with_key);
+        let open = t.map(&[(atom_key("a"), int)]);
+        let plain_map = t.plain_map();
+        let plain = t.intersect(open, plain_map);
+        let stated = t.map_of_entries(&[optional("a", int)]);
+
+        assert_eq!(t.display(&without_ok), "not(%{:status: :ok})");
+        assert_eq!(t.display(&without_key), "not(%{:status: any})");
+        assert_eq!(t.display(&plain), "%{:a: int} & not(%{:__struct__: atom})");
+        assert_eq!(t.display(&stated), "%{optional(:a) => int}");
+    }
+
+    /// Two maps that hold different values under a key both require stay two
+    /// clauses: a union of structs still lists each struct.
+    #[test]
+    fn maps_that_both_hold_the_key_stay_apart() {
+        let mut t = Types::new();
+        let int = t.int();
+        let [a, b] = ["A", "B"].map(|name| t.struct_map(&module_name(name), &[(atom_key("x"), int)]));
+        let either = t.union(a, b);
+
+        assert_eq!(
+            t.listed_structs(&either),
+            Some(vec![module_name("A"), module_name("B")])
+        );
+    }
 }

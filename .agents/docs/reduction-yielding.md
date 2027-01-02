@@ -49,11 +49,13 @@ quanta through a self tail call beside a second process.
   "Accounting at the boundary").
 - **`Heap`** (`runtime/src/heap`) owns allocation, block growth, and
   `should_gc`, a pure function of the heap's state: the young bytes, those
-  allocated or received since the last collection (`young_bytes`), against
-  `live_baseline`, the bytes in old blocks, held between `BUDGET_FLOOR` (4096
-  bytes) and the largest pooled block (`young_budget`). A
-  collection sets `live_baseline` to the old bytes it leaves; allocation and
-  `graft` leave it alone. Exhausting the current
+  allocated or received since the last collection (`young_bytes`), against the
+  young budget (`young_budget`): three times the last minor collection's work
+  (`last_minor_copied_bytes` plus the frame bytes it walked outside the heap),
+  at least an eighth of `live_baseline`, the bytes in old blocks, and at least
+  `BUDGET_FLOOR` (4096 bytes). A budget past the largest pooled block is filled
+  in pooled blocks, one after another. A collection sets `live_baseline` to the
+  old bytes it leaves; allocation and `graft` leave it alone. Exhausting the current
   block parks it in `young_blocks` for the next Cheney pass and installs a tip
   one capacity step up; an object larger than that step is parked in a block of
   its own and the tip is left as it was. The tip and `young_blocks` are the
@@ -138,7 +140,7 @@ allocation        bump_top += size
                     move old current block to young_blocks
 
 boundary          if heap.should_gc():   (bump_top >= collect_at, which is
-                                          young_bytes >= max(live_baseline, BUDGET_FLOOR)
+                                          young_bytes >= collection_budget()
                                           or young_binary_bytes >= binary_budget)
                     Process::collect
                   clear yield_reasons
@@ -227,9 +229,12 @@ A collection is minor or major (`Heap::next_generation`). A minor collection's
 from-space is the young blocks (the granules the age table reads young, see
 `runtime/src/heap/arena.rs`), so old blocks stay where they are and a
 pointer into one is left as it is. A major collection's from-space is every
-block, and it runs once `live_baseline` exceeds `MAJOR_GROWTH_FACTOR` (2) times
-the larger of the old bytes the last major collection left and half the smallest
-tip; a heap with nothing old is always minor. Either way the survivors are
+block, and it runs once the old bytes (`Heap::old_bytes`: the live total plus the
+off-heap binary bytes the old BinRefs hold, live or dead) exceed
+`MAJOR_GROWTH_FACTOR` (2) times the larger of what the last major collection
+left and half the smallest tip; a heap with nothing old is always minor. A
+binary that a minor collection promotes and that then dies is freed only by a
+major collection, so its bytes count toward one. Either way the survivors are
 copied into to-space and made old: list cells into a cell region of their own,
 everything else by `Heap::bump_to_space` into a to-space block. Each region's
 first block is taken at its first copy and its capacity is a guess
@@ -241,7 +246,12 @@ saturating at the last entry, and an object above
 the next step parks alone. A wrong guess leaves at most about the overflow
 unused (`to_space_capacity_bytes` less `copied_bytes`). The blocks the copy filled become old, the
 from-space is released, and allocation continues in a fresh tip sized to the
-old bytes, at most the last table entry. After a minor collection `live_baseline` is the old bytes it had plus
+old bytes, at most the last table entry. A young tip of `TRIM_FROM_CAPACITY`
+(64 KiB) or more is taken by `pool_alloc_at_least`: its own class if a block of
+it rests idle, else the nearest warm idle block, larger first
+(`BlockPool::warm_capacity_at_least`), else fresh space. A smaller tip, and every
+old block, is `pool_alloc` of its own class. The collection budget, not the tip's
+capacity, decides when the next collection is due (`collect_at`). After a minor collection `live_baseline` is the old bytes it had plus
 the bytes copied; after a major collection it is the bytes copied.
 
 Compiled yield telemetry samples the slow path that builds the yield
@@ -262,8 +272,10 @@ how far past budget the process ran before reaching a back edge.
 `needs_boundary_gc()` is true when `heap.should_gc()` holds. When it fires,
 `Process::collect` runs `Heap::collect` over the process's roots, forwarded where
 they live (`ProcessRoots`, a `Roots`): the runnable continuation closure; the park
-record's frame; a delivered handler; the handler captures; and any transient
-values the caller passes as a `Roots`. No list of roots is built; each slot holds
+record's frame; a delivered handler; the handler captures; the slots of every
+live frame of the process's continuation region (the region's frames are
+walked where they are and never move); and any transient values the caller
+passes as a `Roots`. No list of roots is built; each slot holds
 its forwarded value when the collection returns, and the statistics are in
 the `Collected` that `Heap::collect` returns, which owns them. The decision is made at scheduler-quantum
 boundaries, never per back edge. Gifts waiting in the delivery in-queue and

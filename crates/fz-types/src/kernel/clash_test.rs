@@ -1239,3 +1239,85 @@ fn an_excluded_head_cannot_return_through_an_exact_tail_back_edge() {
     let grown = t.clash_fold_join(folded, genuine).unwrap_or(grown);
     assert!(t.is_subtype(&genuine, &grown));
 }
+
+/// A reopened family names its members through a binder. A cell whose tail
+/// was a member then ends in that binder, and what the cell holds is read
+/// from its new tail: a list of `:object | int` holds none of the lists that
+/// end in an unknown tail, so joining the two keeps both.
+#[test]
+fn a_cell_whose_tail_is_replaced_holds_what_its_new_tail_holds() {
+    let mut t = Types::new();
+    let (int, object) = (t.int(), t.atom_lit("object"));
+    let member = t.list(int);
+    let cell = t.cons_cell(object, member);
+    let binder = t.mint_binder();
+    let reference = t.type_var(binder);
+    let replaced = t.replace_members(cell, &[(member, reference)], true);
+    assert_eq!(
+        replaced,
+        t.cons_cell(object, reference),
+        "[:object | M] with M named by its binder is the cell [:object | α]"
+    );
+    let either = t.union(object, int);
+    let lists = t.list(either);
+    let joined = t.union(lists, replaced);
+    assert!(
+        t.is_subtype(&replaced, &joined),
+        "the join of [:object | int] and [:object | α] holds [:object | α]"
+    );
+}
+
+/// Standing seed 87 grows by wrapping its previous value in an equal pair.
+/// Each bound on the two fields restricts the one value they share.
+#[test]
+fn folding_another_equal_pair_preserves_both_recursive_inputs() {
+    let mut t = Types::new();
+    let z = t.atom_lit("z");
+    let leaf = t.non_empty_list(z);
+    let q = t.atom_lit("q");
+    let step = |t: &mut Types, left, right, tagged| {
+        let pair = t.tuple_with_equal_fields(&[left, right], &[(0, 1)]);
+        let tag = t.tuple(&[tagged, q]);
+        let tuples = t.union(pair, tag);
+        t.union(tuples, leaf)
+    };
+    let tree = t.recursive(1, |t, x| vec![step(t, x[0], x[0], x[0])])[0];
+    let spine = t.recursive(1, |t, x| {
+        let node = t.tuple(&[tree, x[0]]);
+        let body = t.union(q, node);
+        vec![t.union(body, leaf)]
+    })[0];
+    let node = t.tuple(&[tree, spine]);
+    let branches = t.union(node, leaf);
+    let restricted = |t: &mut Types, bound| t.recursive(1, |t, x| vec![step(t, x[0], bound, tree)])[0];
+    let left = restricted(&mut t, branches);
+    let chain = t.recursive(1, |t, x| {
+        let tagged = t.tuple(&[x[0], q]);
+        vec![t.union(tagged, leaf)]
+    })[0];
+    let tagged = t.tuple(&[chain, q]);
+    let right = t.recursive(1, |t, x| vec![step(t, x[0], tagged, x[0])])[0];
+    let inner = step(&mut t, tree, right, tree);
+    let outer = step(&mut t, inner, branches, tree);
+    let bound = step(&mut t, left, outer, tree);
+    let shared = restricted(&mut t, bound);
+    let old = step(&mut t, shared, shared, tree);
+    let new = step(&mut t, old, old, tree);
+
+    let folded = t
+        .clash_fold(old, new)
+        .expect("another equal pair closes the growing tree");
+    assert!(t.is_subtype(&old, &folded));
+    assert!(t.is_subtype(&new, &folded));
+    let unequal = t.tuple(&[leaf, tagged]);
+    assert!(t.is_disjoint(&unequal, &folded), "a list and a tuple cannot be equal");
+    // The tag admits arbitrary binary trees. The equal pair still
+    // requires its shared value to belong to the original tree.
+    let values = t.recursive(1, |t, x| {
+        let pair = t.tuple(&[x[0], x[0]]);
+        let nodes = t.union(q, pair);
+        vec![t.union(nodes, leaf)]
+    })[0];
+    let expected = step(&mut t, values, tree, values);
+    assert!(t.is_subtype(&folded, &expected) && t.is_subtype(&expected, &folded));
+}

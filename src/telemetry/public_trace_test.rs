@@ -480,6 +480,78 @@ fn a_retraction_is_its_own_cause_and_is_counted_apart_from_rework() {
     assert_eq!((totals.displacements, totals.retractions), (0, 1));
 }
 
+/// A pending product that is asked for again while nothing it waited on and
+/// nothing about itself has moved runs its producer to the same waits: the
+/// driver begins a pending key afresh rather than keeping its waits. The
+/// replay counts that run as a repeat and names it a re-entry, because no
+/// movement explains it.
+#[test]
+fn a_pending_product_run_again_to_the_waits_it_recorded_is_a_repeated_reentry() {
+    let pending = serde_json::json!({"kind": "synthetic", "root_id": 1});
+    let waited = serde_json::json!({"kind": "synthetic", "root_id": 2});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    for _ in 0..2 {
+        events.request(&pending);
+        events.evaluate(&pending, &[serde_json::json!({"product": waited})]);
+    }
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    let again = &report.product_evaluations[1];
+    assert_eq!(again.cause, ProductEvaluationCause::Reentry);
+    assert!(again.repeated);
+    let totals = report.product_totals();
+    assert_eq!((totals.repeated_evaluations, totals.unexplained_evaluations), (1, 0));
+}
+
+/// A repeat is counted wherever it happens, even when a moved wait names its
+/// cause: the wait's formula was dropped while its value stayed absent, so
+/// the run returns the same waits. The cause stays the moved wait.
+#[test]
+fn a_repeat_beside_a_moved_wait_keeps_the_wait_as_its_cause_and_is_still_counted() {
+    let pending = serde_json::json!({"kind": "synthetic", "root_id": 1});
+    let waited = serde_json::json!({"kind": "synthetic", "root_id": 2});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    events.request(&pending);
+    events.evaluate(&pending, &[serde_json::json!({"product": waited})]);
+    events.product_event("retracted", &waited);
+    events.request(&pending);
+    events.evaluate(&pending, &[serde_json::json!({"product": waited})]);
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    let again = &report.product_evaluations[1];
+    assert_eq!(again.cause, ProductEvaluationCause::ProductMovement);
+    assert!(again.repeated);
+    assert_eq!(report.product_totals().repeated_evaluations, 1);
+}
+
+/// A run is a repeat only when it can tell nothing new: one that waits on
+/// something else, or follows the product's own retraction, is not.
+#[test]
+fn a_run_to_other_waits_or_after_the_product_itself_moved_is_not_a_repeat() {
+    let pending = serde_json::json!({"kind": "synthetic", "root_id": 1});
+    let first = serde_json::json!({"product": {"kind": "synthetic", "root_id": 2}});
+    let second = serde_json::json!({"product": {"kind": "synthetic", "root_id": 3}});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    events.request(&pending);
+    events.evaluate(&pending, std::slice::from_ref(&first));
+    events.request(&pending);
+    events.evaluate(&pending, std::slice::from_ref(&second));
+    events.product_event("retracted", &pending);
+    events.request(&pending);
+    events.evaluate(&pending, std::slice::from_ref(&second));
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    assert!(report.product_evaluations.iter().all(|evaluation| !evaluation.repeated));
+    assert_eq!(report.product_evaluations[2].cause, ProductEvaluationCause::Retraction);
+    assert_eq!(report.product_totals().repeated_evaluations, 0);
+}
+
 #[test]
 fn product_replay_classifies_exact_movements_and_recursive_searches() {
     let product = |id| serde_json::json!({"kind": "synthetic", "root_id": id});
@@ -1557,8 +1629,15 @@ fn assert_product_causes_are_exact_or_explicit(fixture: &str, scenario: usize, r
                 }
                 assert_eq!(
                     evaluation.triggers.is_empty(),
-                    evaluation.cause == ProductEvaluationCause::Unexplained,
+                    matches!(
+                        evaluation.cause,
+                        ProductEvaluationCause::Unexplained | ProductEvaluationCause::Reentry
+                    ),
                     "{fixture} {scenario}: {evaluation:?}"
+                );
+                assert!(
+                    evaluation.cause != ProductEvaluationCause::Reentry || evaluation.repeated,
+                    "{fixture} {scenario}: a re-entry is a repeated run: {evaluation:?}"
                 );
                 assert!(
                     evaluation
@@ -1731,7 +1810,7 @@ fn target_fixture_reports_exercise_all_five_request_scenarios() {
                 runtime_demand.runtime_demand_evaluations,
                 // Executable facts are a pure function of their declared reads, so a reached leaf
                 // edit re-derives nothing it did not change and walks exactly the edited body.
-                [[114, 0, 0, 1, 4], [468, 0, 0, 1, 4], [482, 0, 0, 1, 4]][fixture_index][scenario],
+                [[112, 0, 0, 1, 4], [458, 0, 0, 1, 4], [472, 0, 0, 1, 4]][fixture_index][scenario],
                 "{fixture} {name}: count actual body walks, not scheduler completions; all scenarios: {:?}",
                 reports
                     .iter()
@@ -1976,17 +2055,9 @@ fn deriving_recursion_from_call_graph_facts_extracts_each_body_once() {
 /// (SeedActivation no longer resurrects caller-discovered keys), so the gap
 /// can be smaller than the retraction count: retractions that stuck appear
 /// only once.
-///
-/// The two families read differently since fz-kdt.69.2. `Activation` still
-/// rides preservation, so its row is the ratchet fz-kdt.63 set. The callsite
-/// row no longer can: every callsite the walk REACHES publishes its edge, so
-/// preservation of those kinds is gone and the row now measures the WALK —
-/// how often the analysis stopped reaching a callsite it had reached before.
 struct AnalysisClaimRatchet {
     fixture: &'static str,
     activations: FactLifecycle,
-    /// Pinned once: the `CallSiteTargets` claims of every analysis.
-    callsites: FactLifecycle,
     shifts: ShiftWork,
     analyze_evaluations: u64,
     /// Of those, how many concluded with nothing changed -- a whole
@@ -2018,31 +2089,29 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     AnalysisClaimRatchet {
         fixture: "fixtures/00567_fz_f98_range_map_converges.fz",
         activations: lifecycle(56, 56, 0),
-        callsites: lifecycle(60, 60, 0),
-        shifts: shifts(2, 8),
-        analyze_evaluations: 158,
-        analyze_zero_change: 6,
+        shifts: shifts(2, 7),
+        analyze_evaluations: 157,
+        analyze_zero_change: 5,
         // Macro readiness is a retained content dependency. Each of the seven
-        // executables lays out its inputs and its return as two facts.
-        total_evaluations: 732,
+        // executables lays out its inputs and its return as two facts, and is
+        // materialized once.
+        total_evaluations: 738,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
         activations: lifecycle(195, 195, 0),
-        callsites: lifecycle(248, 248, 0),
-        shifts: shifts(25, 75),
-        analyze_evaluations: 591,
-        analyze_zero_change: 25,
-        total_evaluations: 1192,
+        shifts: shifts(25, 74),
+        analyze_evaluations: 575,
+        analyze_zero_change: 24,
+        total_evaluations: 1183,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
         activations: lifecycle(222, 222, 0),
-        callsites: lifecycle(383, 383, 0),
-        shifts: shifts(40, 66),
-        analyze_evaluations: 633,
-        analyze_zero_change: 22,
-        total_evaluations: 1603,
+        shifts: shifts(40, 65),
+        analyze_evaluations: 624,
+        analyze_zero_change: 21,
+        total_evaluations: 1601,
     },
 ];
 
@@ -2055,9 +2124,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
 /// WITHDRAWAL, which is a ground shift, which rebases every reader — who then
 /// re-derive, re-mint the same claims, and shift their own readers in turn.
 /// Absence is bottom, not retraction; only a rebased conclusion, which
-/// re-derived from moved ground, may narrow. Since fz-kdt.69.2 that reading
-/// applies to `Activation` alone: the callsite edges publish unconditionally,
-/// so their row is a measurement of the walk, not of preservation.
+/// re-derived from moved ground, may narrow.
 ///
 /// The uncaused check rides along because a count can also fall by LOSING
 /// wakes: a formula that stopped re-running because its subscriptions no
@@ -2069,7 +2136,6 @@ fn analysis_claims_survive_a_run_that_could_not_re_derive_them() {
         let AnalysisClaimRatchet {
             fixture,
             activations,
-            callsites,
             shifts,
             analyze_evaluations,
             analyze_zero_change,
@@ -2098,11 +2164,6 @@ fn analysis_claims_survive_a_run_that_could_not_re_derive_them() {
             lifecycle_of("Activation"),
             activations,
             "{fixture}: Activation claims moved off their fz-kdt.63 pin"
-        );
-        assert_eq!(
-            lifecycle_of("CallSiteTargets"),
-            callsites,
-            "{fixture}: CallSiteTargets claims moved off their fz-kdt.63 pin"
         );
         assert_eq!(
             report.shifts, shifts,
@@ -2400,4 +2461,70 @@ fn a_product_moved_between_drives_of_its_session_replays() {
         "02047 must displace a product between drives of its session, or this test reaches nothing"
     );
     CausalReport::derive(trace.events());
+}
+
+/// What a function's body asks of its inputs decides how its activations are
+/// keyed, so a reader of `fz2 --log-telemetry` needs it to explain why two
+/// calls got two bodies. The public trace carries every demand the compiler
+/// derives, each naming its function and what it asks, axis by axis.
+#[test]
+fn every_derived_input_demand_reaches_the_public_trace() {
+    let telemetry = ConfiguredTelemetry::new();
+    let (buf, writer) = vec_writer();
+    JsonlBackend::new_public_writer(writer).install(&telemetry);
+    let derived = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let counted = std::rc::Rc::clone(&derived);
+    telemetry.attach_raw_event2::<crate::compiler2::FunctionId, crate::compiler2::InputDemand, _>(
+        &["fz", "compiler2", "input_demand", "derived"],
+        move |_, _, _, _, _| counted.set(counted.get() + 1),
+    );
+    {
+        let mut compiler = Compiler2::new(telemetry);
+        compiler.submit_code(CodeSubmission {
+            name: Some("input_demand.fz".to_string()),
+            text: "def pick({:a, x}), do: x + 1\ndef pick(_), do: 0\ndef main(), do: pick({:a, 41}) + pick(:b)\n"
+                .to_string(),
+        });
+        compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".to_string(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        assert!(matches!(compiler.drive(), DriveOutcome::Resolved));
+    }
+
+    let events = parse_public_trace(&buf.borrow());
+    let named = |name: &[&str]| {
+        let name = name.iter().map(|part| (*part).to_string()).collect::<Vec<_>>();
+        events.iter().filter(move |event| event.name == name)
+    };
+    let pick = named(&["fz", "compiler2", "canon", "function"])
+        .find(|event| event.metadata["canon"] == "pick/1")
+        .map(|event| event.metadata["function_id"].clone())
+        .expect("the stream defines `pick/1`");
+    let demands = named(&["fz", "compiler2", "input_demand", "derived"]).collect::<Vec<_>>();
+    assert_eq!(
+        demands.len(),
+        derived.get(),
+        "every derived demand is in the public trace"
+    );
+    let asks = &demands
+        .iter()
+        .find(|event| event.metadata["function"]["function_id"] == pick)
+        .expect("`pick/1`'s demand is derived")
+        .metadata["demand"];
+    // Its clauses test the tag; `x + 1` reads the second field without telling
+    // one literal from another; neither field is what it returns.
+    assert_eq!(
+        asks["local_dispatch"],
+        serde_json::json!([{"tuple_fields": {"0": "whole"}}]),
+        "{asks}"
+    );
+    assert_eq!(
+        asks["forwarded_dispatch"],
+        serde_json::json!([{"tuple_fields": {"0": "whole", "1": "class"}}]),
+        "{asks}"
+    );
+    assert_eq!(asks["returned"], serde_json::json!(["ignore"]), "{asks}");
 }

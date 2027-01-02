@@ -1,8 +1,7 @@
 #---
 # purpose: "Eleven clauses that each ask an atom, then that the argument is a closure, then its arity are each hit once, and a closure of the wrong arity, a non-closure and an unknown atom each raise FunctionClauseError; binary literal clauses sharing a prefix answer each literal and the fall-through"
-# kind: run
 # oracle: self
-# oracle.stamp: 97b42fe43db161c5
+# oracle.stamp: 2516d990f229fc8f
 #---
 defmodule Main do
   def pd(:c0, fun, _d) when is_function(fun, 1), do: {:c0, fun.(0)}

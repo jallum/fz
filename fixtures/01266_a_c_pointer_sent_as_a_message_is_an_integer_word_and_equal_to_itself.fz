@@ -1,6 +1,5 @@
 #---
 # purpose: "a C pointer is held as an integer word: sent as a message and received as an untyped value it is an integer and equal to the pointer sent, on every path"
-# kind: run
 #---
 extern "C" defp libc::malloc(integer) :: c_pointer
 

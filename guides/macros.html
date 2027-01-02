@@ -284,7 +284,8 @@ in Elixir. It holds the calling <code>module</code> and
 and what the caller's scope has made available: its <code>aliases</code>,
 <code>requires</code>, imported <code>functions</code> and
 <code>macros</code>, and <code>context_modules</code>. <code>__ENV__</code> is
-the same struct for where the code itself is written. The fields Elixir
+the same struct for where the code itself is written. <code>file</code> is an
+absolute path, and <code>__DIR__</code> is its directory. The fields Elixir
 tracks that fz does not &mdash; <code>lexical_tracker</code>,
 <code>tracers</code>, <code>macro_aliases</code> and
 <code>versioned_vars</code> &mdash; are <code>nil</code>, <code>[]</code>,

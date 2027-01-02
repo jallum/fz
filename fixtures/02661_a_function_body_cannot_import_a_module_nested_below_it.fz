@@ -1,0 +1,17 @@
+#---
+# purpose: "A function is compiled where it stands, before a module nested below it is loaded."
+# expect: diagnostic
+# diagnostic.code: resolve/module-not-loaded
+#---
+defmodule M do
+  def f() do
+    import M.In
+    a()
+  end
+
+  defmodule In do
+    def a(), do: 1
+  end
+end
+
+IO.inspect(M.f())

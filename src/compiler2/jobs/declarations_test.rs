@@ -80,6 +80,33 @@ fn a_callback_naming_a_type_nothing_declares_is_refused_under_the_name() {
     }
 }
 
+/// Nothing uses the type, and its struct may be defined above or below it.
+#[test]
+fn a_type_naming_a_field_its_struct_lacks_is_refused_wherever_the_struct_is_defined() {
+    let point = "defmodule Point do\n  defstruct [:x, :y]\nend\n";
+    let named = "defmodule Q do\n  @type t :: %Point{x: integer, bogus: integer}\nend\n";
+    for source in [format!("{point}{named}"), format!("{named}{point}")] {
+        let (reports, _) = declaration_reports(&source);
+        assert_eq!(
+            reports,
+            vec![(
+                "resolve/unknown-struct-field".to_string(),
+                "struct `Point` has no field `bogus`".to_string()
+            )],
+            "{source}",
+        );
+    }
+}
+
+#[test]
+fn a_callback_outside_any_module_is_checked_too() {
+    let (reports, _) = declaration_reports("@callback run(nope) :: integer\n");
+    assert_eq!(
+        reports,
+        vec![("resolve/type-alias".to_string(), "unknown type name `nope`".to_string())],
+    );
+}
+
 #[test]
 fn a_callback_naming_a_field_its_struct_lacks_is_refused_under_the_field() {
     let source = "defmodule Beh do\n  defstruct a: 1\n  @callback run(%__MODULE__{zz: integer}) :: integer\nend\n";

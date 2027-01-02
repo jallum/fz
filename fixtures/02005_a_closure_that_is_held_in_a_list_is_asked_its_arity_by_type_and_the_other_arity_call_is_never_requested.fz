@@ -1,13 +1,12 @@
 #---
 # purpose: "A closure held in a list and asked `is_function(f, n)` by a clause whose call has another argument count compiles and runs the clause whose arity the closure has"
-# kind: run
 # root: main/0
-# assert.metric.semantic.executables: 13
-# assert.metric.semantic.activations: 13
+# assert.metric.semantic.executables: 11
+# assert.metric.semantic.activations: 11
 # assert.metric.semantic.callsites: 12
 # assert.metric.call_edges.count: 12
 # oracle: self
-# oracle.stamp: 3c03b07389b3271a
+# oracle.stamp: 9625ca9f48035424
 #---
 defmodule Main do
   def pick(slicer, e) when is_function(slicer, 1), do: slicer.(e)

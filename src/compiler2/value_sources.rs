@@ -36,7 +36,7 @@ impl ValueSources {
                 }
                 LoweredTail::Dispatch { dispatch, .. } => {
                     let owner = SubjectOwner::Entry(super::body::ControlEntryId::from_u32(index as u32));
-                    for argument in dispatch.outcomes.iter().flat_map(|edge| edge.arguments.iter()) {
+                    for argument in dispatch.edges().flat_map(|edge| edge.arguments.iter()) {
                         let (SubjectOriginRoot::Value(input), _) =
                             body.dispatch_subject_origin(owner, argument.subject)
                         else {

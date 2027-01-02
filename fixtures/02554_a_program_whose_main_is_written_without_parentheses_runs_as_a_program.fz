@@ -1,0 +1,10 @@
+#---
+# purpose: A fixture that declares no kind is a program, however its main/0 is written: `def main, do:` runs as main/0 and is never mistaken for a file of tests.
+# oracle: self
+# oracle.stamp: d78ad040f402967d
+#---
+defmodule Main do
+  def main, do: IO.inspect(:ran)
+end
+
+Main.main()

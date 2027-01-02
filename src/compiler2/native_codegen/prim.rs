@@ -16,7 +16,8 @@ use super::map_literal::lower_make_map;
 use super::recipe::{Emitted, emit_cell, emit_in_body, emit_slice};
 use super::repr::ExternLane;
 use super::runtime_test::{
-    ConstructionTest, KindEvidence, RuntimeTestEmitter, emit_runtime_type_branch, emit_runtime_type_flag,
+    ConstructionTest, KindEvidence, RuntimeTestEmitter, emit_integer_in_branch, emit_integer_in_flag,
+    emit_runtime_type_branch, emit_runtime_type_flag,
 };
 use super::struct_field::{self, FieldAt, FieldCount, KindsAt};
 use super::*;
@@ -1528,6 +1529,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::MakeFnRef(_, fn_id) => lower_make_fn_ref(body, env, *fn_id),
         Prim::MakeClosure(_, fn_id, captured) => lower_make_closure(body, env, var_env, *fn_id, captured),
         Prim::RuntimeTypeTest(v, descr) => lower_runtime_type_predicate(body, env, var_env, *v, descr, dest_var),
+        Prim::IntegerIn(v, values) => lower_integer_in(body, env, var_env, *v, values, dest_var),
         Prim::ClosureCapture { closure, index } => {
             let lane = struct_field::lane_of(t, value_types, dest_var);
             lower_closure_capture(body, var_env, *closure, *index, lane)
@@ -1615,6 +1617,26 @@ fn lower_runtime_type_predicate<M: cranelift_module::Module>(
     Ok(body.answer(dest_var, flag))
 }
 
+/// Lower an `IntegerIn` prim: one kind test and the windows of the set.
+fn lower_integer_in<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    env: &CodegenEnv<'_>,
+    var_env: &HashMap<u32, CodegenValue>,
+    v: Var,
+    values: &crate::dispatch_matrix::IntegerSet,
+    dest_var: Var,
+) -> Result<LowerOut, CodegenError> {
+    let value = *var_env.get(&v.0).expect("integer-set subject");
+    if let Some(branches) = body.branches_of(dest_var) {
+        let mut emitter = PrimTestEmitter { body, env };
+        emit_integer_in_branch(&mut emitter, value, values, branches.admit, branches.reject)?;
+        return Ok(LowerOut::Branched);
+    }
+    let mut emitter = PrimTestEmitter { body, env };
+    let flag = emit_integer_in_flag(&mut emitter, value, values)?;
+    Ok(body.answer(dest_var, flag))
+}
+
 /// The compiled-body door onto the shared runtime-test emitter.
 struct PrimTestEmitter<'a, 'b, 'fb, M: cranelift_module::Module> {
     body: &'a mut CodegenFn<'b, 'fb, M>,
@@ -1679,11 +1701,6 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
         Ok(self.body.value_raw_int(value))
     }
 
-    fn raw_float_bits(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        let raw = self.body.value_raw_float(value);
-        Ok(self.body.b.ins().bitcast(types::I64, MemFlagsData::new(), raw))
-    }
-
     fn raw_atom(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
         Ok(self.body.value_raw_atom(value))
     }
@@ -1727,6 +1744,11 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
     fn list_head(&mut self, value: CodegenValue) -> Result<CodegenValue, CodegenError> {
         let list_ref = self.body.proven_object_ref(value);
         Ok(list_cell::proven_cons_head(self.body, list_ref))
+    }
+
+    fn list_tail(&mut self, value: CodegenValue) -> Result<CodegenValue, CodegenError> {
+        let list_ref = self.body.proven_object_ref(value);
+        Ok(list_cell::proven_cons_tail(self.body, list_ref))
     }
 
     fn closure_code(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
@@ -2759,7 +2781,7 @@ fn struct_schema_id(env: &CodegenEnv<'_>, module: &fz_runtime::module_name::Modu
 /// How many fields the tuple `object` has, when its type names one arity.
 fn tuple_field_count<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, object: Var) -> FieldCount {
     let any = t.any();
-    let ty = value_types.get(&object).copied().unwrap_or(any);
+    let ty = super::type_pred::born_ty(value_types, object);
     let arity = t.max_tuple_arity(&ty);
     let fields = vec![any; arity];
     let exact = t.tuple(&fields);
@@ -2839,7 +2861,7 @@ fn lower_struct_slot<M: cranelift_module::Module>(
         ValueLane::Int | ValueLane::Atom => vec![BlockArg::Value(word)],
         ValueLane::Stored => vec![BlockArg::Value(word), BlockArg::Value(kind)],
         ValueLane::Word | ValueLane::List => {
-            vec![BlockArg::Value(heap_ref_of_stored(body.b, word, kind))]
+            vec![BlockArg::Value(packed_ref_of_stored(body.b, word, kind))]
         }
         ValueLane::Destination => unreachable!("no struct holds a destination"),
     };

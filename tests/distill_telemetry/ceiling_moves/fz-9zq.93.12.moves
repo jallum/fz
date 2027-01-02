@@ -1,0 +1,12 @@
+# A return that opens (it was whole, and now a path of it is open) wakes the
+# functions that read it, because they took it for all there is. Ten returns of
+# the distiller open, each one more derivation: 20,015 before, 20,025 after.
+# Three are whole until a second callback is passed to them and makes them loop:
+# File.Stream.line_step/4 twice and List.reduce_cont/3. Seven read one of those
+# before it had answered for the new callback: File.Stream.step/3 twice,
+# Enumerable.File.Stream.reduce/3 twice, List.reduce/3, Map.reduce/3 and
+# Enumerable.Map.reduce/3. Without the wake five calls of the settled distiller
+# count an open return as whole. Marking the seven open from the start costs 20,041
+# or more. Accepted by the user 2026-12-29, as the coordinator relayed it:
+# "these are minor, if the work is justified".
+derivations +10

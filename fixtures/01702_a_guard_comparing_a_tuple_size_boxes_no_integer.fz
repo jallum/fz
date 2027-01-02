@@ -1,6 +1,5 @@
 #---
 # purpose: a guard that compares an integer with `tuple_size/1` takes the branch Elixir takes, in a user guard, in `Kernel.elem/2`'s own and in a `receive`; a guard whose nested call mixes an integer with an atom answers correctly too
-# kind: run
 #---
 #
 # The program prints which branch each guard takes for operands on both sides

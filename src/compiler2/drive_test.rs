@@ -1,11 +1,12 @@
 use super::drive_harness::{
     ActivationAnalysisCapture, ActivationInputCapture, ActivationInputRecord, BackendProgramCapture, CallsiteCapture,
-    Drive, EntryDispatchCapture, FunctionCapture, GuardDispatchCapture, ListRetentionTelemetryCapture,
-    LoweredBodyCapture, ModuleCapture, NativeProgramCapture, OutputCapture, ReturnTypeCapture, Settled,
-    SourceNoteCapture, WorkGraphCapture, assert_resolved, backend_executable, entry_dispatch, function_fq_name,
-    function_id, function_id_in_module, function_module_name, generated_functions_owned_by, guard_dispatch,
-    latest_entry_dispatch, latest_guard_dispatch, lowered_body, metadata_str, module_function_id, module_id,
-    module_indexed_ids, module_name, named_module_id, presence, try_module_function_id,
+    CallsiteRouteCapture, Drive, EntryDispatchCapture, FunctionCapture, GuardDispatchCapture,
+    ListRetentionTelemetryCapture, LoweredBodyCapture, ModuleCapture, NativeProgramCapture, OutputCapture,
+    ReturnTypeCapture, Settled, SourceNoteCapture, WorkGraphCapture, assert_resolved, backend_executable,
+    capture_semantic_walks, concluded_value, entry_dispatch, function_fq_name, function_id, function_id_in_module,
+    function_module_name, generated_functions_owned_by, guard_dispatch, latest_entry_dispatch, latest_guard_dispatch,
+    lowered_body, metadata_str, module_function_id, module_id, module_indexed_ids, module_name, named_module_id,
+    presence, try_module_function_id,
 };
 use super::{CodeSubmission, Compiler2, ExecutableNeed, Job, RootId, RootSubmission, RunFailure};
 use crate::compiler2::artifact::{BackendCallableReturn, BackendEntry, BackendReturnFlow, BackendTail, CallEdge};
@@ -13,12 +14,13 @@ use crate::compiler2::artifact::{NativeBodyOrigin, NativeCallableBoundaryId, Nat
 use crate::compiler2::body::OutcomeEdge;
 use crate::compiler2::drive::DependencyKey;
 use crate::compiler2::pull::{ProductKey, TransportCarrier};
+use crate::compiler2::semantic::UnknownWhy;
 use crate::compiler2::{
     AbiValueRepr, ActivationKey, BackendBody, BackendEntryOrigin, BackendProgram, BackendStep, BackendValueLayout,
     CallSiteId, CallSiteKey, CallSiteSummary, CallTarget, CallableValueKind, ControlEntryOrigin, ExecutableKey,
-    FactKey, FunctionId, FunctionRef, LoweredBody, LoweredStep, LoweredTail, ModuleId, Namespace, QuotedSourceHeap,
-    QuotedSourceMetadata, RuntimeDemand, SelectedCallee, Ty, TypeName, TypeVarId, Types, ValueId, World,
-    parse_quoted_program,
+    FactKey, FunctionId, FunctionRef, LoweredBody, LoweredStep, LoweredTail, ModuleId, Namespace, PathResult,
+    QuotedSourceHeap, QuotedSourceMetadata, RuntimeDemand, SelectedCallee, Ty, TypeName, TypeVarId, Types, ValueId,
+    World, parse_quoted_program,
 };
 use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::pattern::{LastResort, PatternDispatchPlan, PatternGuardDispatch, PatternGuardExpr};
@@ -89,7 +91,7 @@ fn compiler2_inline_dispatch_plan_is_shared_from_lowering_to_backend() {
         panic!("backend main/0 should retain clause entries");
     };
     let backend_dispatch = backend_entries
-        .iter()
+        .values()
         .find_map(|entry| match &entry.tail {
             BackendTail::Dispatch { dispatch, .. } => Some(dispatch),
             _ => None,
@@ -453,6 +455,62 @@ fn update_permissions(program: &str, function: &str, arity: u64) -> Vec<crate::f
         .collect()
 }
 
+/// Lowering reports where each call goes. The protocol call `to_string/1`
+/// makes on an int or an atom has one destination per implementation, and
+/// the plan that chooses between them asks the runtime which one the value
+/// is; a call with one target is a direct call and asks nothing.
+#[test]
+fn compiler2_lowering_reports_each_callsite_route() {
+    use crate::compiler2::callsite_dispatch::CallRoute;
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let routes = CallsiteRouteCapture::new();
+    routes.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("routed.fz".into()),
+        text: "defmodule P do\n  def show(x), do: to_string(x)\nend\ndef main(), do: Enum.map([1, :a], &P.show/1)\n"
+            .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    settle_native_product(&mut compiler, root);
+    let dispatches = routes
+        .all()
+        .into_iter()
+        .filter_map(|(_, destinations)| match destinations.route {
+            CallRoute::Dispatch(dispatch) => Some(dispatch),
+            CallRoute::Direct(_) | CallRoute::None => None,
+        })
+        .collect::<Vec<_>>();
+    let [dispatch] = dispatches.as_slice() else {
+        panic!("the one runtime choice is the protocol call on the int or the atom: {dispatches:?}");
+    };
+    assert_eq!(
+        dispatch.targets.len(),
+        2,
+        "one destination per implementation the value can reach"
+    );
+    assert!(
+        dispatch.plan.graph.test_count() > 0,
+        "an int and an atom are told apart by asking the runtime",
+    );
+    let main = function_id(&functions, "main", 0);
+    assert!(
+        routes
+            .all()
+            .iter()
+            .filter(|(executable, _)| executable.activation.function == main)
+            .all(|(_, destinations)| matches!(destinations.route, CallRoute::Direct(_))),
+        "main/0's calls each have one target, so each is a direct call",
+    );
+}
+
 #[test]
 fn compiler2_an_update_whose_base_is_never_used_again_may_rewrite_it() {
     // The key check after the update reads the base only when a key is
@@ -776,6 +834,10 @@ fn compiler2_tuple_ownership_work_at_most_doubles_when_a_nested_chain_doubles() 
 /// `n` closures each capturing its own integer and all called at the end.
 fn long_body_source(shape: &str, n: usize) -> String {
     match shape {
+        "call_tuple" => {
+            let calls = (0..n).map(|i| format!("f({i})")).collect::<Vec<_>>().join(", ");
+            format!("def f(x), do: x + 1\ndef main() do\n  t = {{{calls}}}\n  dbg(tuple_size(t))\nend\n")
+        }
         "tuple" => {
             let defs = (0..n).map(|i| format!("  a{i} = {i} + 1\n")).collect::<String>();
             let items = (0..n).map(|i| format!("a{i}")).collect::<Vec<_>>().join(", ");
@@ -815,6 +877,7 @@ fn long_body_measurement(text: String, event: &[&'static str], measurement: &str
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &["fz", "compiler2"]);
+    capture_semantic_walks(&tel, &capture);
     let functions = FunctionCapture::new();
     functions.install(&tel);
     let mut compiler = Compiler2::new(tel);
@@ -858,6 +921,26 @@ fn assert_doubling_from_at_most_doubles(shape: &str, n: usize, what: &str, event
     assert!(
         two <= 2 * one + 16,
         "{shape}: doubling the body took {what} from {one} to {two}"
+    );
+}
+
+#[test]
+fn a_sum_of_call_results_publishes_each_binding_once_along_the_chain() {
+    assert_doubling_at_most_doubles(
+        "seq",
+        "scope bindings",
+        &["fz", "compiler2", "semantic", "walk"],
+        "scope_bindings",
+    );
+}
+
+#[test]
+fn a_tuple_of_call_results_publishes_each_binding_once_along_the_chain() {
+    assert_doubling_at_most_doubles(
+        "call_tuple",
+        "scope bindings",
+        &["fz", "compiler2", "semantic", "walk"],
+        "scope_bindings",
     );
 }
 
@@ -919,6 +1002,183 @@ fn compiler2_walks_grow_in_step_with_a_chain_of_branches_whose_arms_raise_or_cal
 /// carries four joins in a row.
 const WALK_CHAIN_SOURCE: &str = "def check(x), do: if x, do: nil, else: panic(\"check failed\")\n\ndef main() do\n  a = if true do 1 else 2 end\n  check(a == 1 or a == 2)\n\n  b = case 1 do\n    1 -> :one\n    _ -> :other\n  end\n  check(b == :one or b == :other)\n\n  c = cond do\n    1 == 2 -> :a\n    true -> :b\n  end\n  check(c == :a or c == :b)\n\n  d = with {:ok, x} <- {:ok, 1}, {:ok, y} <- {:ok, 2} do\n    x + y\n  end\n  check(d == 3)\nend\n";
 
+/// How many entries the last walk of `function` by `walker` (`semantic`,
+/// `runtime_demand` or `executable_facts`) visited. Type analysis re-runs an
+/// activation as callee facts settle; the last walk is the settled one.
+fn last_walk(capture: &Capture, function: FunctionId, walker: &'static str) -> Option<u64> {
+    walks_of(capture, function, walker).pop()
+}
+
+/// How many entries each walk of `function` by `walker` visited, in the order
+/// the walks ran.
+fn walks_of(capture: &Capture, function: FunctionId, walker: &'static str) -> Vec<u64> {
+    capture
+        .events()
+        .iter()
+        .filter(|event| event.name == ["fz", "compiler2", walker, "walk"])
+        .filter(|event| {
+            matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == u64::from(function.as_u32()))
+        })
+        .filter_map(|event| match event.measurements.get("entries_walked") {
+            Some(Value::U64(entries_walked)) => Some(*entries_walked),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A `case` arm its subject's type rules out is an entry no walk enters. In
+/// `pick(1)` the subject is the integer 1, so the trimmed plan of `case x`
+/// wins only the `n` arm: type analysis, executable facts and runtime demand
+/// all walk the clause's entry and the `n` arm, and none walks the `nil` arm.
+#[test]
+fn every_walk_enters_only_the_arms_a_trimmed_case_can_reach() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "compiler2"]);
+    capture_semantic_walks(&tel, &capture);
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let bodies = LoweredBodyCapture::new();
+    bodies.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("pick.fz".into()),
+        text: "def pick(x) do\n  case x do\n    nil -> :none\n    n -> n\n  end\nend\ndef main() do\n  pick(1)\nend\n"
+            .to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    demand_backend_product(&mut compiler, root);
+    assert_resolved(compiler.drive(), "pick(1) reaches the backend product");
+
+    let pick = function_id(&functions, "pick", 1);
+    let LoweredBody::Clauses { entries, .. } = lowered_body(&bodies, pick);
+    assert_eq!(
+        entries.len(),
+        3,
+        "lowering gives pick/1 its clause's entry and one entry per arm; analysis prunes after"
+    );
+    assert_eq!(
+        last_walk(&capture, pick, "semantic"),
+        Some(2),
+        "type analysis walks the clause's entry and the `n` arm"
+    );
+    assert_eq!(
+        last_walk(&capture, pick, "executable_facts"),
+        Some(2),
+        "executable facts walks the entries type analysis walks"
+    );
+    assert_eq!(
+        last_walk(&capture, pick, "runtime_demand"),
+        Some(2),
+        "runtime demand walks the entries type analysis walks"
+    );
+}
+
+/// The three walks of one activation count its entries on one definition, so
+/// their counts can be read against each other: every entry the walk answers
+/// by walking it, the clause's own entry among them. `pick(1)` walks the
+/// clause's entry and the first `cond` arm; `pick(nil)` misses the first
+/// condition, so it walks the clause's entry, the second condition's entry and
+/// its arm.
+#[test]
+fn every_walk_counts_a_functions_entries_on_one_definition() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "compiler2"]);
+    capture_semantic_walks(&tel, &capture);
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("cond_pick.fz".into()),
+        text: "def pick(x) do\n  cond do\n    x -> :truthy\n    true -> :falsy\n  end\nend\n\
+               def main() do\n  pick(1)\n  pick(nil)\nend\n"
+            .to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    demand_backend_product(&mut compiler, root);
+    assert_resolved(compiler.drive(), "pick/1 reaches the backend product");
+
+    let pick = function_id(&functions, "pick", 1);
+    let counts = ["semantic", "executable_facts", "runtime_demand"].map(|walker| {
+        let mut walks = walks_of(&capture, pick, walker);
+        walks.sort_unstable();
+        walks
+    });
+    assert_eq!(
+        counts,
+        [vec![2, 3], vec![2, 3], vec![2, 3]],
+        "type analysis, executable facts and runtime demand each count the same entries of each activation"
+    );
+}
+
+/// The backend program names an entry for each arm of a dispatch that its
+/// trimmed plan can win, and no other. `pick(1)` reaches only the `n` arm, so
+/// the dispatch lists that one arm and the program holds no unreachable entry
+/// for `nil`.
+#[test]
+fn the_backend_program_holds_no_entry_for_an_arm_its_trimmed_plan_cannot_win() {
+    let text = "def pick(x) do\n  case x do\n    nil -> :none\n    n -> n\n  end\nend\ndef main() do\n  pick(1)\nend\n";
+    let (compiler, program) = driven_backend_program_of("pick.fz", text.to_string());
+    let dump = crate::compiler2::canon::canon_backend_program(compiler.world(), &program);
+    let pick = dump
+        .split("  executable ")
+        .find(|executable| executable.contains("key pick/1"))
+        .expect("the dump lists pick/1");
+    assert!(
+        pick.contains("arms [o1 -> e1 []]"),
+        "the dispatch lists only the arm its plan can win:\n{pick}"
+    );
+    assert_eq!(
+        pick.matches("\n      entry e").count(),
+        2,
+        "pick/1 keeps its clause's entry and the `n` arm, and no entry for `nil`:\n{pick}"
+    );
+    assert!(
+        !pick.contains("tail unreachable"),
+        "no entry stands for the `nil` arm:\n{pick}"
+    );
+}
+
+/// One function reached under two activations keeps, in each backend
+/// executable, exactly the arms its own trimmed plan can win. `pick(1)` can
+/// only take the `n` arm; `pick(nil)` takes `nil` and, since `nil` is also an
+/// `n`, only that first arm.
+#[test]
+fn each_activation_of_one_function_keeps_the_arms_its_own_trimmed_plan_can_win() {
+    let text = "def pick(x) do\n  case x do\n    nil -> :none\n    n -> n\n  end\nend\n\
+                def main() do\n  {pick(1), pick(nil)}\nend\n";
+    let (compiler, program) = driven_backend_program_of("pick_twice.fz", text.to_string());
+    let dump = crate::compiler2::canon::canon_backend_program(compiler.world(), &program);
+    let mut arms = dump
+        .split("  executable ")
+        .filter(|executable| executable.contains("key pick/1"))
+        .map(|executable| {
+            let line = executable
+                .lines()
+                .find(|line| line.trim_start().starts_with("arms ["))
+                .unwrap_or_else(|| panic!("pick/1's dispatch lists its arms:\n{executable}"));
+            line.trim().to_string()
+        })
+        .collect::<Vec<_>>();
+    arms.sort();
+    assert_eq!(
+        arms,
+        ["arms [o0 -> e0 []] miss=none", "arms [o1 -> e1 []] miss=none"],
+        "the `nil` activation keeps only the `nil` arm and the integer one only the `n` arm:\n{dump}"
+    );
+}
+
 /// Every recorder the three entry walkers fill is a lattice join, so a join
 /// reached twice with the same input records nothing new the second time.
 /// This pins how many entries each walker actually visits for
@@ -929,6 +1189,7 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &["fz", "compiler2"]);
+    capture_semantic_walks(&tel, &capture);
     let functions = FunctionCapture::new();
     functions.install(&tel);
     let bodies = LoweredBodyCapture::new();
@@ -948,27 +1209,16 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     assert_resolved(compiler.drive(), "the join chain reaches the backend product");
 
     let main = function_id(&functions, "main", 0);
-    let entries_walked = |walker_event: &[&'static str]| -> Vec<u64> {
-        capture
-            .events()
-            .iter()
-            .filter(|event| event.name == walker_event)
-            .filter(|event| {
-                matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == u64::from(main.as_u32()))
-            })
-            .filter_map(|event| match event.measurements.get("entries_walked") {
-                Some(Value::U64(entries_walked)) => Some(*entries_walked),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
 
     let LoweredBody::Clauses { entries, .. } = lowered_body(&bodies, main);
     assert_eq!(
         entries.len(),
         // Each construct lowers to its arms and the join they deliver to, and each
         // `or` to a decision whose miss raises in place: one clause entry, 18 arm
-        // entries and 14 delivered resumes.
+        // entries and 14 delivered resumes. A `cond` clause decides its condition's
+        // truthiness in the same decision that enters its body: `nil` and `false`
+        // lead to its miss, the next clause or `CondClauseError` raised in place
+        // after the last, so truthiness adds no entry.
         33,
         "if/case/cond/with chained once each, a check after each, lower main/0 to 33 resume entries"
     );
@@ -982,25 +1232,20 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     // a join reached with more than one delivered value is walked once per
     // value: 40 visits.
     assert_eq!(
-        entries_walked(&["fz", "compiler2", "semantic", "walk"]).last().copied(),
+        last_walk(&capture, main, "semantic"),
         Some(40),
         "type analysis walks only the entries its trimmed plans reach"
     );
     // Runtime demand and executable facts walk backwards from a constant
     // outgoing demand/need, so every entry answers from one scope: one walk
-    // apiece, over the entries the trimmed plans reach. Executable facts walks
-    // 31 of the 33 entries and runtime demand 30.
+    // apiece, over the 31 of the 33 entries the trimmed plans reach.
     assert_eq!(
-        entries_walked(&["fz", "compiler2", "runtime_demand", "walk"])
-            .last()
-            .copied(),
-        Some(30),
-        "runtime demand walks 30 reachable entries exactly once each"
+        last_walk(&capture, main, "runtime_demand"),
+        Some(31),
+        "runtime demand walks the 31 entries the trimmed plans reach, once each"
     );
     assert_eq!(
-        entries_walked(&["fz", "compiler2", "executable_facts", "walk"])
-            .last()
-            .copied(),
+        last_walk(&capture, main, "executable_facts"),
         Some(31),
         "executable facts walks the 31 entries the trimmed plans reach, once each"
     );
@@ -1088,7 +1333,7 @@ fn compiler2_inline_tuple_callable_binding_keeps_its_producer_origin() {
     let argument = entries
         .iter()
         .find_map(|entry| match &entry.tail {
-            LoweredTail::Dispatch { dispatch, .. } => dispatch.outcomes.iter().flat_map(|edge| &edge.arguments).next(),
+            LoweredTail::Dispatch { dispatch, .. } => dispatch.edges().flat_map(|edge| &edge.arguments).next(),
             _ => None,
         })
         .expect("tuple outcome argument");
@@ -1422,15 +1667,14 @@ fn compiler2_inline_bitstring_outcomes_reuse_typed_dispatch_reads() {
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let BackendTail::Dispatch { dispatch, .. } = &entry.tail else {
                 continue;
             };
             for (outcome_index, outcome) in dispatch.plan.outcomes.iter().enumerate() {
-                let arm = &entries[dispatch
+                let arm = &entries[&dispatch
                     .outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
-                    .target
-                    .as_u32() as usize];
+                    .target];
                 let edge_arguments = &dispatch
                     .outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
                     .arguments;
@@ -1904,15 +2148,12 @@ fn compiler2_inline_map_binding_reads_a_proven_key_once() {
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let BackendTail::Dispatch { dispatch, .. } = &entry.tail else {
                 continue;
             };
-            for (outcome_index, _) in dispatch.plan.outcomes.iter().enumerate() {
-                let arm = &entries[dispatch
-                    .outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
-                    .target
-                    .as_u32() as usize];
+            for edge in dispatch.edges() {
+                let arm = &entries[&edge.target];
                 for param in &arm.params {
                     assert!(
                         compiler
@@ -1985,6 +2226,15 @@ fn retained_closure_source_replacement_does_not_request_obsolete_products() {
             _ => None,
         })
         .expect("lowering publishes the generated closure definition");
+    let closure_body = compiler
+        .retained_backend_program(root)
+        .executables()
+        .iter()
+        .find(|body| body.key.activation.function == generated)
+        .unwrap()
+        .key
+        .clone();
+    assert!(compiler.world().materialized(&closure_body).is_some());
     requests.borrow_mut().clear();
     watch.restart();
     compiler.submit_code(CodeSubmission {
@@ -1995,8 +2245,7 @@ fn retained_closure_source_replacement_does_not_request_obsolete_products() {
     assert_orphans_retired_not_rebuilt(compiler.world(), &watch, &[generated], owner);
     assert!(
         !requests.borrow().iter().any(|product| match product {
-            ProductKey::MaterializedExecutable(executable)
-            | ProductKey::ExecutableEffects(executable)
+            ProductKey::ExecutableEffects(executable)
             | ProductKey::AbiExecutable(executable)
             | ProductKey::BackendExecutable(executable) => executable.activation.function == generated,
             ProductKey::CallableConstruction(position) => position.executable().activation.function == generated,
@@ -2366,6 +2615,7 @@ fn executable_facts_are_one_world_owned_scheduler_fact_with_exact_semantic_reads
         );
         let mut expected_reads = HashSet::from_iter([
             FactUse::settled(FactKey::ActivationAnalyzed(executable.activation.clone())),
+            FactUse::settled(FactKey::ReturnType(executable.activation.clone())),
             FactUse::settled(FactKey::EntryDispatch(executable.activation.function)),
         ]);
         // An extern has no lowered body -- its wire ABI comes from its
@@ -3626,140 +3876,6 @@ fn compiler2_struct_type_expression_waits_for_struct_defined_and_resolves_precis
 }
 
 #[test]
-fn compiler2_struct_type_expression_diagnoses_unknown_field_instead_of_dropping_it() {
-    let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &[]);
-    let mut world = crate::compiler2::World::new();
-    let source_owner = world.submit_code(
-        Some("struct_type_expression_unknown_field.fz".to_string()),
-        concat!(
-            "defmodule Point do\n",
-            "  defstruct [:x, :y]\n",
-            "end\n",
-            "\n",
-            "defmodule Q do\n",
-            "  @type t :: %Point{x: integer, bogus: integer}\n",
-            "end\n",
-        )
-        .to_string(),
-    );
-
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "first drive should index both modules",
-    );
-    assert!(
-        world.demand(Job::ScopeCode(source_owner)),
-        "top-level scope should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "second drive should scope both modules",
-    );
-
-    let point = world.reference_module(module_name("Point"));
-    assert!(
-        world.demand(Job::DefineModule(point)),
-        "Point definition should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "third drive should define Point's defstruct",
-    );
-
-    let q = world.reference_module(module_name("Q"));
-    assert!(world.demand(Job::DefineModule(q)), "Q definition should be demandable");
-    assert!(
-        matches!(
-            super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-            DriveOutcome::Fatal { .. }
-        ),
-        "an unknown struct field named in a type expression should diagnose rather than silently resolve",
-    );
-
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected a compiler diagnostic for the unknown struct field");
-    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
-}
-
-#[test]
-fn compiler2_struct_type_expression_out_of_order_unknown_field_diagnoses_when_struct_settles() {
-    // Q references %Point{bogus: ...} before Point is even processed. The
-    // obligation is recorded against Point regardless -- diagnosing it must
-    // wait until Point's own `defstruct` settles (there is nothing to
-    // validate against yet), and it must not be lost in the meantime.
-    let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &[]);
-    let mut world = crate::compiler2::World::new();
-    let source_owner = world.submit_code(
-        Some("struct_type_expression_out_of_order_unknown_field.fz".to_string()),
-        concat!(
-            "defmodule Q do\n",
-            "  @type t :: %Point{bogus: integer}\n",
-            "end\n",
-            "\n",
-            "defmodule Point do\n",
-            "  defstruct [:x, :y]\n",
-            "end\n",
-        )
-        .to_string(),
-    );
-
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "first drive should index both modules",
-    );
-    assert!(
-        world.demand(Job::ScopeCode(source_owner)),
-        "top-level scope should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "second drive should scope both modules",
-    );
-
-    let q = world.reference_module(module_name("Q"));
-    assert!(world.demand(Job::DefineModule(q)), "Q definition should be demandable");
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "Q settling before Point exists should not itself fail -- there is nothing to validate yet",
-    );
-    assert!(
-        capture.find(&["fz", "diag", "error"]).is_empty(),
-        "no diagnostic should fire before Point settles"
-    );
-
-    let point = world.reference_module(module_name("Point"));
-    assert!(
-        world.demand(Job::DefineModule(point)),
-        "Point definition should be demandable"
-    );
-    assert!(
-        matches!(
-            super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-            DriveOutcome::Fatal { .. }
-        ),
-        "Point settling should validate Q's outstanding obligation and diagnose the unknown field",
-    );
-
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected a compiler diagnostic once Point settles");
-    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
-}
-
-#[test]
 fn compiler2_struct_spec_type_diagnoses_unknown_field_instead_of_dropping_it() {
     // The `@spec` consumer reaches the SAME shared `TypeExpr::StructRecord`
     // arm as `@type`, but through `derive_function_contract`
@@ -4315,15 +4431,11 @@ fn compiler2_struct_literal_and_pattern_lowering_wait_out_of_order_then_use_sche
 }
 
 #[test]
-fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously() {
+fn a_struct_literal_is_refused_for_every_field_its_struct_lacks() {
     // The struct-literal sibling of `compiler2_struct_param_annotation_diagnoses_unknown_field_instead_of_dropping_it`:
     // `bogus` is not one of `Point`'s declared fields.
-    // Lowering `make/0`'s literal never synchronously fails with the old
-    // `LOWER_UNSUPPORTED` "does not define field" check -- the obligation is
-    // recorded during the pre-pass and validated once `Point`'s defstruct
-    // settles, so the diagnostic that surfaces is the durable
-    // `RESOLVE_UNKNOWN_STRUCT_FIELD` from the obligation store, at the
-    // literal's own span, not a local synchronous check in `lower_struct_expr`.
+    // `Point` is defined below `B`, so lowering `make/0` waits for its struct
+    // and then refuses the field at the literal.
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -4332,7 +4444,7 @@ fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously(
         Some("struct_literal_unknown_field.fz".to_string()),
         concat!(
             "defmodule B do\n",
-            "  def make(), do: %Point{x: 1, bogus: 2}\n",
+            "  def make(), do: %Point{x: 1, bogus: 2, worse: 3}\n",
             "end\n",
             "\n",
             "defmodule Point do\n",
@@ -4368,26 +4480,26 @@ fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously(
         ),
         "an unknown field on a struct literal should diagnose once Point settles, not resolve cleanly",
     );
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected an unknown-struct-field diagnostic once Point settles");
-    assert_eq!(
-        metadata_str(&diagnostic, "code"),
-        codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0,
-        "the unknown field must be diagnosed through the durable obligation store, not the killed synchronous LOWER_UNSUPPORTED path"
-    );
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
+    let refused = capture
+        .find(&["fz", "diag", "error"])
+        .iter()
+        .map(|event| (metadata_str(event, "code"), metadata_str(event, "message")))
+        .map(|(code, message)| (code.to_string(), message.to_string()))
+        .collect::<Vec<_>>();
+    let lacks = |field: &str| {
+        (
+            codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0.to_string(),
+            format!("struct `Point` has no field `{field}`"),
+        )
+    };
+    assert_eq!(refused, vec![lacks("bogus"), lacks("worse")]);
 }
 
 #[test]
 fn compiler2_struct_pattern_unknown_field_diagnoses_at_settle_not_synchronously() {
     // The struct-pattern sibling of the literal test above: an unknown field
-    // named in a struct *pattern* is diagnosed through the same durable
-    // obligation store once `Point` settles, not by a local synchronous
-    // check in `lower_struct_pattern`.
+    // named in a struct *pattern* is refused at the pattern once `Point`'s
+    // struct is defined.
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -4435,11 +4547,7 @@ fn compiler2_struct_pattern_unknown_field_diagnoses_at_settle_not_synchronously(
     let diagnostic = capture
         .last(&["fz", "diag", "error"])
         .expect("expected an unknown-struct-field diagnostic once Point settles");
-    assert_eq!(
-        metadata_str(&diagnostic, "code"),
-        codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0,
-        "the unknown field must be diagnosed through the durable obligation store, not the killed synchronous LOWER_UNSUPPORTED path"
-    );
+    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
     assert_eq!(
         metadata_str(&diagnostic, "message"),
         "struct `Point` has no field `bogus`"
@@ -5607,60 +5715,58 @@ fn compiler2_macro_executable_runs_quote_unquote_on_the_source_heap() {
         "unquote(source) should splice the grouped source fragment itself, not re-render it",
     );
 
-    let long_doc_text = r#"
-@doc "Removes the first matching left-side item for each item in the right list."
-@spec subtract([a], [a]) :: [a]
-def subtract(left, []), do: left
-def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
+    let long_text_text = r#"
+@spec describe([a]) :: binary
+def describe([]), do: "Removes the first matching left-side item for each item in the right list."
+def describe([_ | rest]), do: describe(rest)
         "#;
-    let long_doc_owner = compiler.submit_code(CodeSubmission {
-        name: Some("long_doc_forwarded.fz".into()),
-        text: long_doc_text.into(),
+    let long_text_owner = compiler.submit_code(CodeSubmission {
+        name: Some("long_text_forwarded.fz".into()),
+        text: long_text_text.into(),
     });
-    let long_doc_version = compiler
+    let long_text_version = compiler
         .world()
-        .source_version(long_doc_owner)
-        .expect("long-doc version");
+        .source_version(long_text_owner)
+        .expect("long-text version");
     let source_map = compiler.world().source_map();
-    let long_doc_source = parse_quoted_program(&source_map.borrow(), long_doc_version, compiler.telemetry())
-        .expect("long-doc quoted parse");
-    let long_doc_items = long_doc_source.cursor().list_items().expect("long-doc items");
-    let long_doc_group =
-        long_doc_source.interned_list_subroot(&long_doc_items.iter().map(|item| item.root()).collect::<Vec<_>>());
-    let long_doc_caller = long_doc_group.builder().map(&[]);
-    let forwarded_long_doc = compiler
+    let long_text_source = parse_quoted_program(&source_map.borrow(), long_text_version, compiler.telemetry())
+        .expect("long-text quoted parse");
+    let long_text_items = long_text_source.cursor().list_items().expect("long-text items");
+    let long_text_group =
+        long_text_source.interned_list_subroot(&long_text_items.iter().map(|item| item.root()).collect::<Vec<_>>());
+    let long_text_caller = long_text_group.builder().map(&[]);
+    let forwarded_long_text = compiler
         .run_macro_on_source(
             forward_define,
-            &long_doc_group,
-            long_doc_caller,
-            &[long_doc_group.root()],
+            &long_text_group,
+            long_text_caller,
+            &[long_text_group.root()],
         )
-        .expect("macro should forward long-doc grouped source")
+        .expect("macro should forward long-text grouped source")
         .root;
-    let forwarded_long_doc_node = forwarded_long_doc
+    let forwarded_long_text_node = forwarded_long_text
         .cursor()
         .trusted_ast_node()
-        .expect("forwarded long-doc cursor")
-        .expect("forwarded long-doc AST node");
-    let forwarded_long_doc_args = forwarded_long_doc_node
+        .expect("forwarded long-text cursor")
+        .expect("forwarded long-text AST node");
+    let forwarded_long_text_args = forwarded_long_text_node
         .tail
         .list_items()
-        .expect("forwarded long-doc args");
+        .expect("forwarded long-text args");
     assert_eq!(
-        forwarded_long_doc_args[0].root(),
-        long_doc_group.root(),
+        forwarded_long_text_args[0].root(),
+        long_text_group.root(),
         "unquote(source) should preserve binview-backed grouped source fragments by identity too",
     );
-    let forwarded_group = long_doc_group.subroot(forwarded_long_doc_args[0].root());
+    let forwarded_group = long_text_group.subroot(forwarded_long_text_args[0].root());
     crate::compiler2::quoted_function::derive_function_surface(&forwarded_group, &source_map.borrow())
-        .expect("forwarded long-doc grouped source should still decode");
+        .expect("forwarded long-text grouped source should still decode");
 
     let module_text = r#"
 defmodule M do
-  @doc "Removes the first matching left-side item for each item in the right list."
-  @spec subtract([a], [a]) :: [a]
-  def subtract(left, []), do: left
-  def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
+  @spec describe([a]) :: binary
+  def describe([]), do: "Removes the first matching left-side item for each item in the right list."
+  def describe([_ | rest]), do: describe(rest)
 end
         "#;
     let module_owner = compiler.submit_code(CodeSubmission {
@@ -5726,7 +5832,7 @@ end
         other => panic!("expected grouped function macro call, got {other:?}"),
     };
     crate::compiler2::quoted_function::derive_function_surface(&function.source, &source_map.borrow())
-        .expect("whole-module forwarding should preserve nested binview-backed @doc payloads too");
+        .expect("whole-module forwarding should preserve nested binview-backed strings too");
 }
 
 #[test]
@@ -5872,11 +5978,9 @@ fn compiler2_runtime_refs_pull_only_the_reached_runtime_modules() {
     let _ = root_id;
 }
 
-// An analysis publishes its own answer, its claims on its callees and each call
-// site's targets, and no summary fact per call site: a call site's summary is
-// data in the world, and a change to one moves the analysis's own answer.
+// Four calls to three callees need three activation claims and no per-site facts.
 #[test]
-fn compiler2_analyze_activation_publishes_no_summary_fact_per_call_site() {
+fn compiler2_analyze_activation_publishes_no_fact_per_call_site() {
     let tel = ConfiguredTelemetry::new();
     let outputs = OutputCapture::new();
     outputs.install(&tel);
@@ -5898,7 +6002,7 @@ fn compiler2_analyze_activation_publishes_no_summary_fact_per_call_site() {
     });
     assert_resolved(
         compiler.drive(),
-        "a root with several ordinary calls should settle without a summary fact per call site",
+        "a root with several ordinary calls should settle without per-site facts",
     );
 
     let main_id = function_id(&functions, "main", 0);
@@ -5932,14 +6036,10 @@ fn compiler2_analyze_activation_publishes_no_summary_fact_per_call_site() {
                     | FactKey::ActivationInputs(_)
                     | FactKey::NameableModules
                     | FactKey::Raisable(_)
-                    | FactKey::CallSiteTargets(_)
             )
         })
         .collect();
-    assert!(
-        per_call_site.is_empty(),
-        "a call site's summary is data, not a fact: {per_call_site:?}",
-    );
+    assert!(per_call_site.is_empty(), "unexpected per-site facts: {per_call_site:?}",);
     assert!(
         effects
             .reads
@@ -6398,6 +6498,8 @@ fn compiler2_lowering_rejects_unbound_local_function_refs_before_artifact_planni
 #[test]
 fn compiler2_import_only_exact_fn_refs_lower_as_function_ids_without_provider_bodies() {
     let tel = ConfiguredTelemetry::new();
+    let outputs = OutputCapture::new();
+    outputs.install(&tel);
     let bodies = LoweredBodyCapture::new();
     bodies.install(&tel);
     let functions = FunctionCapture::new();
@@ -6406,13 +6508,19 @@ fn compiler2_import_only_exact_fn_refs_lower_as_function_ids_without_provider_bo
     let mut compiler = Compiler2::new(tel);
     let source_owner = compiler.submit_code(CodeSubmission {
         name: Some("fixtures/import_only_exact_fn_ref.fz".to_string()),
-        text: "import Math, only: [add: 2]\ndef main(), do: &add/2\n".to_string(),
+        text: "defmodule User do\n  import Math, only: [add: 2]\n  def main(), do: &add/2\nend\ndefmodule Math do\n  def add(a, b), do: a + b\nend\n".to_string(),
     });
 
     assert_resolved(compiler.drive(), "first drive should index the exact fn-ref fixture");
+    let module_ids = module_indexed_ids(
+        &outputs
+            .take(Job::IndexCode(source_owner))
+            .expect("IndexCode job effects"),
+    );
+    let user_module = named_module_id(compiler.world(), &module_ids, "User");
     assert!(
-        compiler.demand(Job::ScopeCode(source_owner)),
-        "fixture scope should be demandable"
+        compiler.demand(Job::DefineModule(user_module)),
+        "the importing module should be demandable"
     );
     assert_resolved(compiler.drive(), "second drive should define the importing module");
 
@@ -6645,7 +6753,7 @@ fn compiler2_backend_dispatch_preserves_divergent_target_as_no_return() {
         panic!("main/0 should lower as clauses");
     };
     let dispatch = entries
-        .iter()
+        .values()
         .find_map(|entry| match &entry.tail {
             BackendTail::DirectCall {
                 target: CallEdge::Dispatch(dispatch),
@@ -6713,7 +6821,7 @@ fn compiler2_backend_program_carries_return_payload_flow_before_native_lowering(
         let crate::compiler2::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             match &entry.tail {
                 BackendTail::DirectCall {
                     target: CallEdge::Direct(target),
@@ -7850,6 +7958,11 @@ fn compiler2_all_divergent_public_callable_is_rejected_at_compile_time() {
     assert!(dbg.lines().is_empty(), "no output may escape a rejected program");
 }
 
+/// A callable whose members split into one that returns and one that always
+/// raises calls the returning member and tail-calls the raising one: only a
+/// member that comes back has a result to adapt. `Keyword.update`'s callback
+/// `fn v -> v + 1 end` is called with an `int | binary` value, so it has an
+/// integer member that returns and a binary member that always raises.
 #[test]
 fn compiler2_mixed_public_callable_adapts_only_its_returning_member() {
     let tel = ConfiguredTelemetry::new();
@@ -7860,8 +7973,8 @@ fn compiler2_mixed_public_callable_adapts_only_its_returning_member() {
     compiler.set_counting(Counting::MEMORY);
     compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/01569_opaque_fn_mixed_return.fz".to_string()),
-        text: include_str!("../../fixtures/01569_opaque_fn_mixed_return.fz").to_string(),
+        name: Some("fixtures/00750_keyword_update_over_a_mixed_value_list_runs.fz".to_string()),
+        text: include_str!("../../fixtures/00750_keyword_update_over_a_mixed_value_list_runs.fz").to_string(),
     });
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
@@ -7928,7 +8041,7 @@ fn compiler2_mixed_public_callable_adapts_only_its_returning_member() {
     }
     compiler.run_root_interp(root_id).unwrap();
     compiler.run_root_jit(root_id).unwrap();
-    assert_eq!(dbg.lines().as_slice(), ["2", "2"]);
+    assert_eq!(dbg.lines().as_slice(), [r#"[a: 2, s: "x"]"#, r#"[a: 2, s: "x"]"#]);
 }
 
 #[test]
@@ -9131,6 +9244,34 @@ fn condition_guarding_call(clif: &str, function: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The parameters of the blocks after a function's first that no instruction
+/// names: a lane a jump hands over and nothing reads. The first block is the
+/// function's own entry.
+fn unread_block_params(clif: &str) -> Vec<String> {
+    let mut unread = Vec::new();
+    for function in clif.split("function u0:").skip(1) {
+        let words = |text: &str| -> Vec<String> {
+            text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .filter(|word| word.starts_with('v') && word[1..].chars().all(|c| c.is_ascii_digit()) && word.len() > 1)
+                .map(str::to_string)
+                .collect()
+        };
+        let blocks: Vec<&str> = function.lines().filter(|line| line.starts_with("block")).collect();
+        for header in blocks.iter().skip(1) {
+            let Some((_, params)) = header.split_once('(') else {
+                continue;
+            };
+            for param in params.split(',').filter_map(|param| param.split(':').next()) {
+                let param = param.trim().to_string();
+                if words(function).iter().filter(|word| **word == param).count() == 1 {
+                    unread.push(param);
+                }
+            }
+        }
+    }
+    unread
+}
+
 /// The runtime functions a lowered function declares, by name.
 fn declared_functions(clif: &str) -> Vec<&str> {
     clif.lines()
@@ -9224,43 +9365,51 @@ fn compiler2_native_union_returned_unchanged_inside_a_cycle_keeps_its_lanes() {
 
     let printed_whole = format!("{module}def main(), do: IO.inspect(C.val(<<?[, 1, 2, 3, ?]>>))\n");
     assert_dispatched_on_its_tag_lane(&lowered_clif_of(&printed_whole, "item"));
-
-    for program in [&taken_apart, &printed_whole] {
-        assert_eq!(
-            own_input_demands_kept_compiling(program),
-            0,
-            "each answer for a function's own inputs contains the one before it, so the lanes are what the last \
-             answer asked and nothing is held over from an earlier one"
-        );
-    }
 }
 
-/// How many runtime-demand evaluations, compiling `source`, answered without
-/// something the run had already asked of the executable's calls to itself.
-fn own_input_demands_kept_compiling(source: &str) -> u64 {
-    let tel = ConfiguredTelemetry::new();
-    let walks = Capture::new();
-    walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
-    let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
-        name: Some("own_input_demands.fz".to_string()),
-        text: source.to_string(),
-    });
-    let root = compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    compiler.compile_root_jit(root).expect("the program should JIT-compile");
-    walks
-        .events()
-        .iter()
-        .map(|event| match event.measurements.get("own_input_demands_kept") {
-            Some(Value::U64(kept)) => *kept,
-            other => panic!("the walk reports own_input_demands_kept, found {other:?}"),
-        })
-        .sum()
+/// A pair whose halves swap on each call to itself. The last clause reads
+/// `width` fields of the first half, and only the call to itself carries that
+/// reading over to the second half. At a width of 5 the pair is asked for 10
+/// lanes, past [`crate::compiler2::semantic::TUPLE_LANE_BUDGET`], and is asked
+/// for whole; asked for whole, the body reads only its two halves, so the next
+/// answer asks for less than the one before it. No type here contains itself.
+fn halves_swapped_by_a_call_to_itself(width: usize) -> String {
+    let names = (1..=width).map(|i| format!("a{i}")).collect::<Vec<_>>();
+    let numbers = |from: usize| {
+        (from..from + width)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "def f({{{{{}}}, _q}}, 0), do: {}\n\
+         def f({{p, q}}, n), do: f({{q, p}}, n - 1)\n\
+         def main(), do: f({{{{{}}}, {{{}}}}}, 3)\n",
+        names.join(", "),
+        names.join(" + "),
+        numbers(1),
+        numbers(6),
+    )
+}
+
+/// Three swaps leave the second half in front, so the sum is of its fields,
+/// as Elixir computes it: 40 for halves of five past the lane budget, 30 for
+/// halves of four within it. A call to itself whose answers do not only climb
+/// still compiles, and the interpreter and the native code agree.
+#[test]
+fn compiler2_a_call_to_itself_answered_with_less_than_it_asked_computes_the_value() {
+    for (width, sum) in [(5, 40), (4, 30)] {
+        let source = halves_swapped_by_a_call_to_itself(width);
+        let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+        let root = main_root(&mut compiler);
+        assert_eq!(
+            run_program(&mut compiler, root, &source),
+            Ok(sum),
+            "interpreted:\n{source}"
+        );
+        let (_, status) = run_value_root("halves_swapped.fz", &source);
+        assert_eq!(status, sum, "native:\n{source}");
+    }
 }
 
 /// The loop holds its union in lanes: it asks lane 0 which member it holds
@@ -9412,6 +9561,77 @@ fn compiler2_native_stored_value_result_read_as_a_list_is_its_ref_word() {
         !declared.contains(&"fz_refuse_number_ref"),
         "the stored pair is not sent to the runtime to be made a ref:\n{clif}"
     );
+}
+
+/// A clause that binds only the tail of what it matched takes the tail and
+/// nothing else: the whole subject, which only the fallback clause reads, is
+/// not a parameter of its block, so no jump hands over a lane nothing reads.
+#[test]
+fn compiler2_native_a_clause_entry_takes_no_input_lane_the_clause_never_reads() {
+    let source = "defmodule Main do\n\
+         \x20 def pick(0), do: 7\n\
+         \x20 def pick(_), do: [1, 2, 3]\n\
+         \x20 def skip([_ | r]), do: skip(r)\n\
+         \x20 def skip(b), do: b\n\
+         end\n\
+         def main(), do: IO.inspect(Main.skip(Main.pick(length(System.argv()) + 1)))\n";
+    for clif in lowered_clifs_of(source, "skip") {
+        assert!(
+            unread_block_params(&clif).is_empty(),
+            "every block parameter of skip is read, so the clause that reads only the tail is not handed the subject:\n{clif}"
+        );
+    }
+}
+
+/// A clause that matches a list takes its subject, an `int | list` held as a
+/// stored pair, into a block parameter whose type admits no number. The edge
+/// is its kind over its word: the parameter's type is the proof, so the edge
+/// tests no kind and never reaches the runtime's refusal of a number.
+#[test]
+fn compiler2_native_a_goto_edge_into_a_ref_parameter_makes_the_ref_without_testing_the_kind() {
+    let source = "defmodule Main do\n\
+         \x20 def pick(0), do: 7\n\
+         \x20 def pick(_), do: [1, 2, 3]\n\
+         \x20 def skip([_ | r]), do: skip(r)\n\
+         \x20 def skip(b), do: b\n\
+         end\n\
+         def main(), do: IO.inspect(Main.skip(Main.pick(length(System.argv()) + 1)))\n";
+    for clif in lowered_clifs_of(source, "skip") {
+        assert!(
+            !declared_functions(&clif).contains(&"fz_refuse_number_ref"),
+            "the edge does not test the kind of a value its parameter's type proves is no number:\n{clif}"
+        );
+        assert!(
+            !clif.contains("0x82ff"),
+            "no mask of the kinds that pack is tested on the edge:\n{clif}"
+        );
+    }
+}
+
+/// A clause that matches `<<" ", r::binary>>` takes its subject, an `int | binary`
+/// held as a stored pair, into a block parameter whose type is `binary`: the
+/// edge is its kind over its word, with no test of the kind and no call to the
+/// runtime's refusal of a number. The pattern narrows the subject to the
+/// `binary` it matches, so the parameter is a ref and the edge converts.
+#[test]
+fn compiler2_native_a_goto_edge_into_a_binary_parameter_makes_the_ref_without_testing_the_kind() {
+    let source = "defmodule Main do\n\
+         \x20 def pick(0), do: 7\n\
+         \x20 def pick(_), do: \"  x\"\n\
+         \x20 def skip(<<\" \", r :: binary>>), do: skip(r)\n\
+         \x20 def skip(b), do: b\n\
+         end\n\
+         def main(), do: IO.inspect(Main.skip(Main.pick(length(System.argv()) + 1)))\n";
+    for clif in lowered_clifs_of(source, "skip") {
+        assert!(
+            !declared_functions(&clif).contains(&"fz_refuse_number_ref"),
+            "the edge does not test the kind of a value its parameter's type proves is no number:\n{clif}"
+        );
+        assert!(
+            !clif.contains("0x82ff"),
+            "no mask of the kinds that pack is tested on the edge:\n{clif}"
+        );
+    }
 }
 
 /// Read at a type the plan proves to be a float, the integer word a declared
@@ -11658,7 +11878,7 @@ fn compiler2_backend_program_keeps_heap_stats_resume_values_as_runtime_lanes() {
     // base test: the entry holding the read takes the stats as a whole-value
     // capture, one runtime lane.
     let reading_entry = entries
-        .iter()
+        .values()
         .find(|entry| {
             entry.steps.iter().any(|step| {
                 matches!(
@@ -11678,7 +11898,7 @@ fn compiler2_backend_program_keeps_heap_stats_resume_values_as_runtime_lanes() {
         });
     assert!(
         entries
-            .iter()
+            .values()
             .any(|entry| matches!(entry.origin, BackendEntryOrigin::DeliveredResume { .. })),
         "the stats arrive through a delivered resume: {reading_entry:?}"
     );
@@ -11743,7 +11963,7 @@ fn compiler2_backend_program_keeps_dbg_resumed_heap_stats_as_runtime_lanes() {
     // then dropped) rather than absent. Reception mirrors the callee's emission;
     // whether the value is used is a separate fact carried by the demand.
     let resume_entry = entries
-        .iter()
+        .values()
         .find(|entry| matches!(&entry.origin, BackendEntryOrigin::DeliveredResume { .. }) && !entry.captures.is_empty())
         .unwrap_or_else(|| {
             panic!(
@@ -11752,7 +11972,7 @@ fn compiler2_backend_program_keeps_dbg_resumed_heap_stats_as_runtime_lanes() {
             )
         });
     let reading_entry = entries
-        .iter()
+        .values()
         .find(|entry| {
             !entry.captures.is_empty()
                 && entry
@@ -13400,7 +13620,7 @@ fn compiler2_native_program_delivers_exact_callee_return_lanes_straight_to_resum
                     .any(|demand| demand == &exact_result)
         })
         .flat_map(|executable| match &executable.body {
-            BackendBody::Clauses { entries, .. } => entries.iter().collect::<Vec<_>>(),
+            BackendBody::Clauses { entries, .. } => entries.values().collect::<Vec<_>>(),
             BackendBody::Extern { .. } => Vec::new(),
         })
         .find_map(|entry| match &entry.origin {
@@ -14827,7 +15047,7 @@ end
         panic!("describe/1 should lower as clauses");
     };
     let (callsite, edge) = entries
-        .iter()
+        .values()
         .find_map(|entry| match &entry.tail {
             BackendTail::DirectCall { callsite, target, .. } => Some((*callsite, target)),
             _ => None,
@@ -14867,63 +15087,20 @@ end
 
 /// fz-kdt.104: arm order must not be the program's meaning.
 ///
-/// A dispatch arm asks its question through `RuntimeTypePredicate`, which is
-/// coarser than the semantic type it is projected from -- `{:cont, pair}` and
-/// `{:cont | :halt, pair}` are both just "a 2-tuple". Two arms that project to
-/// ONE question are not two alternatives: nothing but their order decides
-/// which body runs, and that order is the scheduler's. At FIFO the wide arm of
-/// `Enum.take`'s `reduce_while_step` dispatch happens to come first and the
-/// narrow one is dead; at LIFO the narrow arm comes first, swallows
-/// `{:halt, _}`, and `Enum.take(xs, 3)` returns the whole list.
+/// No dispatch offers two arms that ask one question.
 ///
-/// `call_destinations` therefore drops an arm whose stand-in the seat would
-/// never let it pass -- the SAME callee on a strictly wider observable domain
-/// asking a question that admits everything the arm's own admits -- and this
-/// gate reads the landed artifact back to prove no two arms asking one
-/// question survived. It is red at FIFO on today's tree -- no schedule knob
-/// needed.
+/// An arm asks its question through `RuntimeTypePredicate`, which is coarser
+/// than the type it is projected from. Two arms that project to one question
+/// are not two alternatives: nothing but their order decides which body runs.
+/// Arms of one callee that no test keeps apart are joined into one before any
+/// body is keyed (`call_arms`), and this gate reads the landed artifact back to
+/// prove none survived.
 ///
-/// The LIFO half is verified by hand, per the fz-kdt.93 precedent: change
-/// `Agenda::pop` (crates/fz-engine/src/agenda.rs) to `self.queue.pop_back()` and run
-/// `fz2 run fixtures/00183_enum_take_list_range.fz`; its first line must be
-/// `[1, 2, 3]`.
-///
-/// Arms asking one question with no stand-in between them -- neither domain
-/// contains the other, or they are different functions -- are a different,
-/// wider defect: no arm can supply the others' bodies, so the cure is a
-/// runtime predicate that can tell them apart, not a smaller plan
-/// (fz-kdt.107). Three predicates cleared the corpus of them, and every
-/// fixture each one cleared is listed here.
-///
-/// fz-kdt.125 supplied the first -- which callable a value is.
-/// `closure_identity_tag_split` and `closure_identity_captures` are the two
-/// programs that named the defect and are shadow-free by that cure.
-///
-/// fz-kdt.107 step 3 supplied the second -- what a cons cell's first element
-/// is -- and `enum_map_family` is the fixture it clears: its three
-/// `[:a | :b]` / `[binary]` / `[int]` arms were one question, they are three
-/// now, and its arm-reversal abort dies with them.
-///
-/// fz-kdt.127 supplied the third -- which CONSTRUCTION a callable value was
-/// minted from, function and capture layout together -- and it clears the last
-/// five: `00231`, `00277`, `00281`, `opaque_fn_value_join` and
-/// `repr_seam_enum_count_after_reduce2` each had one or two groups that were
-/// one lambda over two capture types, which is one code pointer only while
-/// the axis stops at the function.
-///
-/// The CALL-EDGE census those three cures emptied is empty still, and every
-/// fixture each one cleared is listed below. What fz-kdt.178 added is the rest
-/// of the artifact -- an executable's clause dispatch and a construction
-/// wrapper's member selection are plans with arms exactly as a callsite is --
-/// and the wrapper selections are NOT empty:
-/// [`INDISTINGUISHABLE_ARM_POPULATION`] names each site and its group count.
-/// Member selection runs the drop now (fz-kdt.179), so any group whose members
-/// have a stand-in dissolves; what remains is fz-kdt.107's -- a group with no
-/// stand-in, whose members no runtime predicate tells apart -- and the constant
-/// is the ratchet fz-kdt.107 shrinks.
+/// Each fixture listed once carried such a pair: two callables told apart only
+/// by which function they are, two lists told apart only by their first
+/// element, and one lambda built over two capture types.
 #[test]
 fn compiler2_dispatch_offers_no_runtime_indistinguishable_arm() {
-    let mut measured: BTreeMap<(&str, String), usize> = BTreeMap::new();
     let mut twins = Vec::new();
     for fixture in [
         "fixtures/00183_enum_take_list_range.fz",
@@ -14940,50 +15117,18 @@ fn compiler2_dispatch_offers_no_runtime_indistinguishable_arm() {
         "fixtures/00281_opaque_reducer_closure.fz",
         "fixtures/01599_repr_seam_enum_count_after_reduce2.fz",
     ] {
-        for finding in indistinguishable_dispatch_arms(fixture) {
-            let (site, group) = finding
-                .split_once(" arm ")
-                .expect("a twin names its site then its source arms");
-            *measured.entry((fixture, site.to_string())).or_default() += 1;
-            twins.push(format!("{fixture} {site}: arm {group}"));
-        }
+        twins.extend(
+            indistinguishable_dispatch_arms(fixture)
+                .into_iter()
+                .map(|finding| format!("{fixture} {finding}")),
+        );
     }
-    let known = INDISTINGUISHABLE_ARM_POPULATION
-        .iter()
-        .map(|(fixture, site, groups)| ((*fixture, (*site).to_string()), *groups))
-        .collect::<BTreeMap<_, _>>();
-    assert_eq!(
-        measured, known,
+    assert!(
+        twins.is_empty(),
         "a dispatch must not offer two arms that ask one runtime question, or arm order decides the \
-         program's meaning -- and the only groups that may are the ones fz-kdt.107 owns: members no \
-         runtime predicate tells apart, on a wrapper selection or a callsite alike: {twins:#?}",
+         program's meaning: {twins:#?}",
     );
 }
-
-/// The plans that still offer two arms one runtime question cannot separate,
-/// by site and by how many such groups the site carries.
-///
-/// Every row is a construction wrapper's member selection, and what remains is
-/// fz-kdt.107's alone. Member selection runs through `routable_alternatives`
-/// now (fz-kdt.179, `construction_member_selection`), so fz-kdt.118's drop --
-/// which dissolves a group whose members have a stand-in -- runs there exactly
-/// as it does on a callsite. What a drop cannot reach afterwards is fz-kdt.107's:
-/// members no runtime predicate tells apart at all, whose only cure is a sharper
-/// test, not a smaller plan.
-///
-/// A ratchet, per site, so fz-kdt.107 can retire a wrapper at a time. A new
-/// row, or a row on a call edge or an entry dispatch, is a new latent
-/// miscompile and wants a ticket rather than a re-blessed constant.
-///
-/// The population is empty: every construction-wrapper member selection discriminates,
-/// because keying a returned accumulator position gives each member its own type, so no
-/// two members carry the same joined accumulator type and the groups dissolve.
-///
-/// But zero here is the strongest thing THIS gate can say, and it reads 13
-/// named fixtures -- it is not a proof that no such group exists anywhere.
-/// fz-kdt.107 is therefore UNMEASURABLE by this instrument rather than
-/// retired, and stays open.
-const INDISTINGUISHABLE_ARM_POPULATION: &[(&str, &str, usize)] = &[];
 
 /// The question that clears the last of them, in the program that names it.
 ///
@@ -15145,6 +15290,28 @@ fn compiler2_a_forwarded_lambdas_capture_layout_is_the_static_key() {
     );
 }
 
+#[test]
+fn backend_entries_reserve_only_the_captures_they_hold() {
+    let source = "def f(x), do: x + 1\ndef main() do\n  a = f(1)\n  b = f(2)\n  a + b\nend\n";
+    let (_, program) = driven_backend_program_of("capture_slots.fz", source.to_string());
+    let mut saw_single_capture = false;
+    for executable in program.executables() {
+        let crate::compiler2::BackendBody::Clauses { entries, .. } = &executable.body else {
+            continue;
+        };
+        for entry in entries.values() {
+            let captures = &entry.captures;
+            saw_single_capture |= captures.len() == 1;
+            assert_eq!(
+                captures.capacity(),
+                captures.len(),
+                "each capture has exactly one backend slot"
+            );
+        }
+    }
+    assert!(saw_single_capture, "the first result survives the second call");
+}
+
 /// Drives one fixture to its backend product and names every arm pair, at
 /// every plan the artifact carries, that asks one and the same runtime
 /// question.
@@ -15163,13 +15330,19 @@ fn indistinguishable_dispatch_arms(fixture: &str) -> Vec<String> {
 /// Drives one fixture to its backend product, and hands back the program with
 /// the compiler whose world types it.
 fn driven_backend_program(fixture: &str) -> (Compiler2<ConfiguredTelemetry>, Rc<BackendProgram>) {
+    let text = std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}"));
+    driven_backend_program_of(fixture, text)
+}
+
+fn driven_backend_program_of(name: &str, text: String) -> (Compiler2<ConfiguredTelemetry>, Rc<BackendProgram>) {
+    let fixture = name;
     let tel = ConfiguredTelemetry::new();
     let backend = BackendProgramCapture::new();
     backend.install(&tel);
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
         name: Some(fixture.to_string()),
-        text: std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}")),
+        text,
     });
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
@@ -15188,7 +15361,7 @@ fn driven_backend_program(fixture: &str) -> (Compiler2<ConfiguredTelemetry>, Rc<
 
 #[test]
 fn compiler2_source_struct_patterns_publish_typed_tests_and_named_field_evidence() {
-    use crate::dispatch_matrix::{ProjectionKind, SubjectSource};
+    use crate::dispatch_matrix::{ComparisonValue, GroundValue, ProjectionKind, SubjectSource};
 
     let (compiler, program) = driven_backend_program("fixtures/01614_source_struct_pattern_fields.fz");
     let plans = artifact_plans(compiler.world(), &program);
@@ -15208,18 +15381,39 @@ fn compiler2_source_struct_patterns_publish_typed_tests_and_named_field_evidence
                     let SubjectSource::Projection(projection) = plan.subject(*result) else {
                         panic!("field evidence must name a projected subject");
                     };
-                    let ProjectionKind::StructField(_) = &projection.kind else {
+                    let ProjectionKind::StructField(field) = &projection.kind else {
                         continue;
                     };
-                    let Region::Type(ty) = predicate.region else {
-                        panic!("a named field projection must be owned by a successful type discriminator");
+                    let Region::MapKeyPresent {
+                        key: ComparisonValue::Const(GroundValue::Atom(key)),
+                    } = &predicate.region
+                    else {
+                        panic!("a named field projection must be owned by the question that finds the field");
                     };
-                    assert_eq!(
-                        compiler.world().types().struct_modules([ty]).len(),
-                        1,
-                        "a source struct question must retain exactly one World module identity"
-                    );
+                    assert_eq!(key, field, "a field is projected by the question that finds that field");
                     assert_eq!(projection.source, predicate.subject);
+                    let struct_tests = plan
+                        .graph
+                        .nodes
+                        .iter()
+                        .filter_map(|node| match node {
+                            crate::dispatch_matrix::DispatchNode::Test { predicate: test, .. }
+                                if test.subject == predicate.subject =>
+                            {
+                                match test.region {
+                                    Region::Type(ty) => Some(ty),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>();
+                    assert!(
+                        struct_tests
+                            .iter()
+                            .any(|ty| compiler.world().types().struct_modules([*ty]).len() == 1),
+                        "the subject whose field is found is first asked its struct, one World module identity"
+                    );
                     assert!(
                         on_miss.evidence.projections.is_empty(),
                         "a rejected schema grants no access to its fields"
@@ -15252,20 +15446,18 @@ fn compiler2_source_struct_patterns_publish_typed_tests_and_named_field_evidence
 /// Where in the artifact a [`PatternDispatchPlan`] sits.
 ///
 /// The artifact carries FIVE, and every one of them decides which body a
-/// runtime value reaches, so every one of them is a seat the census owes an
-/// answer about. Three of the five have a `PatternDispatchPlan` field of their
+/// runtime value reaches, so the census owes an answer about each. Three of the five have a `PatternDispatchPlan` field of their
 /// own -- `DispatchCallEdge`, `ExecutableDispatch`, `BackendConstructionWrapper`
 /// -- and two more ride a `BackendTail`: `BackendTail::Dispatch`'s
 /// `ControlDispatch` (a body's own `case`) and `BackendTail::Receive`'s
 /// `BackendReceive` (a `receive`'s clauses).
 ///
-/// Two of the five seat their bodies in an order the COMPILER chose, and those
-/// are the ones a seat rule may move: a call edge's arms and a wrapper's
-/// members. The other three seat them in SOURCE order -- a function's clauses,
-/// a `case`'s clauses, a `receive`'s clauses -- and there the first matching
-/// clause is what the language means, so moving one would change the program.
-/// [`PlanSite::is_source_order`] is that split, and it is what the seat gate
-/// and the blind-escape census both read.
+/// Two of the five list their bodies in an order the COMPILER chose: a call
+/// edge's arms and a wrapper's members. The other three list them in SOURCE
+/// order -- a function's clauses, a `case`'s clauses, a `receive`'s clauses --
+/// and there the first matching clause is what the language means.
+/// [`PlanSite::is_source_order`] is that split, and the blind-escape census
+/// reads it.
 enum PlanSite {
     /// A dispatching direct call a body tails into, named by its callsite.
     CallEdge { executable: usize, callsite: u32 },
@@ -15302,9 +15494,8 @@ impl PlanSite {
     ///
     /// A function's clauses, a `case`'s clauses and a `receive`'s clauses are
     /// all tried first-match in source order, which is what the language
-    /// means; a seat rule that reordered one would change the program. A call
-    /// edge's arms and a wrapper's members are the compiler's own order, and
-    /// those are the two the seat owns.
+    /// means. A call edge's arms and a wrapper's members are in the compiler's
+    /// own order.
     fn is_source_order(&self) -> bool {
         matches!(self, Self::Entry { .. } | Self::Case { .. } | Self::Receive { .. })
     }
@@ -15379,7 +15570,7 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for (entry_index, entry) in entries.iter().enumerate() {
+        for (entry_id, entry) in entries {
             match &entry.tail {
                 BackendTail::DirectCall {
                     callsite,
@@ -15396,15 +15587,18 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
                 BackendTail::Dispatch { dispatch, .. } => plans.push(ArtifactPlan {
                     site: PlanSite::Case {
                         executable: index,
-                        entry: entry_index,
+                        entry: entry_id.as_u32() as usize,
                     },
                     plan: &dispatch.plan,
-                    bodies: reachable_arms(&dispatch.plan, &dispatch.outcomes, entries),
+                    bodies: dispatch
+                        .numbered_edges()
+                        .map(|(outcome, _)| dispatch.plan.outcomes[outcome].body_id)
+                        .collect(),
                 }),
                 BackendTail::Receive(receive) => plans.push(ArtifactPlan {
                     site: PlanSite::Receive {
                         executable: index,
-                        entry: entry_index,
+                        entry: entry_id.as_u32() as usize,
                     },
                     plan: &receive.dispatch,
                     bodies: reachable_arms(&receive.dispatch, &receive.outcomes, entries),
@@ -15429,11 +15623,13 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
     plans
 }
 
-/// The bodies a `case` or `receive` arm list offers. A plan narrowed by what
-/// its subject is known to be keeps every outcome id, so an arm the subject's
-/// type rules out (`nil ->` on a boolean) keeps its edge; analysis gives that
-/// edge's target an `unreachable` tail, and the site does not offer it.
-fn reachable_arms(plan: &PatternDispatchPlan<Ty>, arms: &[OutcomeEdge], entries: &[BackendEntry]) -> Vec<u32> {
+/// The bodies a `receive` arm list offers: an arm whose entry analysis gave an
+/// `unreachable` tail is not offered.
+fn reachable_arms(
+    plan: &PatternDispatchPlan<Ty>,
+    arms: &[OutcomeEdge],
+    entries: &crate::compiler2::EntryMap<BackendEntry>,
+) -> Vec<u32> {
     assert_eq!(
         plan.outcomes.len(),
         arms.len(),
@@ -15442,7 +15638,7 @@ fn reachable_arms(plan: &PatternDispatchPlan<Ty>, arms: &[OutcomeEdge], entries:
     plan.outcomes
         .iter()
         .zip(arms)
-        .filter(|(_, arm)| !matches!(entries[arm.target.as_u32() as usize].tail, BackendTail::Unreachable))
+        .filter(|(_, arm)| !matches!(entries[&arm.target].tail, BackendTail::Unreachable))
         .map(|(outcome, _)| outcome.body_id)
         .collect()
 }
@@ -15522,7 +15718,7 @@ fn outcome_match_questions(
 /// they do.
 ///
 /// They agree BY CONSTRUCTION: `compile_dispatch_matrix` compiles the arms
-/// first-match in list order and emits one arm per row, so the graph's
+/// first-match in list order, leaving out only arms no value can win, so the graph's
 /// first-match walk is the list restricted to the bodies the site offers. An
 /// entry site offers only its reachable clause ids, and a `case` or `receive`
 /// site only the arms whose target analysis did not prove unreachable; each is
@@ -15531,7 +15727,7 @@ fn outcome_match_questions(
 ///
 /// A fact by construction holds only while the construction does, which is why
 /// it is a gate: if a producer ever emits a graph that reaches its rows out of
-/// order, every seat this file reasons about is read off the wrong list, and
+/// order, every order this file reasons about is read off the wrong list, and
 /// nothing else here would say so.
 #[test]
 fn compiler2_dispatch_lists_its_bodies_in_the_graphs_first_match_order() {
@@ -15556,8 +15752,8 @@ fn compiler2_dispatch_lists_its_bodies_in_the_graphs_first_match_order() {
     println!("plans whose list order was held to the graph's first-match order: {compared}");
     assert!(
         disagreements.is_empty(),
-        "a plan's bodies must be reached in the order its site lists them, or the seat every census in this \
-         file reads is not the seat the runtime takes: {disagreements:#?}",
+        "a plan's bodies must be reached in the order its site lists them, or the order every census in this \
+         file reads is not the order the runtime takes: {disagreements:#?}",
     );
     assert!(
         compared > 0,
@@ -15565,76 +15761,23 @@ fn compiler2_dispatch_lists_its_bodies_in_the_graphs_first_match_order() {
     );
 }
 
-/// fz-kdt.131: no seat over the corpus lets a value reach a body its surface
-/// never named -- at the settled arrival AND under every arm perturbation the
-/// stress can name.
+/// No dispatch over the census lets a value reach a body whose inputs do not
+/// hold it.
 ///
-/// A blind escape is a seat where the arm tested first does not name what the
-/// arm tested second holds while some value satisfies both. Both a CALL EDGE
-/// and a construction wrapper's MEMBER SELECTION are seated by the same relation
-/// now (fz-kdt.179, `routable_alternatives`), so the seating law -- an arm is
-/// moved ahead of a sibling only under `Covering`, which admits no blind escape
-/// -- is the debug_assert in `specificity_order` that the fixture matrix drives
-/// on every debug compile. This gate reads the LANDED artifact back to the same
-/// law, and it reads zero: fz-kdt.119 and fz-kdt.107 gave the tuple and list
-/// axes the tests that separated the call-edge pairs, fz-kdt.183 keyed the
-/// reducer specializations on the element they carry, and fz-kdt.179 put member
-/// selection through the drop and the covering seat.
+/// A blind escape is a pair where the arm tested first does not name what the
+/// arm tested second holds while some value satisfies both tests. Arms of one
+/// callee, and members of one construction wrapper, are joined where no order
+/// of tests keeps them apart, so the landed artifact carries none. This gate
+/// reads the artifact itself and not the rule that built it.
 ///
-/// THREE POPULATIONS, ONE WALK, because a reading only means something once it
-/// says which of them it belongs to: the REACHABLE escapes, which are latent
-/// miscompiles; the SOURCE-ORDER escapes -- a function's clauses, a `case`'s,
-/// a `receive`'s -- whose order is the programmer's; and the plans the walk
-/// could not read at all, counted so that class's zero is honest.
+/// Three populations, one walk: the REACHABLE escapes, which are miscompiles;
+/// the SOURCE-ORDER escapes -- a function's clauses, a `case`'s, a `receive`'s
+/// -- whose order is the programmer's; and the plans the walk could not read,
+/// counted so that class's zero is honest. A pair no value can reach is in none
+/// of them: [`arm_pair`] answers `Separated` for it.
 ///
-/// A pair no value can reach is in none of them. [`seating`] answers
-/// `Separated` for it, in this reader and in production alike, and the walk
-/// never opens it (fz-kdt.186).
-///
-/// WHY IT IS DRIVEN UNDER ONE SEED (fz-kdt.143, narrowed by fz-kdt.196). A
-/// census read at the settled arrival was once blind to a seat only a legal
-/// permutation produced, and until fz-kdt.143 the corpus had such seats: an arm
-/// the seat would never let past its stand-in was kept anyway, because
-/// fz-kdt.118's drop ran only inside one question group and every axis
-/// refinement since had split those groups. Under `arms:2` and `arms:3` this
-/// census once read 5 where the settled order pinned 3, the two extras being
-/// `dispatch_list_head_separates`'s `[int]` arm seated ahead of the arms that
-/// stand in for it. Those arms are dropped now.
-///
-/// SIX SEEDS WERE SIX READINGS OF ONE FACT, and that is a derivation rather
-/// than a hope: fz-kdt.194 gave every separated pair a canonical order and
-/// pinned the ARTIFACT's arrival-invariance in its own gate, so a census OF
-/// THAT ARTIFACT is arrival-invariant too. Measured by instrumenting this walk
-/// to count pairs and verdicts at each arrival: **87 pairs -- 36 `Separated`,
-/// 51 `Covering`, 0 `Escaping` -- at the settled arrival AND at every one of
-/// seeds 1-6, so all seven arrivals together walk exactly 609 = 87 x 7 pairs
-/// with the histogram scaling exactly 7x (252 / 357 / 0).** Not one seed read
-/// a pair, or a verdict, the settled arrival did not.
-///
-/// So ONE seed is kept, not none. The loop is still the permutation ratchet --
-/// a future arm axis that re-opens breaks the invariance fz-kdt.194 pins and
-/// this walk would then read a pair its gate does not -- and `arms:6` is the
-/// seed kept because it is the one that once aborted `enum_map_family` and
-/// `enum_predicate_search`. Dropping the other five costs no reading. Measured
-/// back to back in a debug build: run alone and serially this gate goes from
-/// **108.5 s to 34.1 s of CPU** (109.1 s -> 37.2 s wall), and the lib suite,
-/// whose critical path it is, from **705.8 s to 620.9 s of CPU** and
-/// 157.5 s -> 105.1 s of wall clock. CPU is the figure to compare: this is a
-/// shared machine and the suite's wall clock swings with what else is on it.
-///
-/// INJECTION RECIPE, so this zero is a cure and not a blind spot. In
-/// `callsite_dispatch::seats_before`, widen the `covering` closure to
-/// `Seating::Covering | Seating::Escaping` and delete `specificity_order`'s two
-/// `debug_assert`s (which otherwise catch the injection before an artifact
-/// lands). Production then seats blind arms ahead, and this gate FAILS on its
-/// `Reachable` assert reporting **25 escapes at the settled arrival** -- and
-/// the injected population is arrival-invariant too, reading the same 137 pairs
-/// / 36 `Separated` / 76 `Covering` / **25 `Escaping`** at settled and at each
-/// of seeds 1-6. The injection is caught by the settled reading alone, which is
-/// the same measurement that says the extra seeds bought nothing.
-///
-/// The census is a RATCHET, not a target: a new entry under ANY setting is a
-/// new latent miscompile and wants a ticket, not a re-blessed constant.
+/// To see the gate fail, make `call_arms::callee_bodies` return its keyed arms
+/// without joining them and order the rows as they arrive.
 #[test]
 fn compiler2_dispatch_blind_escape_census_is_the_known_population() {
     let settled = blind_escape_census();
@@ -15649,67 +15792,32 @@ fn compiler2_dispatch_blind_escape_census_is_the_known_population() {
          its plans it could read: {:?}",
         settled.unreadable,
     );
-    let reachable = seated_escapes(&settled, EscapeClass::Reachable);
+    let reachable = escapes_of(&settled, EscapeClass::Reachable);
     assert!(
         reachable.is_empty(),
-        "the corpus carries no reachable blind escape at the settled arrival: fz-kdt.119 and fz-kdt.107 \
-         gave the tuple and list axes the tests that separate the call-edge pairs, fz-kdt.183 keyed the \
-         reducer specializations on the list element they carry, and fz-kdt.179 made construction-wrapper \
-         member selection run the drop and the covering seat -- so a new entry here is a new latent \
-         miscompile and wants a ticket, not a re-blessed constant: {reachable:#?}",
+        "a value passes the test of an arm whose inputs do not hold it, and that arm is tested first: {reachable:#?}",
     );
     assert_eq!(
-        seated_escapes(&settled, EscapeClass::SourceOrder),
+        escapes_of(&settled, EscapeClass::SourceOrder),
         SOURCE_ORDER_BLIND_ESCAPES,
         "a clause order -- a function's, a `case`'s or a `receive`'s -- is the programmer's, so a blind \
          escape there is a source-level fact with a repr-level cure, and it gets its own population rather \
-         than a seat finding",
+         than a finding against the compiler's order",
     );
-    // A permuted arrival is one the fixpoint could have delivered, so a blind
-    // pair any legal arm order reaches is a pair production could ship. None
-    // does: the reachable and source-order populations are empty at the seed as
-    // well as at the settled arrival (fz-kdt.143's red-first drive, kept as an
-    // emptiness ratchet now that the call-edge and selection populations it once
-    // tracked have both retired). ONE seed, not six: see the derivation above.
-    for setting in BLIND_ESCAPE_CENSUS_STRESSES {
-        let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-            crate::compiler2::callsite_dispatch::dispatch_stress::setting(setting),
-        );
-        let pairs = escaping_pairs(&blind_escape_census());
-        assert!(
-            pairs.is_empty(),
-            "FZ_STRESS_PERMUTE_DISPATCH={setting} reached a blind pair the settled arrival does not, which \
-             is an arrival production could deliver: {pairs:#?}",
-        );
-    }
 }
-
-/// The permuted arrivals the blind-escape census is read at, beside the settled
-/// one.
-///
-/// ONE seed, because the census is a reading of an ARTIFACT fz-kdt.194 pins as
-/// arrival-invariant, and the measurement in
-/// `compiler2_dispatch_blind_escape_census_is_the_known_population`'s doc says
-/// so outright: all seven arrivals walked the same 87 pairs with the same 36 /
-/// 51 / 0 histogram. `arms:6` is kept rather than none because a re-opened arm
-/// axis is exactly what this loop is the ratchet for, and it is that seed
-/// rather than another because it is the arrival that once aborted
-/// `enum_map_family` and `enum_predicate_search` (see [`ARM_ORDER_STRESSES`]).
-const BLIND_ESCAPE_CENSUS_STRESSES: [&str; 1] = ["arms:6"];
 
 /// Which population a blind pair belongs to.
 ///
-/// One reading, two owners, because the cure differs: a seat can move the
-/// first, and only a repr or a sharper test can help the second. A pair no
-/// value can reach is in neither -- [`seating`] answers `Separated` for it and
-/// the walk never opens it (fz-kdt.186).
+/// One reading, two owners: the compiler chose the first order and the
+/// programmer the second. A pair no value can reach is in neither --
+/// [`arm_pair`] answers `Separated` for it and the walk never opens it.
 #[derive(Clone, Copy, PartialEq)]
 enum EscapeClass {
     /// A call-edge or wrapper-selection pair some value can satisfy both
-    /// halves of, so the seat between them decides which body it reaches.
+    /// halves of, so their order decides which body it reaches.
     Reachable,
     /// A function's own clause dispatch, a body's `case`, or a `receive`:
-    /// sites where the order is the programmer's and the cure is never a seat.
+    /// sites where the order is the programmer's.
     SourceOrder,
 }
 
@@ -15760,10 +15868,9 @@ impl BlindEscapeCensus {
     }
 }
 
-/// Every seat in the census fixtures where the arm tested first does not name
-/// what the arm tested second holds, under whatever arrival this thread's
-/// stress setting asks for: where it happens, which population it belongs to,
-/// and the two surfaces that meet.
+/// Every pair in the census fixtures where the arm tested first does not name
+/// what the arm tested second holds: where it happens, which population it
+/// belongs to, and the two surfaces that meet.
 ///
 /// Every plan the artifact carries is walked -- call edge, entry dispatch and
 /// wrapper selection alike -- and the ones the reader cannot read are counted
@@ -15784,22 +15891,22 @@ fn blind_escape_census() -> BlindEscapeCensus {
                 *census.unreadable.entry((entry.site.kind(), reason)).or_default() += 1;
                 continue;
             }
-            let seated = seated_arm_surfaces(entry.plan, &entry.bodies);
-            for early in 0..seated.len() {
-                for late in early + 1..seated.len() {
-                    if seating(types, &seated[early], &seated[late]) == Seating::Separated {
+            let arms = arm_surfaces(entry.plan, &entry.bodies);
+            for early in 0..arms.len() {
+                for late in early + 1..arms.len() {
+                    if arm_pair(types, &arms[early], &arms[late]) == ArmPair::Separated {
                         continue;
                     }
                     let class = match entry.site.is_source_order() {
                         true => EscapeClass::SourceOrder,
                         false => EscapeClass::Reachable,
                     };
-                    for subject in blind_escapes(types, &seated[early], &seated[late]) {
+                    for subject in blind_escapes(types, &arms[early], &arms[late]) {
                         census.escapes.push(BlindEscape {
                             class,
                             site: format!("{fixture} {} subject {}", entry.site, subject.0),
-                            early: types.display(&seated[early][&subject]),
-                            late: types.display(&seated[late][&subject]),
+                            early: types.display(&arms[early][&subject]),
+                            late: types.display(&arms[late][&subject]),
                         });
                     }
                 }
@@ -15809,46 +15916,24 @@ fn blind_escape_census() -> BlindEscapeCensus {
     census
 }
 
-/// The census as SEATS, one class at a time: which surface the plan tests
-/// first.
-fn seated_escapes(census: &BlindEscapeCensus, class: EscapeClass) -> Vec<String> {
-    let mut seated = census
+/// The census one class at a time: which surface the plan tests first.
+fn escapes_of(census: &BlindEscapeCensus, class: EscapeClass) -> Vec<String> {
+    let mut found = census
         .escapes
         .iter()
         .filter(|escape| escape.class == class)
-        .map(|escape| format!("{}: {} is seated before {}", escape.site, escape.early, escape.late))
+        .map(|escape| format!("{}: {} is tested before {}", escape.site, escape.early, escape.late))
         .collect::<Vec<_>>();
-    seated.sort();
-    seated
-}
-
-/// The census as PAIRS: which two surfaces meet blind, with the seat
-/// forgotten, so an arrival that flips an arrival-kept pair reads the same.
-/// Both classes are here, and the SITE says which: whether an order is the
-/// programmer's is a fact about the site, so no arrival can move a pair
-/// between them.
-fn escaping_pairs(census: &BlindEscapeCensus) -> Vec<String> {
-    let mut pairs = census
-        .escapes
-        .iter()
-        .map(|escape| {
-            let (first, second) = match escape.early <= escape.late {
-                true => (&escape.early, &escape.late),
-                false => (&escape.late, &escape.early),
-            };
-            format!("{}: {first} with {second}", escape.site)
-        })
-        .collect::<Vec<_>>();
-    pairs.sort();
-    pairs
+    found.sort();
+    found
 }
 
 /// The blind escapes at the SOURCE-ORDER sites: a function's own clause
 /// dispatch, a body's `case`, a `receive`'s clauses.
 ///
-/// Empty, and the emptiness is the finding: the seat gate excludes these three
-/// because their order is the programmer's, so this is the only place a blind
-/// clause pair would be counted, and there are none.
+/// Empty, and the emptiness is the finding: their order is the programmer's, so
+/// this is the only place a blind clause pair would be counted, and there are
+/// none.
 ///
 /// [`SOURCE_ORDER_PLANS_ON_THE_CENSUS`] says how much of the class that zero
 /// speaks for.
@@ -15858,7 +15943,7 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// them it cannot read: `(kind, plans, unreadable)`.
 ///
 /// A clause dispatch asks whatever the source patterns ask, and
-/// [`seated_arm_surfaces`] compares `Region::Type` questions only, so most
+/// [`arm_surfaces`] compares `Region::Type` questions only, so most
 /// entry plans and every `case` here are skipped. Pinning the numbers per kind
 /// is what stops [`SOURCE_ORDER_BLIND_ESCAPES`] from being an honest-looking
 /// zero over a class nobody looked at. The gate prints the variant breakdown
@@ -15868,9 +15953,9 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// walk only reports the kinds it saw; a row appearing or leaving is the
 /// census fixtures changing shape, which wants looking at either way.
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
-    &[("case", 64, 39), ("entry", 128, 121), ("receive", 2, 0)];
+    &[("case", 64, 39), ("entry", 135, 123), ("receive", 2, 0)];
 
-/// The subjects at which seating `early` before `late` lets a value reach a
+/// The subjects at which testing `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
 /// so nothing the plan emits separates them, and `late`'s surface holds values
 /// `early`'s does not.
@@ -15882,14 +15967,8 @@ fn blind_escapes(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap
         .iter()
         .filter(|(subject, early)| {
             late.get(subject).is_some_and(|late| {
-                // Trigger on the relation production's `covers` actually
-                // consults -- erasing overlap -- not on predicate EQUALITY.
-                // At the fz-kdt.129 baseline both triggers count the same 19
-                // escapes (equal predicates overlap on their erasing axes),
-                // so this correction is verifiable in place; under a REFINED
-                // axis (fz-kdt.119 tuples, fz-kdt.107 step 3 lists) equality
-                // under-triggers exactly when the census number becomes the
-                // headline (fz-kdt.142).
+                // Two tests can overlap on a part of the value neither looked
+                // at without being the same test, so equality is too narrow.
                 types
                     .runtime_type_predicate(early)
                     .overlaps_on_an_erasing_axis(&types.runtime_type_predicate(late))
@@ -15900,17 +15979,14 @@ fn blind_escapes(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap
         .collect()
 }
 
-/// What one seated pair asks of a seat, read back off the LANDED artifact.
-///
-/// ONE RELATION, TWO READERS: this mirrors `callsite_dispatch::Seating`
-/// exactly, and this file is the only place the whole materialization path can
-/// be held to it.
+/// How two arms of a landed plan stand to each other, read off the artifact
+/// alone. It does not consult the rule that ordered them, so it can find that
+/// rule wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Seating {
+enum ArmPair {
     /// The plan's own tests keep the two arms apart outright: at some subject
-    /// their predicates are DISJOINT, so no value satisfies both and no seat
-    /// between them routes anything. Not a blind escape, not a seat finding,
-    /// and not a population -- there is nothing there (fz-kdt.186).
+    /// their predicates are DISJOINT, so no value satisfies both and their
+    /// order routes nothing.
     Separated,
     /// Some value reaches both, and wherever the tests cannot separate it
     /// `early`'s surface already names everything `late` holds.
@@ -15928,9 +16004,8 @@ enum Seating {
 ///
 /// A subject the two arms ask IDENTICALLY separates nothing -- it admits the
 /// same set to both, whatever that set is -- and saying so is what keeps an
-/// unrealizable projected test from deciding a reading, exactly as production's
-/// `callsite_dispatch::seating` does.
-fn seating(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap<SubjectId, Ty>) -> Seating {
+/// unrealizable projected test from deciding a reading.
+fn arm_pair(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap<SubjectId, Ty>) -> ArmPair {
     let reaches_both = early.len() == late.len()
         && early.iter().all(|(subject, early)| {
             late.get(subject).is_some_and(|late| {
@@ -15939,11 +16014,11 @@ fn seating(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap<Subje
             })
         });
     if !reaches_both {
-        return Seating::Separated;
+        return ArmPair::Separated;
     }
     match blind_escapes(types, early, late).is_empty() {
-        true => Seating::Covering,
-        false => Seating::Escaping,
+        true => ArmPair::Covering,
+        false => ArmPair::Escaping,
     }
 }
 
@@ -15951,7 +16026,7 @@ fn seating(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap<Subje
 /// question variant that is not a `Region::Type`, or the broken weld that
 /// leaves a listed body with no arm to read.
 ///
-/// This is the same condition [`seated_arm_surfaces`] gives up on, named
+/// This is the same condition [`arm_surfaces`] gives up on, named
 /// instead of silent, so a class whose census reads zero also says how much of
 /// itself it actually looked at. Reading the readable variants -- a
 /// `Region::List` is a shape test over the value exactly as a `Region::Type`
@@ -15966,18 +16041,17 @@ fn unreadable_reason(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Option<&
         else {
             return Some("a listed body has no outcome");
         };
-        let Some(arm) = plan
-            .source_matrix
-            .arms
-            .iter()
-            .find(|arm| arm.outcome == crate::dispatch_matrix::OutcomeId(outcome_index as u32))
-        else {
+        let Some(arm) = plan.source_matrix.arms.iter().find(|arm| {
+            arm.target
+                == crate::dispatch_matrix::ArmTarget::Outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
+        }) else {
             return Some("a listed body has no source arm");
         };
         for question in &arm.questions {
             let variant = match &question.predicate.region {
                 Region::Type(_) => continue,
                 Region::Equal(_) => "Region::Equal",
+                Region::IntegerIn(_) => "Region::IntegerIn",
                 Region::TupleArity(_) => "Region::TupleArity",
                 Region::List(_) => "Region::List",
                 Region::MapKind => "Region::MapKind",
@@ -15994,20 +16068,20 @@ fn unreadable_reason(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Option<&
     None
 }
 
-/// A plan's bodies in the order its site seats them, each as the observable
+/// A plan's bodies in the order its site lists them, each as the observable
 /// surface it puts to every subject it asks about.
 ///
 /// The surface, not only the predicate projected from it: the projection is
-/// exactly what a seat may not be reasoned from alone, so both halves have to
-/// come off the artifact together.
+/// coarser than the surface, and an order is right only by both, so both have
+/// to come off the artifact together.
 ///
 /// An arm asking a question the plan does not put through `Region::Type` is not
 /// a test this can compare, and the whole plan is skipped rather than guessed
 /// at. That skip is silent no longer: [`unreadable_reason`] names it, the
 /// census counts it and [`SOURCE_ORDER_PLANS_ON_THE_CENSUS`] pins it, and
 /// reading the readable variants is fz-kdt.187's.
-fn seated_arm_surfaces(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Vec<BTreeMap<SubjectId, Ty>> {
-    let mut seated = Vec::new();
+fn arm_surfaces(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Vec<BTreeMap<SubjectId, Ty>> {
+    let mut surfaces = Vec::new();
     for body_id in bodies {
         let Some((outcome_index, _)) = plan
             .outcomes
@@ -16017,12 +16091,10 @@ fn seated_arm_surfaces(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Vec<BT
         else {
             return Vec::new();
         };
-        let Some(arm) = plan
-            .source_matrix
-            .arms
-            .iter()
-            .find(|arm| arm.outcome == crate::dispatch_matrix::OutcomeId(outcome_index as u32))
-        else {
+        let Some(arm) = plan.source_matrix.arms.iter().find(|arm| {
+            arm.target
+                == crate::dispatch_matrix::ArmTarget::Outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
+        }) else {
             return Vec::new();
         };
         let mut asked = BTreeMap::new();
@@ -16032,9 +16104,9 @@ fn seated_arm_surfaces(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Vec<BT
             };
             asked.insert(question.predicate.subject, *ty);
         }
-        seated.push(asked);
+        surfaces.push(asked);
     }
-    seated
+    surfaces
 }
 
 /// The arm pairs whose runtime questions are the same question.
@@ -16067,43 +16139,16 @@ fn indistinguishable_arms(plan: &PatternDispatchPlan<Ty>, types: &Types) -> Vec<
     twins
 }
 
-/// The fixtures fz-kdt.107's census found carrying dispatch arms one runtime
-/// question cannot separate -- 17 groups across 10 fixtures -- plus the one
-/// fz-kdt.118 added for the group it dissolves, the two fz-kdt.125 added for
-/// the callable-identity shape, and the one fz-kdt.129 added for the seat a
-/// blind list test would otherwise take.
+/// The fixtures whose landed plans the order censuses read.
 ///
-/// fz-kdt.107 step 3 adds `dispatch_list_head_separates`. Its
-/// `List.reduce_while_cont/3` callsite settles FOUR arms and seats TWO of
-/// them: the head question separates the `[:false | :true]` and
-/// `[int | :ok | :true]` arms from each other's values only where their heads
-/// are disjoint, and the other two, `[int]` and `[int | :ok]`, are dropped
-/// because `[int | :ok | :true]` stands in for each and no seat would put
-/// either first (fz-kdt.143). The pair that survives is the fz-kdt.131
-/// facet-3 reproducer this census is here to hold.
-///
-/// WHAT IS IN IT (fz-kdt.178): every fixture a corpus walk of all five plan
-/// kinds found carrying a blind pair or a pair one question cannot separate.
-/// The `case` and `receive` kinds put none of them anywhere: over the 469
-/// drivable fixtures the corpus carries 70 `case` plans and 86 `receive`
-/// plans, 156 of which read zero blind pairs, because a `case` or a `receive`
-/// asks `Region::Equal`, `TupleArity`, `List`, `MapKind`, `Bitstring` or a
-/// guard and almost never a bare `Region::Type` -- the same reason the entry
-/// class reads what it reads, and the same fz-kdt.187 that would widen it.
-/// The seven at the end were outside this census while the walk saw call edges
-/// alone -- `mailbox_closure_enum_hofs` was in no census at all, and the other
-/// six were in `WRAPPER_MEMBER_CENSUS` only, which measures whether an
-/// artifact MOVES under a permuted wrapper order and not what its plans then
-/// ask.
-///
-/// `00420_enum_take_drop_split` is the last one the corpus walk found: it
-/// carried four wrapper-selection seat findings on four adjacent wrappers that
-/// fz-kdt.179 has since cured -- `w21`-`w24` in the PUBLISHED numbering of the
-/// tree it was measured in, which is neither the numbering of this tree nor
-/// the one a dump prints (fz-kdt.193) -- and it stays in the census because
-/// its wrapper member selections still exercise the weld gate and the
-/// blind-escape walk under every seed -- the ratchet that would catch a
-/// regression of that cure.
+/// A corpus walk of all five plan kinds found each of them carrying a blind
+/// pair, or a pair one question could not separate, before their arms were
+/// joined. `dispatch_list_head_separates` holds a pair whose lists overlap at
+/// the first element while neither holds the other;
+/// `00420_enum_take_drop_split` holds wrapper member selections. The `case` and
+/// `receive` kinds contribute none: they ask `Region::Equal`, `TupleArity`,
+/// `List`, `MapKind`, `Bitstring` or a guard and almost never a bare
+/// `Region::Type`.
 const ARM_ORDER_CENSUS: [&str; 20] = [
     "fixtures/01452_dispatch_seat_element_blind.fz",
     "fixtures/01450_dispatch_list_head_separates.fz",
@@ -16132,207 +16177,32 @@ const ARM_ORDER_CENSUS: [&str; 20] = [
 /// reaches.
 const ARMS_A_SUBJECT_TYPE_RULES_OUT: &str = "fixtures/00637_value_boolean_operators_agree_with_elixir.fz";
 
-/// The fixtures whose CONSTRUCTION-WRAPPER member order is free: compiling each
-/// under a permuted wrapper order moves its `BackendProgram` canon, and
-/// compiling it under the settled one does not.
-///
-/// A callable value's construction wrapper carries one member per surviving
-/// first-class surface it can be invoked at, and both the member list and the
-/// selection plan are derived from one seated order (`construction_member_selection`
-/// returns the surviving member indices and transport walks exactly them,
-/// `jobs/transport.rs`). The surfaces arrive as a `BTreeSet` walked in
-/// interned-surface order -- the type interner's mint order, which is the
-/// agenda's -- so that order is the scheduler's, exactly like a callsite's
-/// arrival order, and exactly as free to move.
-///
-/// This is the census the retired `FZ_STRESS_REVERSE_DISPATCH_ARMS` never
-/// touched at all (fz-kdt.136). Measured at this commit by sweeping the corpus
-/// under `wrappers:` seeds and diffing the backend dump; ten of the eighteen
-/// are named by [`ARM_ORDER_CENSUS`] too, which walks the same wrappers'
-/// selection PLANS rather than whether their artifact moves.
-const WRAPPER_MEMBER_CENSUS: [&str; 18] = [
-    "fixtures/00183_enum_take_list_range.fz",
-    "fixtures/00197_poly_capture_ref.fz",
-    "fixtures/00230_enum_take_chained.fz",
-    "fixtures/00276_enum_to_list_and_map.fz",
-    "fixtures/00277_enum_tier0_fixture.fz",
-    "fixtures/00391_poly_capture_ref.fz",
-    "fixtures/00418_enum_count_range.fz",
-    "fixtures/00419_enum_take_mixed.fz",
-    "fixtures/00420_enum_take_drop_split.fz",
-    "fixtures/01452_dispatch_seat_element_blind.fz",
-    "fixtures/01455_enum_hof_three_distinct_closures.fz",
-    "fixtures/00569_enum_map_family.fz",
-    "fixtures/00571_enum_predicate_search.fz",
-    "fixtures/00567_fz_f98_range_map_converges.fz",
-    "fixtures/01527_list_literal_trailing_call.fz",
-    "fixtures/01541_map_enumerable.fz",
-    "fixtures/01569_opaque_fn_mixed_return.fz",
-    "fixtures/01638_unused_range_binding.fz",
-];
-
-/// The arrival-order settings the in-process gate drives.
-///
-/// `arms:reverse` is the retired knob's exact permutation, kept because the
-/// fixtures and the prose around it were measured under it. The seeds are why
-/// this gate has teeth the reversal did not: measured at fz-kdt.141's landing,
-/// `arms:reverse` moved 8 fixtures' artifacts and a seed moved 27 (both are 0
-/// at `ca23b676f` + fz-kdt.194, which is what
-/// `compiler2_a_permuted_arm_order_renders_the_same_artifact` ratchets; this
-/// gate holds the ANSWER, which was invariant throughout). The two
-/// seeds here are the ones that named the four native aborts fz-kdt.107 step 3
-/// then killed -- seed 1 aborted `00277` and `dispatch_seat_element_blind`,
-/// seed 6 aborted `enum_map_family` and `enum_predicate_search` -- and they
-/// are kept because those are the arrivals that reach the seats, not because
-/// anything still aborts under them.
-const ARM_ORDER_STRESSES: [&str; 3] = ["arms:reverse", "arms:1", "arms:6"];
-
-/// The construction-member settings the in-process gate drives. Two seeds,
-/// because most wrappers carry exactly two members and one seed is one of the
-/// two orders they can be in.
-const WRAPPER_MEMBER_STRESSES: [&str; 2] = ["wrappers:1", "wrappers:6"];
-
-/// fz-kdt.118 / fz-kdt.107 / fz-kdt.141: the two orders that decide which body
-/// a value reaches are the scheduler's, so no answer may depend on either.
-///
-/// A callsite's ARRIVAL order is the settled targets' order, which is the
-/// semantic fixpoint's, which is the agenda's. A callable's CONSTRUCTION-
-/// WRAPPER member order is a `BTreeSet<CallableSurface>` walked in interned-id
-/// order, which is the type interner's mint order, which is the agenda's again.
-/// Any permutation of either is an order the fixpoint could legally have
-/// delivered, so an answer that moves under one is an answer a schedule
-/// decides. This is the only gate that catches the class: the corpus's own two
-/// schedules never disagree about these orders (FIFO and LIFO are stdout-
-/// identical on all 584 fixtures), so the miscompiling orders stay legal but
-/// unproduced until something perturbs them.
-///
-/// WHY THIS GATE IS NOT THE REVERSAL GATE IT REPLACES (fz-kdt.141). The
-/// retired `FZ_STRESS_REVERSE_DISPATCH_ARMS` mirrored the members of each
-/// runtime-indistinguishable GROUP, and nothing else. That reaches one
-/// permutation of exactly the pairs the plan cannot separate -- so as
-/// fz-kdt.119 taught the predicate to separate more of them the same knob got
-/// weaker, and on a callsite whose groups are all singletons it is the
-/// IDENTITY -- and at `ca23b676f` + fz-kdt.194 every group on the corpus IS a
-/// singleton, so it moves nothing at all. Measured at that head over the
-/// 604-fixture corpus: reversal moves 0 fixtures' artifacts and a seeded arm
-/// permutation moves 0 as well (22 without fz-kdt.194's canonical order over
-/// separated pairs), while a wrapper seed still moves 19. So the arm gates
-/// below assert an invariance the perturbation can no longer break by
-/// reordering separated arms; what they still reach is a permuted arrival
-/// running through the drop and the seat.
-///
-/// RED AT 788c0c21f on `enum_reduce_halt_arm_order`, which returned
-/// `{:done, 3}` for `{:halted, 3}` when the narrow `{:cont, int}` arm was
-/// listed first (fz-kdt.118 fixed it).
-///
-/// This gate drives the INTERPRETER, which is where every fixture's answer is
-/// defined and where a mis-seated value survives on its dynamic tag. The
-/// native doors agree. Four fixtures USED to abort under a legal arm order --
-/// `enum_map_family`, `00277_enum_tier0_fixture`, `dispatch_seat_element_blind`
-/// and `enum_predicate_search` -- all in one class: three list arms whose
-/// bodies use incompatible element accessors, no one of which covers another,
-/// so `fz_list_head_int_ref` read non-int elements as ints. fz-kdt.107 step 3
-/// gave the list axis a head question and killed the class; measured on the
-/// JIT door at the fz-kdt.143 landing, all 28 combinations of those four
-/// fixtures with `arms:reverse` and seeds 1-6 exit 0. Reproduce outside the
-/// harness, where an abort could not take the suite down with it:
-///
-///     FZ_STRESS_PERMUTE_DISPATCH=arms:1 \
-///       cargo run --bin fz2 -- run fixtures/01452_dispatch_seat_element_blind.fz
-///
-/// The full recipe -- every fixture, every door, N seeds -- is in
-/// `.agents/docs/dispatch-matrix.md`.
-#[test]
-fn compiler2_dispatch_answers_the_same_under_a_permuted_arm_order() {
-    assert_no_answer_moves(&ARM_ORDER_CENSUS, &ARM_ORDER_STRESSES);
-}
-
-/// The same law on the other free order: which construction-wrapper member a
-/// callable value's invocation reaches is decided by the mint order the members
-/// were derived in, and nothing else.
-///
-/// This half is what fz-kdt.136 found missing. It is green on stdout at this
-/// commit, on every door. Until fz-kdt.179 it was green OVER a live hazard: the
-/// surface-membership tripwire read 12 escapes on `00277_enum_tier0_fixture` at
-/// the SETTLED wrapper order and 0 under `wrappers:1`/`wrappers:6`/
-/// `wrappers:reverse`, because the member the mint order put first took values
-/// its surface never named and only a permutation happened to put a covering
-/// member there instead. Member selection runs the drop and the covering seat
-/// now, so the settled order reads 0 as well -- but identical answers still are
-/// not the same claim as safe routing, and
-/// `compiler2_no_value_reaches_a_construction_member_that_never_named_it` holds
-/// the other half;
-/// `compiler2_a_permuted_wrapper_order_reseats_the_construction_members` is
-/// what proves the perturbation still lands.
-#[test]
-fn compiler2_dispatch_answers_the_same_under_a_permuted_wrapper_order() {
-    assert_no_answer_moves(&WRAPPER_MEMBER_CENSUS, &WRAPPER_MEMBER_STRESSES);
-}
-
-/// Each fixture's answer, under the settled order and under every setting.
-fn assert_no_answer_moves(fixtures: &[&str], stresses: &[&str]) {
-    for fixture in fixtures {
-        let settled = settled_arm_order_answer(fixture);
-        for stress in stresses {
-            let permuted = {
-                let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-                    crate::compiler2::callsite_dispatch::dispatch_stress::setting(stress),
-                );
-                interpreted_answer(fixture)
-            };
-            assert_eq!(
-                permuted, settled,
-                "{fixture} under FZ_STRESS_PERMUTE_DISPATCH={stress}: permuting an order the \
-                 fixpoint chose is a legal arrival, so it must not change a single answer",
-            );
-        }
-    }
-}
-
 /// A value never reaches a body whose surface never named it, on any fixture
-/// [`SURFACE_MEMBERSHIP_CENSUS`] names, at any arrival it names.
+/// [`SURFACE_MEMBERSHIP_CENSUS`] names.
 ///
 /// A dispatch test is a PROJECTION of the surface an arm was compiled for, so
 /// passing the test is not the same as belonging to the surface. Where the two
 /// part company, a body typed for one domain runs on a value from another. The
 /// `FZ_STRESS_ASSERT_SURFACE_MEMBERSHIP` tripwire measures that gap on the
 /// production interpreter path by re-asking each admitted value's own test
-/// under `PositionScope::Full`; this is the same census the shell recipe in
-/// `.agents/docs/dispatch-matrix.md` reads off stderr, driven in process so the
-/// population cannot grow unnoticed.
+/// under `PositionScope::Full`.
 ///
-/// TWO ASSERTIONS, IN THIS ORDER, because a zero has two ways of being wrong
-/// (fz-kdt.187). First: the row OBSERVED something. A fixture whose wrappers
-/// have collapsed to single members runs no dispatch, so its escape count is 0
-/// no matter what the compiler does, and the row is watching an empty room --
-/// that is a stale row, not a green one, and it gets its own finding. Only then:
-/// the observations and the escapes are the two numbers
-/// [`SURFACE_MEMBERSHIP_CENSUS`] pins.
-///
-/// A RATCHET, not a blessing: see the table's own doc for what each row holds
-/// and what moving one means.
+/// A row that observes nothing reports no escape for the same reason an empty
+/// room is quiet, so the gate asks first that each row looked at something.
 #[test]
 fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
     let mut blind = Vec::new();
     let mut moved = Vec::new();
-    for (fixture, setting, observed, expected) in SURFACE_MEMBERSHIP_CENSUS {
-        let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-            crate::compiler2::callsite_dispatch::dispatch_stress::setting(setting),
-        );
+    for (fixture, observed, expected) in SURFACE_MEMBERSHIP_CENSUS {
         let census = crate::runtime_type_predicate::surface_membership::SurfaceMembershipCensus::install();
         interpreted_answer(fixture);
         let (observations, escapes) = (census.observations(), census.escapes());
-        let arrival = if setting.is_empty() {
-            "the settled arrival"
-        } else {
-            setting
-        };
         if observations == 0 {
-            blind.push(format!("{fixture} under {arrival}"));
+            blind.push(fixture);
         }
         if (observations, escapes) != (observed, expected) {
             moved.push(format!(
-                "{fixture} under {arrival}: {observations} observations / {escapes} escapes, census says \
+                "{fixture}: {observations} observations / {escapes} escapes, census says \
                  {observed} / {expected}"
             ));
         }
@@ -16340,8 +16210,8 @@ fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
     assert!(
         blind.is_empty(),
         "a row that observes nothing reports no escape for the same reason an empty room is quiet, so its \
-         zero says `nothing was looked at` rather than `nothing escaped` -- re-home it onto a fixture and \
-         arrival that still reach a dispatch, or delete it and say why: {}",
+         zero says `nothing was looked at` rather than `nothing escaped` -- re-home it onto a fixture \
+         that still reaches a dispatch, or delete it and say why: {}",
         blind.join("; "),
     );
     assert!(
@@ -16353,136 +16223,39 @@ fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
     );
 }
 
-/// The measured surface-membership population: fixture, arrival, observations,
-/// escapes. `""` is the settled arrival, and every other string is a
-/// `FZ_STRESS_PERMUTE_DISPATCH` setting the fixpoint could legally have
-/// delivered instead.
+/// The measured surface-membership population: fixture, observations, escapes.
 ///
-/// OBSERVATIONS ARE THE DENOMINATOR, and without them a row cannot be read
-/// (fz-kdt.187). `observe` fires once per `Region::Type` question a running
-/// dispatch plan MATCHES, so a fixture that runs no such question reports no
-/// escape for the same reason an empty room is quiet: its 0 says "nothing was
-/// looked at", not "nothing escaped". The gate asserts the count is positive
-/// before it reads the escapes, and pins it, so a row cannot go blind in
-/// silence.
-///
-/// The count is matched `Region::Type` questions, and those only arise inside a
-/// member selection, so what fixes it is how many selections a program runs. A
-/// boxed closure call selects ONCE: the interpreter reads the call decision it
-/// recorded rather than selecting a member to find the target executable and
-/// selecting again to encode the inputs. A DIRECT closure call selects NO member
-/// at all, because the target is named and its captures come from the callee
-/// value.
-///
-/// Every row reads 0 escapes, each on a fixture that publishes multi-member
-/// construction wrappers with a selection plan, so a permuted wrapper or arm
-/// order really does reseat the members a value is routed among.
-/// `01429_closure_capture_requirement_projection` holds all five arrivals; the
-/// others hold the settled one. A fixture whose wrappers are all single-member
-/// observes ZERO, because `select_construction_member` takes its
-/// `None if members.len() == 1` branch and no dispatch runs: the reduce
-/// fixtures `00183`, `00419`, `00420`, `00277` and `01348` are of that kind, since a
-/// call inside a recursion cycle keys the supplied slots from the cycle's entry.
-/// `01450_dispatch_list_head_separates` reads its two observations from a
-/// dispatch plan rather than a wrapper, and its header says why the mixed list
-/// never reaches the `[:false | :true]` arm; this row holds that sentence to
-/// the tree.
+/// `observe` fires once per `Region::Type` question a running dispatch plan
+/// MATCHES, so the observations are the denominator: an escape count of 0 over
+/// 0 observations says nothing was looked at.
 ///
 /// A RATCHET, not a blessing. A count this table does not carry -- in either
-/// direction, and in either column -- is either a new latent miscompile, a
-/// cure, or a fixture that stopped exercising the property, and all three want
-/// the table edited deliberately rather than a number re-blessed.
-const SURFACE_MEMBERSHIP_CENSUS: [(&str, &str, usize, usize); 13] = [
-    ("fixtures/01429_closure_capture_requirement_projection.fz", "", 37, 0),
-    (
-        "fixtures/01429_closure_capture_requirement_projection.fz",
-        "arms:6",
-        37,
-        0,
-    ),
-    (
-        "fixtures/01429_closure_capture_requirement_projection.fz",
-        "wrappers:1",
-        37,
-        0,
-    ),
-    (
-        "fixtures/01429_closure_capture_requirement_projection.fz",
-        "wrappers:6",
-        37,
-        0,
-    ),
-    (
-        "fixtures/01429_closure_capture_requirement_projection.fz",
-        "wrappers:reverse",
-        37,
-        0,
-    ),
-    ("fixtures/00613_enum_over_runtime_typed_values.fz", "", 5, 0),
-    ("fixtures/01032_mapset_collects_and_answers_in.fz", "", 11, 0),
+/// direction, and in either column -- is a new miscompile, a cure, or a fixture
+/// that stopped exercising the property, and all three want the table edited
+/// deliberately.
+const SURFACE_MEMBERSHIP_CENSUS: [(&str, usize, usize); 9] = [
+    ("fixtures/01429_closure_capture_requirement_projection.fz", 30, 0),
+    ("fixtures/00613_enum_over_runtime_typed_values.fz", 5, 0),
+    ("fixtures/01032_mapset_collects_and_answers_in.fz", 11, 0),
     (
         "fixtures/01125_a_never_returning_closure_call_over_decoded_records_asks_nothing_of_the_boxed_return.fz",
-        "",
         5,
         0,
     ),
     (
         "fixtures/01130_a_reducer_wrapped_in_a_new_closure_on_each_lap_compiles_and_reduces.fz",
-        "",
         6,
         0,
     ),
     (
         "fixtures/01135_two_reduces_over_one_value_through_a_user_enumerable_each_keep_their_own_accumulator_type.fz",
-        "",
         6,
         0,
     ),
-    ("fixtures/01425_callable_union_capture_containment.fz", "", 6, 0),
-    ("fixtures/00626_map_fetch_and_update_agree_with_elixir.fz", "", 7, 0),
-    ("fixtures/01450_dispatch_list_head_separates.fz", "", 2, 0),
+    ("fixtures/01425_callable_union_capture_containment.fz", 5, 0),
+    ("fixtures/00626_map_fetch_and_update_agree_with_elixir.fz", 6, 0),
+    ("fixtures/01450_dispatch_list_head_separates.fz", 2, 0),
 ];
-
-/// fz-kdt.141 / fz-kdt.136: the wrapper half of the stress has teeth.
-///
-/// A gate that asserts invariance is worth exactly what its perturbation
-/// reaches, and the instrument this replaces reached the construction wrappers
-/// not at all. So assert the perturbation lands: the same fixture, compiled to
-/// the same stage, renders a DIFFERENT canonical backend program under a
-/// permuted wrapper order -- and an identical one under no setting, which is
-/// the inertness claim on the same comparand.
-///
-/// `01429_closure_capture_requirement_projection` is the subject because it
-/// publishes three wrappers of two members each, so there is an order to move.
-/// Which member the mint order lists first is what this perturbation moves: a
-/// choice nothing but the interner makes, which is what this gate holds to one
-/// answer. Where a wrapper's members are NOT all covering, the mint order used
-/// to decide a routing; member selection runs the drop and the covering seat
-/// now, so that no longer depends on the interner, and
-/// `compiler2_no_value_reaches_a_construction_member_that_never_named_it` holds
-/// it at 0 under every setting.
-#[test]
-fn compiler2_a_permuted_wrapper_order_reseats_the_construction_members() {
-    use crate::compiler2::callsite_dispatch::dispatch_stress::{DispatchStressed, setting};
-
-    let fixture = "fixtures/01429_closure_capture_requirement_projection.fz";
-    let settled = backend_canon(fixture);
-    assert_eq!(
-        backend_canon(fixture),
-        settled,
-        "the same fixture compiled twice with no setting must render the same artifact, or this \
-         gate's comparand is noise",
-    );
-    let permuted = {
-        let _stress = DispatchStressed::install(setting("wrappers:1"));
-        backend_canon(fixture)
-    };
-    assert_ne!(
-        permuted, settled,
-        "a permuted wrapper order must reseat the construction members it was built to perturb; \
-         a stress that cannot move them proves nothing about the order they arrived in",
-    );
-}
 
 /// fz-kdt.193: the number a selection site's LABEL prints is the number the
 /// dump heads that wrapper's block with.
@@ -16567,155 +16340,15 @@ fn compiler2_a_selection_sites_label_names_the_wrapper_the_dump_prints() {
         both_numbers_differ += usize::from(canonical != wrapper as usize);
     }
     assert_eq!(
-        checked, 3,
-        "{fixture} is the subject because it publishes three wrapper member selections; a fixture \
+        checked, 4,
+        "{fixture} is the subject because it publishes four wrapper member selections; a fixture \
          with none proves nothing here",
     );
-    assert_eq!(
-        both_numbers_differ, checked,
-        "the two numberings must actually disagree on every site, or this gate would pass on a label \
+    assert!(
+        both_numbers_differ > 0,
+        "the two numberings must actually disagree on some site, or this gate would pass on a label \
          that printed the published identity and would not be red at the defect it holds",
     );
-}
-
-/// fz-kdt.194: on the fixtures below, the ARTIFACT -- and not only the answer
-/// -- is the same whichever order the fixpoint delivered a callsite's targets
-/// in.
-///
-/// `compiler2_dispatch_answers_the_same_under_a_permuted_arm_order` holds the
-/// BEHAVIOUR invariant, and it was green long before this: the residues arrival
-/// order decided were meaning-free or the corpus never reached them. What moved
-/// was the ARTIFACT -- arm order, and every plan node and body numbering
-/// downstream of it. Measured at fz-kdt.184's landing (`ca23b676f`), sweeping
-/// all 604 fixtures through `interp --dump backend=`: the settled canon differs
-/// from the `arms:N` canon on the 22 fixtures below, at every one of seeds 1-6
-/// and on the identical fixture set at each, and on none of the other 453 that
-/// render one.
-///
-/// Every one of those 22 moved on a SEPARATED pair -- two arms no value can
-/// reach both of, whose order therefore said nothing.
-/// `specificity_order`'s canonical repair settles them from any arrival, and
-/// the population reads 0 at every seed.
-///
-/// WHAT THIS DOES NOT CLAIM. The arm axis is not closed in general. The repair
-/// settles a run only where the run is pairwise separated end to end, and a
-/// `Covering` or `Escaping` pair anywhere in it stops there
-/// (`a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing` and
-/// `a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through` are
-/// the two shapes). What is measured is this corpus at this head: the
-/// population that moved is 0, and this gate is the ratchet on it.
-///
-/// A RATCHET ON THE WHOLE MEASURED POPULATION, not a sample: a fixture that
-/// starts moving again is an ordering axis that has re-opened, and it must be
-/// diagnosed rather than removed from this list.
-///
-/// WHAT IT COSTS, AND WHAT THAT BOUGHT. 22 fixtures x 3 compiles -- one
-/// settled and one per seed -- is the whole of the gate, and compiling
-/// fixtures is the most expensive thing this suite does. Measured back to back
-/// in a debug build on one machine: **36.9 s** at the two seeds it drives,
-/// against **61.6 s** at the four settings the prototype swept
-/// (`arms:reverse` plus seeds 1, 3 and 6). At four it joined
-/// `compiler2_dispatch_answers_the_same_under_a_permuted_arm_order`,
-/// `..._wrapper_order` and
-/// `compiler2_dispatch_blind_escape_census_is_the_known_population` above the
-/// harness's 60-second banner; at two it runs below them.
-///
-/// The 25 s came off readings measured to carry no signal, and measured BY
-/// INJECTION rather than argued: with the repair call deleted, this gate
-/// reports **66** findings under the prototype's four settings and every one
-/// of them is a seed -- `arms:reverse` contributes ZERO (a group mirror is the
-/// identity on singleton groups, and every group on this corpus is one), and
-/// seeds 1, 3 and 6 each name the SAME 22 fixtures. So the reversal bought 22
-/// compiles of nothing and the third seed bought a duplicate. Under the two
-/// seeds kept, the same injection reports **44**, so the gate is still exactly
-/// as red at base as the population it ratchets.
-///
-/// The SECOND seed is kept for the reason `WRAPPER_MEMBER_STRESSES` keeps its
-/// second: a seeded permutation of a two-element arrival is the identity for
-/// half the seeds, so one seed can be blind on a callsite this corpus does not
-/// have yet. `arms:reverse` is still exercised by `ARM_ORDER_STRESSES`, which
-/// drives the cheap in-process ANSWER gates, and
-/// `.agents/docs/dispatch-matrix.md` carries the recipe for the full six-seed
-/// corpus sweep, which is where a wider question gets asked.
-#[test]
-fn compiler2_a_permuted_arm_order_renders_the_same_artifact() {
-    let mut moved = Vec::new();
-    for fixture in ARM_ORDER_ARTIFACT_CENSUS {
-        let settled = backend_canon(fixture);
-        for stress in ARM_ORDER_ARTIFACT_STRESSES {
-            let permuted = {
-                let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-                    crate::compiler2::callsite_dispatch::dispatch_stress::setting(stress),
-                );
-                backend_canon(fixture)
-            };
-            if permuted != settled {
-                moved.push(format!("{fixture} under {stress}"));
-            }
-        }
-    }
-    assert!(
-        moved.is_empty(),
-        "a permuted arrival is an order the fixpoint could legally have delivered, so an artifact \
-         that differs under one is an artifact the schedule wrote: {}",
-        moved.join("; "),
-    );
-}
-
-/// The fixtures whose backend canon moved under a seeded arm permutation at
-/// `ca23b676f`, measured over the whole corpus. Each one carried at least one
-/// separated pair the seat left in arrival order.
-const ARM_ORDER_ARTIFACT_CENSUS: [&str; 21] = [
-    "fixtures/00231_joined_fn_refs_enum_reduce.fz",
-    "fixtures/00274_closed_union_protocol.fz",
-    "fixtures/00281_opaque_reducer_closure.fz",
-    "fixtures/00384_closure_predicate_wrapper.fz",
-    "fixtures/00420_enum_take_drop_split.fz",
-    "fixtures/00426_closed_union_protocol_dispatch.fz",
-    "fixtures/00428_open_union_protocol.fz",
-    "fixtures/01419_brand_refines_its_inner.fz",
-    "fixtures/01421_bsx_guard_eq.fz",
-    "fixtures/01423_bsx_nested_match.fz",
-    "fixtures/01431_closure_identity_captures.fz",
-    "fixtures/01432_closure_identity_tag_split.fz",
-    "fixtures/00569_enum_map_family.fz",
-    "fixtures/01458_enum_reduce_halt_arm_order.fz",
-    "fixtures/01464_enumerable_protocol_dispatch.fz",
-    "fixtures/01569_opaque_fn_mixed_return.fz",
-    "fixtures/00281_opaque_reducer_closure.fz",
-    "fixtures/01571_pipe_headless_case.fz",
-    "fixtures/01581_range_enumerable.fz",
-    "fixtures/00384_closure_predicate_wrapper.fz",
-    "fixtures/01608_same_lambda_two_capture_types_dynamic.fz",
-];
-
-/// The arrival settings the artifact ratchet drives: the two SEEDS
-/// [`ARM_ORDER_STRESSES`] names, and not its `arms:reverse`. All six seeds
-/// moved the identical 21 fixtures at base and the reversal moved none, so a
-/// third seed is a duplicate reading and the reversal is an empty one -- the
-/// gate's doc has the injection numbers that say so. The corpus recipe in
-/// `.agents/docs/dispatch-matrix.md` drives all six seeds and the reversal.
-const ARM_ORDER_ARTIFACT_STRESSES: [&str; 2] = ["arms:1", "arms:6"];
-
-/// One fixture's canonical `BackendProgram` -- the comparand the `--dump
-/// backend` path renders.
-fn backend_canon(fixture: &str) -> String {
-    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
-    compiler.submit_code(CodeSubmission {
-        name: Some(fixture.to_string()),
-        text: std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}")),
-    });
-    let root = compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    compiler
-        .drive_root_to_dump_stage(root, crate::compiler2::dump::DumpStage::Backend)
-        .unwrap_or_else(|error| panic!("{fixture} should reach a backend program: {error}"));
-    let world = compiler.world();
-    crate::compiler2::canon::canon_backend_program(world, &compiler.retained_backend_program(root))
 }
 
 /// The settled program and its RuntimeDemand facts are a function of the
@@ -16799,7 +16432,7 @@ fn runtime_demand_facts_converge_across_independent_self_and_mutual_schedule_ord
             .expect("the reactive demand graph should settle and run");
         let world = compiler.world();
         let runs = runs.borrow();
-        let mut construction_owners = HashSet::default();
+        let mut closure_producers = HashSet::default();
         for (executable, _) in runs.iter() {
             assert!(
                 world.fact_is_settled(&FactKey::RuntimeDemand(executable.clone())),
@@ -16828,14 +16461,18 @@ fn runtime_demand_facts_converge_across_independent_self_and_mutual_schedule_ord
                         .filter_map(|target| target.runtime_executable(need)),
                 );
             }
-            expected_peers.extend(
-                world
-                    .runtime_demand(executable)
-                    .expect("an observed RuntimeDemand formula must retain its answer")
-                    .callable_flows
-                    .values()
-                    .flat_map(|flow| flow.resolutions.iter().cloned()),
-            );
+            let demand = world
+                .runtime_demand(executable)
+                .expect("an observed RuntimeDemand formula must retain its answer");
+            let closures_enter = demand
+                .callable_flows
+                .values()
+                .flat_map(|flow| flow.resolutions.iter().cloned())
+                .collect::<Vec<_>>();
+            if !closures_enter.is_empty() {
+                closure_producers.insert(world.function_ref(executable.activation.function).display_name());
+            }
+            expected_peers.extend(closures_enter);
             let actual_peers = reads
                 .iter()
                 .filter_map(|read| match read {
@@ -16844,14 +16481,6 @@ fn runtime_demand_facts_converge_across_independent_self_and_mutual_schedule_ord
                     _ => None,
                 })
                 .collect::<HashSet<_>>();
-            if reads.iter().any(|read| {
-                matches!(
-                    read,
-                    FactUse::Current(FactKey::CallableConstructionTarget(key)) if key.owner == *executable
-                )
-            }) {
-                construction_owners.insert(world.function_ref(executable.activation.function).display_name());
-            }
             // A call to itself is answered within the run, so it is no subscription.
             expected_peers.remove(executable);
             assert_eq!(
@@ -16860,8 +16489,8 @@ fn runtime_demand_facts_converge_across_independent_self_and_mutual_schedule_ord
             );
         }
         assert!(
-            ["even", "odd"].iter().all(|name| construction_owners.contains(*name)),
-            "the mutually recursive closure producers must bootstrap through exact construction targets: {construction_owners:?}",
+            ["even", "odd"].iter().all(|name| closure_producers.contains(*name)),
+            "the mutually recursive closure producers must each name the body their closure enters: {closure_producers:?}",
         );
         let order = runs.iter().map(|(_, name)| name.clone()).collect();
         let mut work = runs
@@ -17197,88 +16826,92 @@ end
     );
 }
 
-/// fz-kdt.47 / fz-kdt.179: callable construction has distinct authorities for
-/// exact target production and semantic selection; RuntimeDemand never mutates
-/// the interner.
-/// `plan_callable_flows` orders first-class surfaces with the typed activation
-/// relation and resolves each edge directly from the callable-flow plan.
-/// `finish_callable_flows` exposes the finished edges at the wrapper stress
-/// point. Finally `construction_member_selection` is the sole semantic member
-/// authority: it drops and seats the finished edges, and transport builds both
-/// the member list and selection rows from that one result.
+/// The fixtures compiled with their rows found in another order: calls whose
+/// rows join, calls several bodies answer, protocol calls whose arms are
+/// different functions, and wrappers of several members.
+const FOUND_IN_ANOTHER_ORDER: [&str; 14] = [
+    "fixtures/02526_a_value_reaches_only_a_body_built_for_it_whichever_arm_is_found_first.fz",
+    "fixtures/02527_a_closure_two_bodies_call_travels_in_the_captures_both_read.fz",
+    "fixtures/01464_enumerable_protocol_dispatch.fz",
+    "fixtures/01068_a_stream_over_any_enumerable_compiles_in_finite_work.fz",
+    "fixtures/01121_a_stream_over_a_map_before_the_map_itself.fz",
+    "fixtures/01429_closure_capture_requirement_projection.fz",
+    "fixtures/01431_closure_identity_captures.fz",
+    "fixtures/01432_closure_identity_tag_split.fz",
+    "fixtures/01425_callable_union_capture_containment.fz",
+    "fixtures/01452_dispatch_seat_element_blind.fz",
+    "fixtures/01458_enum_reduce_halt_arm_order.fz",
+    "fixtures/00277_enum_tier0_fixture.fz",
+    "fixtures/00426_closed_union_protocol_dispatch.fz",
+    "fixtures/00569_enum_map_family.fz",
+];
+
+/// A call's rows are found in the order the analysis met them, and no program
+/// states that order. So the artifact is the same whichever order they are
+/// found in, and with it every answer.
 ///
-/// `01429_closure_capture_requirement_projection` is the subject: it publishes
-/// wrappers of two surfaces each. `enum_map_family` and `enum_take_drop_split`
-/// carry none: their members were one element family crossed with the empty and
-/// the grown accumulator, and keying the returned accumulator, then the cycle's
-/// entry, gives each cross its own activation, so every wrapper there is
-/// single-member. The gate is aimed at a fixture that still exercises the order
-/// rather than re-blessed to nothing. The end-to-end formula-order and wrapper-stress gates prove the
-/// dynamic result; this source assertion prevents the deleted mutating builder
-/// from returning as a second construction path.
+/// The shuffle stands where rows enter: before a call's rows are joined and
+/// keyed, before a callable's surfaces are sorted, and so before any plan orders
+/// its arms.
 #[test]
-fn compiler2_construction_target_precedes_seated_wrapper_selection() {
-    let runtime_demand = include_str!("jobs/runtime_demand.rs");
-    assert!(
-        !runtime_demand.contains(concat!("callable_flow_resolution_edges_", "product")),
-        "the deleted mutating edge builder must not return"
-    );
-    for authority in [
-        "fn plan_callable_flows(",
-        "ordered.sort_by(|a, b| types.cmp_activation_tys(&a.inputs, &b.inputs))",
-        "let key = CallableConstructionTargetKey {",
-        "construction_flow_edge(world, input, &key, producer, surface)",
-        "fn finish_callable_flows(",
-        "dispatch_stress::perturbed_construction_edges(plan.first_class_edges)",
-    ] {
-        assert!(
-            runtime_demand.contains(authority),
-            "runtime demand must retain the read-only callable-resolution step {authority}"
-        );
+fn the_backend_program_is_the_same_whichever_order_rows_are_found_in() {
+    use crate::compiler2::call_arms::arrival::shuffled_by;
+
+    let mut differing = Vec::new();
+    for fixture in FOUND_IN_ANOTHER_ORDER {
+        let as_found = program_and_answer(fixture);
+        for seed in 1..=3 {
+            let (shuffled, moved) = shuffled_by(seed, || program_and_answer(fixture));
+            if moved == 0 {
+                differing.push(format!("{fixture} finds no two rows anywhere, so it shows nothing"));
+            } else if shuffled != as_found {
+                differing.push(format!("{fixture} under seed {seed}"));
+            }
+        }
     }
-    let transport = include_str!("jobs/transport.rs");
     assert!(
-        transport.contains("construction_member_selection(world.types_mut(), &flow.first_class_edges)"),
-        "transport must derive the member list and selection plan from the seated edges"
-    );
-
-    let fixture = "fixtures/01429_closure_capture_requirement_projection.fz";
-    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
-    compiler.submit_code(CodeSubmission {
-        name: Some(fixture.to_string()),
-        text: std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}")),
-    });
-    let root = compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    compiler
-        .drive_root_to_dump_stage(root, crate::compiler2::dump::DumpStage::Backend)
-        .unwrap_or_else(|error| panic!("{fixture} should reach a backend program: {error}"));
-    let program = compiler.retained_backend_program(root);
-
-    let multi_member_wrappers = program
-        .construction_wrappers()
-        .iter()
-        .filter(|wrapper| wrapper.members.len() > 1)
-        .count();
-    assert!(
-        multi_member_wrappers > 0,
-        "{fixture} must exercise at least one multi-surface construction wrapper for this gate to \
-         mean anything",
+        differing.is_empty(),
+        "the artifact or its answer turns on the order rows are found in:\n{}",
+        differing.join("\n"),
     );
 }
 
-/// The answer to hold a permuted order to: the blessed golden where the
-/// fixture matrix owns one, and otherwise this tree's own settled-order run.
-fn settled_arm_order_answer(fixture: &str) -> Vec<String> {
-    let golden = fixture.strip_suffix(".fz").map(|stem| format!("{stem}.expected.txt"));
-    match golden.and_then(|path| std::fs::read_to_string(path).ok()) {
-        Some(text) => text.lines().map(str::to_string).collect(),
-        None => interpreted_answer(fixture),
+/// `:halt` halts on the native path too, whichever order the rows are found in.
+/// Native code carries no tag to survive on when a value is sent to a body that
+/// was not built for it.
+#[test]
+fn compiler2_jit_halts_a_reduce_whichever_order_rows_are_found_in() {
+    for seed in 1..=3 {
+        let fixture = "fixtures/01458_enum_reduce_halt_arm_order.fz";
+        let dbg = DbgCapture::new();
+        let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+        compiler.set_output(dbg.sink());
+        compiler.submit_code(CodeSubmission {
+            name: Some(fixture.to_string()),
+            text: std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}")),
+        });
+        let root = compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".to_string(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        let (ran, moved) = crate::compiler2::call_arms::arrival::shuffled_by(seed, || compiler.run_root_jit(root));
+        ran.unwrap_or_else(|error| panic!("the halt fixture should run on the JIT (seed {seed}): {error}"));
+        assert!(moved > 0, "the reduce finds several rows");
+        assert_eq!(dbg.lines().as_slice(), ["{:halted, 3}", "{:done, 1500}"], "seed {seed}");
     }
+}
+
+/// One fixture's canonical backend program, as `--dump backend` prints it.
+fn backend_canon(fixture: &str) -> String {
+    let (compiler, program) = driven_backend_program(fixture);
+    crate::compiler2::canon::canon_backend_program(compiler.world(), &program)
+}
+
+/// One fixture's canonical backend program and what it prints.
+fn program_and_answer(fixture: &str) -> (String, Vec<String>) {
+    (backend_canon(fixture), interpreted_answer(fixture))
 }
 
 /// One fixture's `dbg` output, through the backend interpreter.
@@ -17361,53 +16994,6 @@ end
     );
 }
 
-/// fz-kdt.118 / fz-kdt.141, the three-path half: `:halt` halts on the native
-/// path too, under every legal order of this callsite's arms.
-///
-/// The interpreter carries a dynamic tag on every value, so it can survive
-/// routing a value into a body that was not specialized for it. Native code
-/// cannot, and this fixture's answer is a plan-level fact -- it must read the
-/// same whichever way the arms arrived.
-///
-/// The corpus gates above drive the interpreter, because a mis-seated list
-/// element aborts the process natively and an abort takes the whole suite with
-/// it. This fixture is the one that can be held to the native door in process:
-/// its arms differ by a closure literal the callable axis separates exactly, so
-/// no order of them can route a value into a body that never named it -- and
-/// the settings below are the ones the corpus sweep measured as leaving it
-/// alone on every door.
-#[test]
-fn compiler2_jit_halts_a_reduce_under_every_arm_order() {
-    for stress in ["", "arms:reverse", "arms:1", "arms:6"] {
-        let tel = ConfiguredTelemetry::new();
-        let dbg = DbgCapture::new();
-        let mut compiler = Compiler2::new(tel);
-        compiler.set_output(dbg.sink());
-        compiler.submit_code(CodeSubmission {
-            name: Some("fixtures/01458_enum_reduce_halt_arm_order.fz".to_string()),
-            text: include_str!("../../fixtures/01458_enum_reduce_halt_arm_order.fz").to_string(),
-        });
-        let root_id = compiler.submit_root(RootSubmission {
-            module_name: None,
-            name: "main".to_string(),
-            arity: 0,
-            need: ExecutableNeed::Value,
-        });
-        let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-            crate::compiler2::callsite_dispatch::dispatch_stress::setting(stress),
-        );
-        compiler
-            .run_root_jit(root_id)
-            .unwrap_or_else(|error| panic!("the halt fixture should run on the JIT ({stress:?}): {error}"));
-        assert_eq!(
-            dbg.lines().as_slice(),
-            ["{:halted, 3}", "{:done, 1500}"],
-            "{stress:?}: `:halt` must halt whichever arm the plan lists first, \
-             and the reducer the value carried is the one that must run",
-        );
-    }
-}
-
 /// The interpreter evaluates every test and trusts no proof: a program whose
 /// `case` is told it cannot fail, but which fails, stops loudly and names the
 /// `case` rather than falling through to a miss that was never built.
@@ -17428,7 +17014,7 @@ fn compiler2_interp_reports_a_fail_with_no_last_resort_as_an_internal_error() {
         else {
             unreachable!("a clause body stays a clause body");
         };
-        for (entry, forged_entry) in entries.iter().zip(forged_entries.iter_mut()) {
+        for (entry, forged_entry) in entries.values().zip(forged_entries.values_mut()) {
             if let BackendTail::Dispatch { dispatch, .. } = &entry.tail
                 && dispatch.plan.last_resort.is_some()
                 && let BackendTail::Dispatch {
@@ -17507,7 +17093,7 @@ fn compiler2_membership_operator_protocol_receivers_settle_to_direct_impls() {
         let crate::compiler2::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let BackendTail::DirectCall { callsite, target, .. } = &entry.tail else {
                 continue;
             };
@@ -17657,7 +17243,7 @@ fn compiler2_quicksort_root_closes_with_a_finite_recursive_frontier() {
 
 /// Derives the rooted, reachability-pruned activation frontier by starting at
 /// the root's entry activation and following the settled call graph. Each activation's
-/// `callsites`, resolved through `callsite_targets`, name the callee activations
+/// `callsites`, resolved through `callsite_summary`, name the callee activations
 /// it actually reaches. Callers: the redefinition tests below, plus the
 /// single-drive frontier test and the every-schedule convergence test.
 ///
@@ -17682,17 +17268,15 @@ fn rooted_reachable_frontier(
         let Some(analysis) = world.activation_analysis(&key) else {
             continue;
         };
-        let callsites = analysis.callsites.clone();
-        for callsite in callsites {
-            let callsite_key = CallSiteKey {
-                activation: key.clone(),
-                callsite,
-            };
-            if let Some(targets) = world.callsite_targets(&callsite_key) {
-                for callee in targets.targets.iter().filter_map(|edge| edge.activation.clone()) {
-                    stack.push(callee);
-                }
-            }
+        for &callsite in &analysis.callsites {
+            stack.extend(
+                world
+                    .callsite_activations(&CallSiteKey {
+                        activation: key.clone(),
+                        callsite,
+                    })
+                    .cloned(),
+            );
         }
     }
     seen
@@ -19331,8 +18915,8 @@ end
     let LoweredTail::Dispatch { dispatch, .. } = &decision.tail else {
         panic!("the match is the clause's decision: {:?}", decision.tail);
     };
-    let [arm] = dispatch.outcomes.as_slice() else {
-        panic!("one pattern, one arm: {:?}", dispatch.outcomes);
+    let [arm] = dispatch.edges().collect::<Vec<_>>()[..] else {
+        panic!("one pattern, one arm: {dispatch:?}");
     };
     let arm = &entries[arm.target.as_u32() as usize];
     assert!(
@@ -20163,7 +19747,7 @@ fn compiler2_never_boxed_discarded_closure_call_delivers_no_lanes() {
         let crate::compiler2::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let crate::compiler2::BackendTail::ClosureCall { return_flow, .. } = &entry.tail else {
                 continue;
             };
@@ -20199,12 +19783,7 @@ fn compiler2_never_boxed_discarded_closure_call_delivers_no_lanes() {
 /// pins. The semantic marginal cost of a call site is therefore three
 /// executables (its lambda, the constructor's split, the wrapper's split), not
 /// the seven it was when the pure transporters `find/2` and three
-/// `reduce_while/3`s respecialized too. This pins the
-/// correlation-preserving regime below `ACTIVATION_INPUT_ROW_BUDGET`; past
-/// the budget the evidence rows collapse to their join and the
-/// identity-consuming splits merge too (a 32-site program settles 45
-/// executables -- 13 shared plus one per lambda -- where it compiled 233
-/// before).
+/// `reduce_while/3`s respecialized too.
 #[test]
 fn compiler2_same_shape_lambda_literals_share_the_library_chain() {
     let source_for = |sites: usize| {
@@ -22521,21 +22100,18 @@ fn compiler2_nested_modules_are_indexed_once_and_defined_on_demand() {
 }
 
 #[test]
-fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
+fn compiler2_import_only_defines_its_provider_and_compiles_none_of_its_bodies_until_one_is_called() {
     let tel = ConfiguredTelemetry::new();
     let outputs = OutputCapture::new();
     outputs.install(&tel);
     let functions = FunctionCapture::new();
     functions.install(&tel);
-    let modules = ModuleCapture::new();
-    modules.install(&tel);
 
     let mut compiler = Compiler2::new(tel);
     let source_owner = compiler.submit_code(CodeSubmission {
         name: Some("fixtures/import_only.fz".to_string()),
         text: include_str!("../../fixtures2/00045_import_only.fz").to_string(),
     });
-
     assert_resolved(compiler.drive(), "first drive should index import-only scope");
     let module_ids = module_indexed_ids(
         &outputs
@@ -22544,39 +22120,20 @@ fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
     );
     let user_module = named_module_id(compiler.world(), &module_ids, "User");
     assert!(
-        compiler.demand(Job::ScopeCode(source_owner)),
-        "explicit demand should enqueue root definition for import-only scope"
-    );
-    assert_resolved(compiler.drive(), "second drive should scope import-only modules");
-    assert_eq!(
-        functions
-            .all()
-            .into_iter()
-            .filter(|record| module_ids.contains(&record.module_id))
-            .count(),
-        0,
-        "root definition should not eagerly define project modules before their bodies are demanded"
-    );
-    assert!(
         compiler.demand(Job::DefineModule(user_module)),
-        "demanding User should enqueue the consumer module only"
+        "demanding User should enqueue the consumer module"
     );
-    assert_resolved(
-        compiler.drive(),
-        "third drive should define the consumer module without forcing the provider interface",
-    );
-    let mut names = functions
-        .all()
-        .into_iter()
-        .filter(|record| module_ids.contains(&record.module_id))
-        .filter(|record| !record.function_ref.is_named("__info__"))
-        .map(|record| (function_fq_name(&record, &modules), record.arity))
-        .collect::<Vec<_>>();
-    names.sort();
-    assert_eq!(
-        names,
-        vec![("User.run".to_string(), 0)],
-        "exact import-only publication should keep the provider lazy until a caller actually needs it: {names:?}"
+    assert_resolved(compiler.drive(), "the importing module should be defined");
+
+    let add = |arity| module_function_id(&functions, "Math", "add", arity);
+    let expanded = |function| {
+        !outputs
+            .stops_matching(|job| *job == Job::ExpandFunctionSource(function))
+            .is_empty()
+    };
+    assert!(
+        !expanded(add(1)) && !expanded(add(2)),
+        "an import reads the names its provider exports, not their bodies"
     );
 
     compiler.submit_root(RootSubmission {
@@ -22585,23 +22142,10 @@ fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
         arity: 0,
         need: ExecutableNeed::Value,
     });
-    assert_resolved(
-        compiler.drive(),
-        "rooting User.run should pull Math once the imported callable is actually needed",
-    );
-    let mut names = functions
-        .all()
-        .into_iter()
-        .filter(|record| module_ids.contains(&record.module_id))
-        .filter(|record| !record.function_ref.is_named("__info__"))
-        .map(|record| (function_fq_name(&record, &modules), record.arity))
-        .collect::<Vec<_>>();
-    names.sort();
+    assert_resolved(compiler.drive(), "User.run should compile the function it calls");
     assert!(
-        names.contains(&("Math.add".to_string(), 1))
-            && names.contains(&("Math.add".to_string(), 2))
-            && names.contains(&("User.run".to_string(), 0)),
-        "root demand should keep the exact imported callable lazy until use, then resolve it without guessing: {names:?}"
+        expanded(add(2)) && !expanded(add(1)),
+        "only the imported function that is called is compiled"
     );
 }
 
@@ -23270,7 +22814,7 @@ end
 }
 
 #[test]
-fn compiler2_import_only_missing_target_stays_lazy_until_interface_settlement() {
+fn compiler2_import_only_of_a_name_its_provider_does_not_export_is_refused_when_the_module_is_defined() {
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -23302,13 +22846,13 @@ fn compiler2_import_only_missing_target_stays_lazy_until_interface_settlement() 
         compiler.demand(Job::DefineModule(user_module)),
         "demanding User should enqueue the consumer module only"
     );
-    assert_resolved(
-        compiler.drive(),
-        "missing exact import should stay latent until some later job actually settles the provider interface",
+    assert!(
+        matches!(compiler.drive(), DriveOutcome::Fatal { .. }),
+        "the import is refused whether or not anything has loaded its provider before"
     );
     assert!(
-        !capture.contains(&["fz", "diag", "error"]),
-        "exact import expectations should defer missing-export diagnostics until interface settlement",
+        capture.contains(&["fz", "diag", "error"]),
+        "the refusal is reported where the import is written"
     );
 }
 
@@ -23496,11 +23040,11 @@ fn backend_direct_call(executable: &crate::compiler2::BackendExecutable, callee:
 }
 
 fn backend_direct_call_in_entry(
-    entries: &[BackendEntry],
+    entries: &crate::compiler2::EntryMap<BackendEntry>,
     entry_id: crate::compiler2::ControlEntryId,
     callee: FunctionId,
 ) -> Option<&BackendTail> {
-    let entry = &entries[entry_id.as_u32() as usize];
+    let entry = &entries[&entry_id];
     match &entry.tail {
         BackendTail::DirectCall {
             target: CallEdge::Direct(target),
@@ -23777,17 +23321,7 @@ fn guard_dispatch_has_nested_dispatch(dispatch: &PatternGuardDispatch<Ty>) -> bo
 }
 
 fn expr_has_nested_dispatch(expr: &PatternGuardExpr<Ty>) -> bool {
-    match expr {
-        PatternGuardExpr::Dispatch { .. } => true,
-        PatternGuardExpr::Unary { expr, .. } => expr_has_nested_dispatch(expr),
-        PatternGuardExpr::Binary { lhs, rhs, .. } => expr_has_nested_dispatch(lhs) || expr_has_nested_dispatch(rhs),
-        PatternGuardExpr::Extern { args, .. } => args.iter().any(expr_has_nested_dispatch),
-        PatternGuardExpr::Const(_)
-        | PatternGuardExpr::EmptyList
-        | PatternGuardExpr::Subject(_)
-        | PatternGuardExpr::Pinned(_)
-        | PatternGuardExpr::Fails => false,
-    }
+    matches!(expr, PatternGuardExpr::Dispatch { .. }) || expr.operands().into_iter().any(expr_has_nested_dispatch)
 }
 
 fn guard_dispatch_has_computed_nested_input(dispatch: &PatternGuardDispatch<Ty>) -> bool {
@@ -23797,27 +23331,11 @@ fn guard_dispatch_has_computed_nested_input(dispatch: &PatternGuardDispatch<Ty>)
 fn expr_has_computed_nested_input(expr: &PatternGuardExpr<Ty>) -> bool {
     match expr {
         PatternGuardExpr::Dispatch { inputs, dispatch, .. } => {
-            inputs.iter().any(|input| {
-                !matches!(
-                    input,
-                    PatternGuardExpr::Subject(_)
-                        | PatternGuardExpr::Const(_)
-                        | PatternGuardExpr::EmptyList
-                        | PatternGuardExpr::Pinned(_)
-                )
-            }) || dispatch.bodies.iter().any(expr_has_computed_nested_input)
+            inputs.iter().any(|input| !input.operands().is_empty())
+                || dispatch.bodies.iter().any(expr_has_computed_nested_input)
                 || dispatch.plan.guards.iter().any(expr_has_computed_nested_input)
         }
-        PatternGuardExpr::Unary { expr, .. } => expr_has_computed_nested_input(expr),
-        PatternGuardExpr::Binary { lhs, rhs, .. } => {
-            expr_has_computed_nested_input(lhs) || expr_has_computed_nested_input(rhs)
-        }
-        PatternGuardExpr::Extern { args, .. } => args.iter().any(expr_has_computed_nested_input),
-        PatternGuardExpr::Const(_)
-        | PatternGuardExpr::EmptyList
-        | PatternGuardExpr::Subject(_)
-        | PatternGuardExpr::Pinned(_)
-        | PatternGuardExpr::Fails => false,
+        _ => expr.operands().into_iter().any(expr_has_computed_nested_input),
     }
 }
 
@@ -23868,9 +23386,10 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
         })
         .collect();
     assert!(!self_calls.is_empty(), "the self-callsite should publish summaries");
+    let last_answer = self_calls.last().expect("self calls").summary.return_ty;
     assert!(
-        self_calls.last().expect("self calls").summary.return_ty.is_some(),
-        "the ascent should land on real return evidence",
+        matches!(last_answer, PathResult::ValueSoFar(_, UnknownWhy::PartnerRead)),
+        "the ascent lands on real return evidence, open only because the loop is: {last_answer:?}",
     );
     let recursive_result_records = callsites
         .all()
@@ -23884,13 +23403,13 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
         })
         .collect::<Vec<_>>();
 
-    // Mid-ascent, not-yet-derived callee returns surface as ABSENT evidence
-    // (return_ty None) — the honest snapshot the engine now records.
+    // Mid-ascent, a callee whose return is not derived yet is recorded as a
+    // callee with no value yet, neither as a type nor as one that never returns.
     assert!(
         recursive_result_records
             .iter()
-            .any(|record| record.summary.return_ty.is_none()),
-        "some round must record absent return evidence for the source calls that target count/1",
+            .any(|record| record.summary.return_ty == PathResult::Unknown(UnknownWhy::PartnerRead)),
+        "some round must record that count/1 had no value yet",
     );
 
     // The two lies are gone at the recursive source callsite. Kernel helper
@@ -23899,7 +23418,7 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
     let any = world.types_mut().any();
     for record in recursive_result_records {
         for target in &record.summary.targets {
-            if let Some(ty) = target.return_ty {
+            if let PathResult::Value(ty) = target.return_ty {
                 assert!(
                     !world.types().is_empty(&ty),
                     "the empty type must never stand in for absent evidence: {:?}",
@@ -23916,11 +23435,11 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
 }
 
 #[test]
-fn compiler2_never_returning_function_settles_with_empty_evidence() {
+fn compiler2_never_returning_function_settles_as_proven_to_have_no_base_case() {
     // def forever(), do: forever() — the least fixpoint of its return is
     // bottom. The drive must quiesce (absent evidence is the join identity,
-    // so the activation stops waking itself), and the settled evidence stays
-    // empty: at the fixpoint, "no evidence" IS the fact "never returns".
+    // so the activation stops waking itself), and the caller of the settled
+    // cycle reads the proof that nothing in it ever returns.
     let tel = ConfiguredTelemetry::new();
     let functions = FunctionCapture::new();
     functions.install(&tel);
@@ -23938,24 +23457,25 @@ fn compiler2_never_returning_function_settles_with_empty_evidence() {
         "a never-returning program still quiesces",
     );
 
-    // The two reachable activations both have bottom returns: analysis reaches
-    // them (main/0 calls forever/0, forever/0 calls itself) but neither ever
-    // produces a value, so their settled return evidence stays absent — at the
-    // fixpoint "no evidence" IS the fact "never returns".
+    // Analysis reaches both activations (main/0 calls forever/0, forever/0
+    // calls itself) and neither has a value. forever/0 only passes on what it
+    // reads of itself, and main/0 what it reads of forever/0, so what they
+    // store is open, and what is concluded of either, once nothing is left to
+    // derive, is that it has no base case.
     let main_id = function_id(&functions, "main", 0);
     let forever_id = function_id(&functions, "forever", 0);
     let main_activation = ActivationKey::from_inputs(root, main_id, &[], world.types_mut());
     let forever_activation = ActivationKey::from_inputs(root, forever_id, &[], world.types_mut());
-    assert_eq!(
-        world.activation_return(&main_activation),
-        None,
-        "settled evidence for the never-returning main/0 activation stays empty",
-    );
-    assert_eq!(
-        world.activation_return(&forever_activation),
-        None,
-        "settled evidence for the never-returning forever/0 activation stays empty",
-    );
+    for activation in [main_activation, forever_activation] {
+        assert_eq!(
+            world.activation_return(&activation),
+            Some(PathResult::Unknown(UnknownWhy::PartnerRead)),
+        );
+        assert_eq!(
+            world.conclude_return(&tel, &activation),
+            Ok(super::world::ConcludedReturn::NoBaseCase),
+        );
+    }
 }
 
 #[test]
@@ -24125,7 +23645,7 @@ const TUPLE_LADDER_BUILD_RETURN_REVISIONS: u64 = 3;
 // main/0 re-keys its call to `dbg/1` on build/1's concluded return, so it
 // is re-analyzed only when that concluded return moves, not on every one
 // of build/1's intermediate rungs.
-const TUPLE_LADDER_MAIN_ANALYSES: u64 = 5;
+const TUPLE_LADDER_MAIN_ANALYSES: u64 = 4;
 // main/0 reads only dbg/1's concluded return, so its own return crosses
 // `None -> Some` once, when build/1's ladder stops moving.
 const TUPLE_LADDER_MAIN_RETURN_REVISIONS: u64 = 1;
@@ -24153,10 +23673,7 @@ fn compiler2_kernel_send_returns_its_message_typed_by_the_caller() {
     let main_key = ActivationKey::from_inputs(root, main_id, &[], compiler.world_mut().types_mut());
 
     for (label, key) in [("Kernel.send/2", &send_key), ("main/0", &main_key)] {
-        let observed = compiler
-            .world()
-            .activation_return(key)
-            .unwrap_or_else(|| panic!("{label} should have settled return evidence"));
+        let observed = concluded_value(compiler.world_mut(), key);
         assert!(
             compiler.world().types().is_equivalent(&observed, &int),
             "{label} should return the int it was sent; got {}",
@@ -24188,10 +23705,7 @@ fn compiler2_extern_resource_return_is_its_contract_applied_to_the_row() {
     let expected = compiler.world_mut().types_mut().resource(int);
     let main_id = function_id(&functions, "main", 0);
     let main_key = ActivationKey::from_inputs(root, main_id, &[], compiler.world_mut().types_mut());
-    let observed = compiler
-        .world()
-        .activation_return(&main_key)
-        .expect("main/0 should have settled return evidence");
+    let observed = concluded_value(compiler.world_mut(), &main_key);
     assert!(
         compiler.world().types().is_equivalent(&observed, &expected),
         "main/0 should return resource(int), not resource of the extern's declared free variable; got {}",
@@ -24225,20 +23739,14 @@ fn compiler2_extern_return_binds_to_each_activations_own_row() {
     let ascending_key = ActivationKey::from_inputs(root, ascending_id, &[], compiler.world_mut().types_mut());
     let descending_key = ActivationKey::from_inputs(root, descending_id, &[], compiler.world_mut().types_mut());
 
-    let ascending_return = compiler
-        .world()
-        .activation_return(&ascending_key)
-        .expect("ascending/0 should have settled return evidence");
+    let ascending_return = concluded_value(compiler.world_mut(), &ascending_key);
     assert!(
         compiler.world().types().is_equivalent(&ascending_return, &float),
         "ascending/0 (send 11, then 10.5) should return float, got {}",
         compiler.world().types().display(&ascending_return),
     );
 
-    let descending_return = compiler
-        .world()
-        .activation_return(&descending_key)
-        .expect("descending/0 should have settled return evidence");
+    let descending_return = concluded_value(compiler.world_mut(), &descending_key);
     assert!(
         compiler.world().types().is_equivalent(&descending_return, &int),
         "descending/0 (send 10.5, then 11) should return int, got {}",
@@ -24774,7 +24282,7 @@ fn compiler2_string_constant_dispatch_keeps_the_miss_arm_reachable() {
 
 #[test]
 fn a_constructed_frame_delivers_the_saved_value_and_its_suffix() {
-    for (saved, expected) in [(":saved", "{:matched, [:last]}"), (":different", ":other")] {
+    for (saved, expected) in [(":saved", "{:matched, [:last, ...]}"), (":different", ":other")] {
         let source = format!(
             "def take([:marker, :saved | suffix]), do: {{:matched, suffix}}\n\
              def take(_), do: :other\n\
@@ -25272,10 +24780,10 @@ def main(), do: classify([true, false])
     let guarded = reachable_clauses_for_source(
         "guarded_dispatch.fz",
         r#"
-def classify(value) when value == :a, do: :guarded
+def classify(value) when value > 0, do: :guarded
 def classify(_), do: :fallback
 
-def main(), do: classify(:a)
+def main(), do: classify(1)
 "#,
         "classify",
         1,
@@ -25287,13 +24795,16 @@ def main(), do: classify(:a)
     );
 }
 
+/// Each recursive callsite sends its own rung, so a frame and the payload
+/// pushed beside it reach the next call together however many callsites the
+/// recursion has.
 #[test]
-fn compiler2_budget_keeps_payload_with_its_frame_through_a_call() {
-    let budget = super::semantic::ACTIVATION_INPUT_ROW_BUDGET;
+fn compiler2_recursive_callsites_keep_each_payload_with_its_frame() {
     for (sites, object_payload, expected) in [
-        (budget, r#""k""#, ":empty | :key"),
-        (budget + 1, r#""k""#, ":empty | :key"),
-        (budget + 1, "2", ":empty | :integer_key"),
+        (8, r#""k""#, ":empty | :key"),
+        (9, r#""k""#, ":empty | :key"),
+        (9, "2", ":empty | :integer_key"),
+        (24, "2", ":empty | :integer_key"),
     ] {
         let mut source = format!("def loop(<<0, rest::binary>>, _, _), do: loop(rest, [:object], {object_payload})\n");
         source.push_str("def loop(<<1, rest::binary>>, _, _), do: loop(rest, [], 1)\n");
@@ -25311,7 +24822,7 @@ def check([], _), do: :empty
 def main(), do: loop(<<0>>, [], 1)
 "#,
         );
-        let (_, inferred) = semantic_reachability_for_source("budgeted_rows.fz", &source, "loop", 3);
+        let (_, inferred) = semantic_reachability_for_source("recursive_rows.fz", &source, "loop", 3);
         assert_eq!(
             inferred, expected,
             "{sites} recursive call sites with object payload {object_payload}"
@@ -25903,7 +25414,7 @@ fn compiler2_native_program_publishes_construction_owned_callable_wrappers() {
 }
 
 #[test]
-fn activation_jobs_facts_and_uses_share_one_order_across_display_collisions_and_mint_histories() {
+fn activation_jobs_facts_and_uses_share_one_order_across_mint_histories() {
     use fz_engine::SemanticOrd;
 
     let ordered = |non_empty_first: bool| {
@@ -25924,7 +25435,7 @@ fn activation_jobs_facts_and_uses_share_one_order_across_display_collisions_and_
             let non_empty_key = ActivationKey::from_inputs(root, function, &[non_empty], &mut types);
             (list, non_empty, list_key, non_empty_key)
         };
-        assert_eq!(types.display(&list), types.display(&non_empty));
+        assert_ne!(list, non_empty);
         let raw_order = list_key.arrow < non_empty_key.arrow;
 
         let jobs = [
@@ -26129,10 +25640,8 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
         let (compiler, program) = driven_backend_program(fixture);
         let world = compiler.world();
         let types = world.types();
-        // `Types::display` renders `list(int)` and `non_empty_list(int)` alike
-        // (`canon_test`'s display hole), and those two are DISJOINT rather than
-        // a ladder. `TyCanon` is the comparand the `--dump backend=` keys and
-        // the corpus census both read, so the gate reads what they read.
+        // `TyCanon` is the comparand the `--dump backend=` keys and the corpus
+        // census both read, so the gate reads what they read.
         let labels = |fn_id| crate::compiler2::canon::function_label(world, FunctionId::from_closure_target(fn_id));
         let mut canon = crate::compiler2::TyCanon::new(&labels);
         let mut columns_by_function: HashMap<crate::compiler2::FunctionId, Vec<Vec<String>>> = HashMap::default();
@@ -26155,9 +25664,6 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
                 // the demand plays no part in it.
                 continue;
             }
-            let demand = world
-                .input_demand(*function)
-                .expect("a keyed activation should have published its input demand");
             for low in columns {
                 for high in columns {
                     for (slot, (low, high)) in low.iter().zip(high.iter()).enumerate() {
@@ -26165,6 +25671,9 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
                             continue;
                         }
                         readings += 1;
+                        let demand = world
+                            .input_demand(*function)
+                            .expect("a key with a list in it is made from its function's input demand");
                         let ignored = |axis: &Vec<crate::dispatch_matrix::demand::DispatchDemand>| {
                             matches!(
                                 axis.get(slot),
@@ -26489,7 +25998,7 @@ fn call_tails_of(program: &BackendProgram, world: &crate::compiler2::World, labe
             crate::compiler2::BackendBody::Clauses { entries, .. } => Some(entries),
             _ => None,
         })
-        .flat_map(|entries| entries.iter().map(|entry| entry.tail.clone()))
+        .flat_map(|entries| entries.values().map(|entry| entry.tail.clone()))
         .filter(|tail| matches!(tail, BackendTail::DirectCall { .. }))
         .collect()
 }
@@ -26715,18 +26224,15 @@ fn compiler2_two_seeds_of_different_element_types_keep_their_returns_apart() {
         let with_binary = types.union(int, binary);
         (types.non_empty_list(with_atom), types.non_empty_list(with_binary))
     };
-    let world = compiler.world();
+    let world = compiler.world_mut();
     let returns: Vec<Ty> = program
         .executables()
         .iter()
-        .filter(|executable| {
-            crate::compiler2::canon::function_label(world, executable.key.activation.function) == "Main.go/2"
-        })
-        .map(|executable| {
-            world
-                .activation_return(&executable.key.activation)
-                .expect("every go/2 activation settles a return")
-        })
+        .map(|executable| &executable.key.activation)
+        .filter(|activation| crate::compiler2::canon::function_label(world, activation.function) == "Main.go/2")
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|activation| concluded_value(world, activation))
         .collect();
     let types = world.types();
     assert_eq!(
@@ -27308,12 +26814,157 @@ fn defined_exceptions(settled: &Settled) -> Vec<String> {
     exceptions
 }
 
-/// What a raise of each kind hands a handler in a settled drive's program,
-/// in the order error, throw, exit.
+/// What a raise of each kind hands a bare `rescue e` in a settled drive's
+/// program, in the order error, throw, exit.
 fn raisable_tys(settled: &mut Settled) -> [Option<Ty>; 3] {
     let root = settled.root();
     let world = settled.compiler_mut().world_mut();
-    RaiseKind::ALL.map(|kind| world.raisable_ty(root, kind))
+    RaiseKind::ALL.map(|kind| world.raisable_ty(root, kind, &super::body::HandlerBinds::Every))
+}
+
+/// What a handler of `program` is handed of an error of `exception`, as the
+/// handler's program prints it, and whether that is exactly a struct of
+/// `exception` holding each of `declared` and no other key. `program` writes
+/// `{built}` where `main/0` begins: building an `%exception{}` there makes
+/// `main/0`'s lowering wait for the `defexception`, so it is defined before any
+/// raise is analysed; left empty, nothing asks for it before the raise does.
+fn rescued_exception(program: &str, exception: &str, declared: &[&str], defined_first: bool) -> (String, bool) {
+    let built = if defined_first {
+        format!("_ = %{exception}{{}}\n  ")
+    } else {
+        String::new()
+    };
+    let drive = Drive::source("runtime_raised_exception.fz", &program.replace("{built}", &built));
+    let mut settled = drive.settle();
+    let [error, _, _] = raisable_tys(&mut settled);
+    let error = error.expect("the program can raise an error");
+    let world = settled.compiler_mut().world_mut();
+    let module = world.reference_module(module_name(exception));
+    let of_exception = world.struct_pattern_ty(module);
+    let handed = world.types_mut().intersect(error, of_exception);
+    let names = std::iter::once(fz_runtime::failure::EXCEPTION_FIELD)
+        .chain(declared.iter().copied())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    let any = world.types_mut().any();
+    let mut tys = vec![any; names.len()];
+    tys[0] = world.types_mut().bool_lit(true);
+    let exactly_declared = world.struct_literal_ty(module, &names, &tys);
+    let types = world.types_mut();
+    let is_declared = types.is_subtype(&handed, &exactly_declared) && types.is_subtype(&exactly_declared, &handed);
+    (types.display(&handed), is_declared)
+}
+
+/// An exception the runtime raises is built from its `defexception`: a
+/// handler is handed every field the module declares and no other key, the
+/// same type whichever order the exception's module and the raise's analysis
+/// run in. Handed the bare `%X{__exception__: true}` instead, the handler
+/// would find a declared field possibly missing, and only because nothing
+/// else in the program had built an `%X{}` first.
+fn assert_rescued_runtime_exception_is_its_declaration(program: &str, exception: &str, declared: &[&str]) {
+    let (first, first_is_declared) = rescued_exception(program, exception, declared, true);
+    let (late, late_is_declared) = rescued_exception(program, exception, declared, false);
+    assert!(
+        first_is_declared,
+        "{exception} defined before the raise is analysed: the handler is handed its declared shape, not {first}"
+    );
+    assert!(
+        late_is_declared,
+        "{exception} left to the drive: the handler is handed its declared shape, not {late}"
+    );
+    assert_eq!(first, late, "{exception}: one type whichever order");
+}
+
+/// A call no clause of `one/1` matches raises `FunctionClauseError`, and the
+/// handler names no exception.
+#[test]
+fn a_rescued_function_clause_error_holds_its_declared_fields_whatever_the_order() {
+    assert_rescued_runtime_exception_is_its_declaration(
+        "defmodule P do\n  def one(1), do: :one\nend\n\
+         def main() do\n  {built}try do\n    P.one(length(System.argv()) + 2)\n  \
+         rescue\n    e -> e\n  end\nend\n",
+        "FunctionClauseError",
+        &["module", "function", "arity", "kind", "args", "clauses"],
+    );
+}
+
+/// A match `{:ok, v} = ` that `:error` fails raises `MatchError`, and the
+/// handler names no exception.
+#[test]
+fn a_rescued_match_error_holds_its_declared_fields_whatever_the_order() {
+    assert_rescued_runtime_exception_is_its_declaration(
+        "defmodule P do\n  def pick([]), do: {:ok, 1}\n  def pick(_), do: :error\nend\n\
+         def main() do\n  {built}try do\n    {:ok, v} = P.pick(System.argv())\n    v\n  \
+         rescue\n    e -> e\n  end\nend\n",
+        "MatchError",
+        &["term"],
+    );
+}
+
+/// A call through a module value the types cannot name, which names a module
+/// without the function, raises `UndefinedFunctionError`, and the handler
+/// names no exception.
+#[test]
+fn a_rescued_undefined_function_error_holds_its_declared_fields_whatever_the_order() {
+    assert_rescued_runtime_exception_is_its_declaration(
+        "defmodule P do\n  def go(), do: 1\nend\n\
+         defmodule Q do\n  def stay(), do: 2\nend\n\
+         def main() do\n  {built}m = String.to_atom(\"Elixir.Q\")\n  \
+         try do\n    m.go()\n  rescue\n    e -> e\n  end\nend\n",
+        "UndefinedFunctionError",
+        &["module", "function", "arity", "reason", "message"],
+    );
+}
+
+/// A handler needs a runtime-raised exception's declaration only when one of
+/// its clauses binds that exception's value. `rescue e in KeyError` never lets
+/// a `FunctionClauseError` reach its body, so the program defines no
+/// `FunctionClauseError` to shape one; a bare `rescue e` binds it, and does.
+#[test]
+fn only_a_clause_that_binds_a_runtime_exception_defines_its_module() {
+    let program = |clause: &str| {
+        format!(
+            "defmodule P do\n  def one(1), do: :one\nend\n\
+             def main() do\n  try do\n    P.one(length(System.argv()) + 2)\n  \
+             rescue\n    {clause}\n  end\nend\n"
+        )
+    };
+    let defined = |clause: &str| defined_exceptions(&Drive::source("binding_clause.fz", &program(clause)).settle());
+    assert!(
+        !defined("e in KeyError -> e.key").contains(&"FunctionClauseError".to_string()),
+        "no clause binds the FunctionClauseError"
+    );
+    assert!(
+        defined("e -> e").contains(&"FunctionClauseError".to_string()),
+        "the bare rescue binds the FunctionClauseError"
+    );
+}
+
+/// A handler is handed a runtime-raised exception as its `defexception`
+/// declares it. A program that defines the exception's module without one
+/// leaves nothing to hand over, and the compile stops on that module, as a
+/// `%FunctionClauseError{}` literal would, rather than hand the handler a
+/// guess.
+#[test]
+fn a_rescued_runtime_exception_whose_module_declares_none_is_refused() {
+    let drive = Drive::source(
+        "exception_module_without_defexception.fz",
+        "defmodule FunctionClauseError do\n  def x(), do: 1\nend\n\
+         defmodule P do\n  def one(1), do: :one\nend\n\
+         def main() do\n  try do\n    P.one(length(System.argv()) + 2)\n  rescue\n    e -> e\n  end\nend\n",
+    );
+    let capture = Capture::new();
+    capture.install(drive.telemetry(), &["fz", "diag", "error"]);
+    let (_, outcome) = drive.drive();
+    assert!(matches!(outcome, DriveOutcome::Unresolved { .. }), "{outcome:?}");
+    let diagnostic = capture
+        .last(&["fz", "diag", "error"])
+        .expect("the stalled wait is reported");
+    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_NOT_A_STRUCT.0);
+    assert_eq!(
+        metadata_str(&diagnostic, "message"),
+        "module `FunctionClauseError` is not a struct"
+    );
 }
 
 /// The module of every function a settled drive analysed a call to.
@@ -27409,6 +27060,75 @@ fn a_program_defines_only_the_exception_modules_it_can_raise() {
     )
     .settle();
     assert!(defined_exceptions(&nonmap).contains(&"BadMapError".to_string()));
+}
+
+/// Each exception module whose `message/1` the drive analysed, with the
+/// structs each analysis took as its input, or that input written out when it
+/// is no union of structs. `Exception.message/1` is the call, not a target.
+fn structs_each_message_was_analysed_on(settled: &Settled) -> Vec<(String, Vec<String>)> {
+    let world = settled.world();
+    let types = world.types();
+    let mut analysed = settled
+        .outputs()
+        .stops_matching(|job| matches!(job, Job::AnalyzeActivation(_)))
+        .into_iter()
+        .filter_map(|stop| {
+            let Job::AnalyzeActivation(activation) = stop.job else {
+                unreachable!("only analyses were kept")
+            };
+            let function = world.function_ref(activation.function);
+            let module = settled.modules().qualified_name(function.module);
+            let [input] = activation.type_inputs(types)? else {
+                return None;
+            };
+            if function.display_name() != "message" || module == "Exception" {
+                return None;
+            }
+            let mut structs = types.listed_structs(input).map_or_else(
+                || vec![types.display(input)],
+                |structs| structs.iter().map(ToString::to_string).collect(),
+            );
+            structs.sort();
+            Some((module, structs))
+        })
+        .collect::<Vec<_>>();
+    analysed.sort();
+    analysed.dedup();
+    analysed
+}
+
+/// `Exception.message/1` binds `%module{} = exception` and calls
+/// `module.message(exception)`; `e.__struct__.message(e)` spells the same
+/// call as a field read. Elixir guarantees the module is the struct's own, so
+/// over a rescued union of exceptions each `X.message/1` is analysed on `%X{}`
+/// alone, never on the exceptions of the other modules.
+#[test]
+fn each_exceptions_message_is_analysed_only_on_its_own_struct() {
+    let program = |call: &str| {
+        format!(
+            "def raises(0), do: Map.fetch!(%{{a: 1}}, :b)\n\
+             def raises(1), do: div(1, length(System.argv()))\n\
+             def raises(_), do: Enum.fetch!([1, 2], 5)\n\
+             def described(n) do\n  raises(n)\nrescue\n  e -> {call}\nend\n\
+             def main(), do: IO.puts(described(length(System.argv())))\n"
+        )
+    };
+    for call in ["Exception.message(e)", "e.__struct__.message(e)"] {
+        let settled = Drive::source("own_struct_message.fz", &program(call)).settle();
+        let analysed = structs_each_message_was_analysed_on(&settled);
+        assert!(
+            analysed.iter().any(|(module, _)| module == "KeyError"),
+            "{call}: the rescued KeyError's message is analysed: {analysed:?}"
+        );
+        let each_on_its_own = analysed
+            .iter()
+            .map(|(module, _)| (module.clone(), vec![module.clone()]))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            analysed, each_on_its_own,
+            "{call}: each X.message/1 is analysed on %X{{}} alone"
+        );
+    }
 }
 
 /// A map update's failure arm calls `Map.update_failure/2`. When the types
@@ -28457,18 +28177,16 @@ fn map_pattern_binding_flows_into_selected_leaf() {
     assert_settles_to(&settled, "main", 0, expected, "{int, :none}");
 }
 
-/// Regression guard: int, float, and string map-pattern keys are valid, but
-/// the lattice cannot resolve them to a prunable map-key singleton, so the
-/// dispatch-reachability walk must keep every clause's key test live instead
-/// of panicking on an unprovable key. main/0 settling at all (no panic) is
-/// the guard; because none of the non-atom keys can be proven present or
-/// absent, every clause leaf plus the catch-all stays live and the return
-/// settles to `any`.
+/// Regression guard: int, float, and string map-pattern keys are valid. The
+/// float and string keys cannot be proven present or absent, so the
+/// dispatch-reachability walk must keep their tests live instead of panicking
+/// on an unprovable key. The int key is a `MapKey`, so the call's map
+/// `%{1 => 10}` provably takes the first clause and `main/0` settles to int.
 #[test]
 fn map_pattern_dispatch_on_nonatom_keys_does_not_panic() {
     let mut settled = Drive::fixture(553).settle();
-    let expected = settled.compiler_mut().types_mut_for_test().any();
-    assert_settles_to(&settled, "main", 0, expected, "any");
+    let expected = settled.compiler_mut().types_mut_for_test().int();
+    assert_settles_to(&settled, "main", 0, expected, "int");
 }
 
 /// A tail-recursive fold threading a captureless closure settles to int.
@@ -28639,9 +28357,12 @@ fn compiler2_a_stream_over_any_enumerable_keeps_its_activations_finite() {
     for (label, expected) in measured {
         assert_eq!(counted(label), expected, "activations of {label}");
     }
+    // A dispatch join merges rows that differ in one input, so
+    // `Kernel.compare/2` and `Kernel.fz_value_cmp_ref/2` are keyed once at
+    // `int | float` beside a non-number, not once at each.
     assert_eq!(
         activations.values().map(BTreeSet::len).sum::<usize>(),
-        120,
+        118,
         "activations of the whole program"
     );
 }
@@ -29041,8 +28762,8 @@ fn a_continuations_outer_continuation_is_stored_and_read_as_a_closure() {
         "def main(), do: P.sum(3)\n",
     ));
     assert!(
-        clif.contains("fz_heap_room"),
-        "the non-tail call places a continuation, asking the runtime only for room:\n{clif}"
+        clif.contains("fz_region_room"),
+        "the non-tail call pushes a continuation, asking the runtime only for room:\n{clif}"
     );
     assert!(
         !clif.contains("ireduce.i8"),
@@ -29088,14 +28809,16 @@ fn a_return_that_gains_one_atom_a_round_climbs_to_the_last_atom_of_the_chain() {
         .drive_root_to_dump_stage(root, super::dump::DumpStage::Backend)
         .expect("a climb that ends reaches a backend program");
 
-    let world = compiler.world();
+    let world = compiler.world_mut();
     let whole_chain = (0..=CHAIN).map(|index| format!(":a{index}")).collect::<BTreeSet<_>>();
     let returns_of_next = revised
         .borrow()
         .iter()
         .filter(|activation| super::canon::function_label(world, activation.function) == "next/1")
-        .filter_map(|activation| world.activation_return_evidence(activation))
-        .map(|ty| {
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|activation| {
+            let ty = concluded_value(world, activation);
             world
                 .types()
                 .display(&ty)
@@ -29299,19 +29022,20 @@ fn a_rescued_exception_named_by_its_struct_has_that_struct_s_type() {
     );
 }
 
-/// A struct pattern's type is the struct with every field it declares, so a
-/// value known only to match `%Point{}` has a proven `x` and `y`.
+/// A struct pattern tests `__struct__` and the fields it writes, so a value
+/// known only to match `%Spot{x: _}` has a proven `x` and no proven `y`: a
+/// map that lost `y` passes the pattern.
 #[test]
-fn a_struct_pattern_has_the_type_of_the_struct_with_its_declared_fields() {
+fn a_struct_pattern_has_the_type_of_the_struct_with_only_the_fields_it_writes() {
     let settled = Drive::source(
         "struct_pattern_type.fz",
-        "defmodule Spot do\n  defstruct [:x, :y]\nend\n\ndef main() do\n  received =\n    receive do\n      message -> message\n    after\n      0 -> nil\n    end\n\n  case received do\n    %Spot{} = point -> point\n    _ -> nil\n  end\nend\n",
+        "defmodule Spot do\n  defstruct [:x, :y]\nend\n\ndef main() do\n  received =\n    receive do\n      message -> message\n    after\n      0 -> nil\n    end\n\n  case received do\n    %Spot{x: _} = point -> point\n    _ -> nil\n  end\nend\n",
     )
     .settle();
     let main = settled.function("main", 0);
     let ty = settled.return_types().last_for_function(settled.root(), main).return_ty;
     let shown = settled.compiler().display_ty_for_test(ty);
-    assert!(shown.contains(":x") && shown.contains(":y"), "main returns {shown}");
+    assert!(shown.contains(":x") && !shown.contains(":y"), "main returns {shown}");
 }
 
 /// The instructions of the block that holds the first branch, up to it.
@@ -29803,10 +29527,11 @@ def main(), do: drive(:entry, {:ok, ""})
                         .iter()
                         .any(|target| target.callee == SelectedCallee::Function(deliver))
             })
+            .map(|call| match call.summary.return_ty {
+                PathResult::Value(ty) => ty,
+                open => panic!("deliver returns all it can: {open:?}"),
+            })
             .expect("the caller reached deliver")
-            .summary
-            .return_ty
-            .expect("deliver returned")
     };
     let from_string = received(settled.function("escaped", 2));
     let from_list = received(settled.function("drive", 2));

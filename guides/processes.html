@@ -74,6 +74,17 @@ process running it, and returns the new process's <strong>pid</strong> —
 a value of its own kind that identifies it, as in Elixir: <code>is_pid/1</code>
 is true for it and <code>is_integer/1</code> is not.</p>
 
+<p>Fz rejects <code>spawn/1</code> during compilation if it can prove the
+argument is a non-function or a function of the wrong arity. For an arity
+mismatch, the error points to the argument. Write
+<code>spawn(fn -&gt; work.(value) end)</code> to call <code>work</code> with
+a value in the new process.</p>
+
+<p>At runtime, a function of the wrong arity gives the caller a pid and
+fails in the child with <code>:badarity</code>. A non-function raises
+<code>ArgumentError</code> in the caller. A <code>catch :error</code>
+handler receives <code>:badarg</code>.</p>
+
 <pre><span class="kw">def</span> <span class="fn">child</span>() <span class="kw">do</span>
   <span class="fn">dbg</span>(<span class="atm">:hello</span>)
 <span class="kw">end</span>
@@ -476,7 +487,9 @@ together.</p>
 <p><code>spawn_monitor(f)</code> starts a process and monitors it from the
 start. When it ends, for any reason, the monitoring process is sent one
 message:
-<code>{:DOWN, ref, :process, pid, reason}</code>.</p>
+<code>{:DOWN, ref, :process, pid, reason}</code>. A runtime argument that is
+not a zero-argument function raises <code>ArgumentError</code> in the
+caller before starting a process.</p>
 
 <pre><span class="kw">def</span> <span class="fn">main</span>() <span class="kw">do</span>
   {pid, ref} = <span class="fn">spawn_monitor</span>(<span class="kw">fn</span> -&gt; <span class="fn">exit</span>(<span class="atm">:boom</span>) <span class="kw">end</span>)
@@ -500,7 +513,11 @@ arrives after every message the process sent before it ended.</p>
 <p><code>spawn_link(f)</code> starts a process and links the caller to it;
 <code>Process.link(pid)</code> links to one you already have. When either end
 of a link ends, the other is sent an <strong>exit signal</strong> carrying the
-reason. What the signal does depends on the receiver:</p>
+reason. A runtime non-function raises <code>ArgumentError</code> in the
+caller. A wrong-arity function starts a linked process that fails with
+<code>:badarity</code>.</p>
+
+<p>What the signal does depends on the receiver:</p>
 
 <table class="data">
 <thead><tr><th>the other process ended with</th><th>a process that does not trap exits</th><th>a process that traps exits</th></tr></thead>

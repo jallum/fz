@@ -1,0 +1,129 @@
+#---
+# purpose: A variable or a module attribute alone on a line of a block that is not its last line does nothing, so it warns, in Elixir's words, where it is written. The warning is given in every kind of block - a function, a branch, a clause, an `fn`, a `try`, a comprehension, parentheses, a module body, a script and a block a macro builds - and once for each such line. An attribute that was never set also gets its own warning.
+# oracle: self
+# oracle.stamp: a14c8ba3ea8d12ff
+#---
+defmodule Build do
+  defmacro own() do
+    quote do
+      made = 1
+      made
+      :own
+    end
+  end
+
+  defmacro first(value) do
+    quote do
+      unquote(value)
+      :first
+    end
+  end
+end
+
+defmodule Noted do
+  count = 5
+  count
+
+  if count == 5 do
+    count
+    :five
+  end
+
+  def note(), do: :noted
+end
+
+defmodule Main do
+  require Build
+  @limit 3
+
+  def body(x) do
+    x
+    x
+    :body
+  end
+
+  def attribute(x) do
+    @limit
+    @missing
+    x
+  end
+
+  def branch(x) do
+    if x == 1 do
+      x
+      :one
+    else
+      @limit
+      :other
+    end
+  end
+
+  def clause(x) do
+    case x do
+      y ->
+        y
+        :clause
+    end
+  end
+
+  def function() do
+    f = fn z ->
+      z
+      :function
+    end
+
+    f.(1)
+  end
+
+  def attempt(x) do
+    try do
+      x
+      raise "no"
+    rescue
+      e ->
+        e
+        :rescued
+    end
+  end
+
+  def comprehension(list) do
+    for y <- list do
+      y
+      :each
+    end
+  end
+
+  def parentheses(x) do
+    (x; :parentheses)
+  end
+
+  def line(x) do
+    (x)
+    :line
+  end
+
+  def built(x) do
+    Build.own()
+    Build.first(x)
+  end
+
+  def main() do
+    IO.inspect(body(1))
+    IO.inspect(attribute(1))
+    IO.inspect(branch(1))
+    IO.inspect(branch(2))
+    IO.inspect(clause(1))
+    IO.inspect(function())
+    IO.inspect(attempt(1))
+    IO.inspect(comprehension([1, 2]))
+    IO.inspect(parentheses(1))
+    IO.inspect(line(1))
+    IO.inspect(built(1))
+    IO.inspect(Noted.note())
+  end
+end
+
+Main.main()
+last = :script
+last
+IO.inspect(last)

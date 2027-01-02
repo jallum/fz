@@ -213,6 +213,15 @@ impl ProductProducers for OwnershipProducers<'_> {
     }
 }
 
+fn ownership_payload(name: &str) -> ProductValue {
+    ProductValue::StructSchema(Rc::new(crate::compiler2::backend_program::BackendSchema {
+        module: ModuleId::GLOBAL,
+        name: Rc::new(crate::compiler2::drive_harness::module_name(name)),
+        fields: Rc::default(),
+        defaults: Some(Rc::default()),
+    }))
+}
+
 fn ownership_recursive_read(
     context: &mut ProductReadContext<'_>,
     tel: &ConfiguredTelemetry,
@@ -228,7 +237,7 @@ fn ownership_recursive_read(
             let value = context
                 .recorded_recursive_group_inputs(key, &members, types)
                 .into_iter()
-                .find_map(|(_, value)| value.filter(|value| matches!(value, ProductValue::MaterializedExecutable(_))))
+                .find_map(|(_, value)| value.filter(|value| matches!(value, ProductValue::StructSchema(_))))
                 .unwrap_or(value);
             let values = vec![value; members.len()];
             PullOutcome::Produced(context.stage_recursive_group(key, &members, values))
@@ -2418,8 +2427,7 @@ fn assert_current_control_ownership(indirect: bool) {
         let selector = key(if reverse_names { 1801 } else { 1802 });
         let old_child = key(if reverse_names { 1802 } else { 1801 });
         let upstream = key(1803);
-        let result =
-            ProductValue::MaterializedExecutable(Rc::new(fake_effect_materialized(&fake_executable(root), &[], false)));
+        let result = ownership_payload("Before");
         let mut producers = OwnershipProducers {
             telemetry: &tel,
             types: fake_types(),
@@ -2467,7 +2475,7 @@ fn assert_current_control_ownership(indirect: bool) {
             .invalidate_products(&tel, [changed.clone()], &producers.types);
         let equal = ownership_pull(&mut driver, &mut producers, &reader);
         assert!(
-            matches!(&equal, PullOutcome::Produced(ProductValue::MaterializedExecutable(value)) if matches!(&result, ProductValue::MaterializedExecutable(original) if Rc::ptr_eq(value, original)))
+            matches!(&equal, PullOutcome::Produced(ProductValue::StructSchema(value)) if matches!(&result, ProductValue::StructSchema(original) if Rc::ptr_eq(value, original)))
         );
         assert_eq!(driver.session().memo.generation(&reader), Some(1));
         assert!(
@@ -2531,8 +2539,7 @@ fn assert_recursive_control_ownership(indirect: bool) {
         let selector = key(1814);
         let old_child = key(1813);
         let upstream = key(1815);
-        let result =
-            ProductValue::MaterializedExecutable(Rc::new(fake_effect_materialized(&fake_executable(root), &[], false)));
+        let result = ownership_payload("Before");
         let mut producers = OwnershipProducers {
             telemetry: &tel,
             types: fake_types(),
@@ -2577,8 +2584,7 @@ fn assert_recursive_control_ownership(indirect: bool) {
         );
         producers.calls.clear();
         let changed = if indirect { &upstream } else { &selector };
-        let changed_result =
-            ProductValue::MaterializedExecutable(Rc::new(fake_effect_materialized(&fake_executable(root), &[], true)));
+        let changed_result = ownership_payload("After");
         producers
             .formulas
             .insert(old_child.clone(), OwnershipFormula::Value(changed_result.clone()));
@@ -2627,7 +2633,7 @@ fn assert_recursive_control_ownership(indirect: bool) {
             .invalidate_products(&tel, [changed.clone()], &producers.types);
         let equal = ownership_pull(&mut driver, &mut producers, &first);
         assert!(
-            matches!(&equal, PullOutcome::Produced(ProductValue::MaterializedExecutable(value)) if matches!(&result, ProductValue::MaterializedExecutable(original) if Rc::ptr_eq(value, original)))
+            matches!(&equal, PullOutcome::Produced(ProductValue::StructSchema(value)) if matches!(&result, ProductValue::StructSchema(original) if Rc::ptr_eq(value, original)))
         );
         for member in [&first, &second] {
             assert_eq!(driver.session().memo.generation(member), Some(3));

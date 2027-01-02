@@ -1,0 +1,24 @@
+#---
+# purpose: "the misses of a non-empty list clause, by shape and by guard, meet before the empty list clause and keep no shape they disagree on: f([h | t]) when h > 0, then f([] = x) -> e(x), reaches e with []"
+# oracle: self
+# oracle.stamp: 0f605f2ca5291940
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def f([h | t]) when h > 0, do: {:positive, h, t}
+  def f([] = x), do: e(x)
+  def f(_), do: :other
+
+  def e(x), do: {:empty, x}
+
+  def main() do
+    i = length(System.argv())
+    xs = [[1, 2], [], [-1]]
+    IO.inspect(f(Enum.at(xs, i)))
+    IO.inspect(f(Enum.at(xs, i + 1)))
+    IO.inspect(f(Enum.at(xs, i + 2)))
+  end
+end
+
+Main.main()

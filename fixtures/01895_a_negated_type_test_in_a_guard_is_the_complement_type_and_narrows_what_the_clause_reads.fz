@@ -1,13 +1,12 @@
 #---
 # purpose: "A guard `not is_atom(x)` takes its clause for every value that is not an atom, as in Elixir, and the clause reads the complement type: the atom is never routed to it"
-# kind: run
 # root: main/0
 # assert.metric.semantic.activations: 12
 # assert.metric.semantic.executables: 12
 # assert.metric.semantic.callsites: 16
 # assert.metric.call_edges.count: 16
 # oracle: self
-# oracle.stamp: ceeb70f2a4881064
+# oracle.stamp: 5a5cf59092acbe0a
 #---
 defmodule Main do
   def boxed(x), do: {:boxed, x}

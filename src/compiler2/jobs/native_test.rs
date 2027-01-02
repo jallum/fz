@@ -151,7 +151,7 @@ fn nested_callable_adapter_preserves_the_source_lane_type_and_repr() {
 #[test]
 fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
     use crate::dispatch_matrix::demand::DispatchDemand;
-    use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
+    use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
     use std::collections::BTreeMap;
     let mut world = World::new();
     let int = world.types_mut().int();
@@ -210,7 +210,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
                 ]))],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             }],
         )
         .raising(crate::dispatch_matrix::pattern::LastResort::function_clause(
@@ -254,7 +254,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
         arguments: Box::default(),
         entry: ControlEntryId::from_u32(0),
     }];
-    let entries = vec![BackendEntry {
+    let entries = EntryMap::numbered([BackendEntry {
         span: Span::DUMMY,
         origin: crate::compiler2::BackendEntryOrigin::Clause,
         params: Vec::new(),
@@ -269,7 +269,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
             value: result,
             dest: ControlDestination::Return,
         },
-    }];
+    }]);
     executable.body = BackendBody::Clauses {
         clauses: clauses.clone(),
         entries: entries.clone(),
@@ -420,7 +420,7 @@ fn tuple_encoding_reprojects_same_arity_partial_transport_by_position() {
         .expect("a second consumer should independently select one nested source field");
     assert_eq!(selectively_encoded, vec![params[1]]);
 
-    let (present_tag, _) = ctx.emit_let(Prim::Const(Const::Int(99)));
+    let (present_tag, _) = ctx.emit_let(Prim::Const(Const::Int(99)), int);
     let value_with_present_discard = NativeBoundValue::Transport {
         shape: source_with_present_discard,
         lanes: std::iter::once(present_tag).chain(params.iter().copied()).collect(),
@@ -1094,6 +1094,8 @@ fn a_cursor_answers_a_length_question_from_its_lanes_without_being_built() {
 
 fn arrival_with_facts(facts: &[(Var, BinaryFacts)]) -> DispatchState {
     let mut state = DispatchState::new(
+        &mut Types::new(),
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         DispatchBindings {
@@ -1128,7 +1130,7 @@ fn a_dispatch_join_keeps_a_binarys_facts_only_when_every_arrival_holds_the_same(
         (base_differs, facts(30, Some(31))),
     ]);
 
-    let met = DispatchState::meet(vec![left, right]);
+    let met = DispatchState::meet(vec![left, right], &mut ());
 
     assert_eq!(met.binary_facts.keys().copied().collect::<Vec<_>>(), vec![kept]);
 }
@@ -1164,7 +1166,7 @@ fn a_dispatch_join_keeps_fit_answers_and_field_reads_only_when_every_arrival_hol
     right.fit_answers.extend([(agreed, true), (disputed, false)]);
     right.field_reads = vec![read(agreed, 10), read(disputed, 12)];
 
-    let met = DispatchState::meet(vec![left, right]);
+    let met = DispatchState::meet(vec![left, right], &mut ());
 
     assert_eq!(met.fit_answers.into_iter().collect::<Vec<_>>(), vec![(agreed, true)]);
     assert_eq!(met.field_reads, vec![read(agreed, 10)]);
@@ -1310,4 +1312,137 @@ fn tails_read_lowering_a_chain_of(calls: usize) -> u64 {
             other => panic!("a read of the tails reports entries_read, found {other:?}"),
         })
         .sum()
+}
+
+/// A guard helper's inputs have the types of the expressions its caller hands
+/// it. In 01114, `f(l) when first(l) > 0` calls `defguardp first(l) when
+/// hd(l)` with the `l` that `f` takes, and `f` is called only with lists,
+/// numbers, an atom, a tuple, a binary and a map. Nothing in the program is
+/// `any`, so neither is the head the helper reads, wherever `f` is lowered.
+#[test]
+fn a_guard_helper_reads_its_input_as_the_type_its_caller_handed_it() {
+    let settled =
+        crate::compiler2::drive_harness::Drive::fixture(1114).dump_stage(crate::compiler2::dump::DumpStage::Native);
+    let program = settled.native_program();
+    let types = settled.world().types();
+    let mut read_as_any = Vec::new();
+    for function in &program.module.fns {
+        let body = program
+            .bodies
+            .iter()
+            .find(|body| body.fn_id == function.id)
+            .expect("every native function has its body facts");
+        for block in &function.blocks {
+            for statement in &block.stmts {
+                let crate::fz_ir::Stmt::Let(var, prim) = statement else {
+                    continue;
+                };
+                if let Some(ty) = body.value_types.get(var)
+                    && types.display(ty) == "any"
+                {
+                    read_as_any.push((function.name.clone(), *var, format!("{prim:?}")));
+                }
+            }
+        }
+    }
+    assert!(read_as_any.is_empty(), "values typed any: {read_as_any:#?}");
+}
+
+/// A test whose answer the subject's own type gives is not asked, and the
+/// successor it rules out is never lowered. So no value is held as what a
+/// passed test proved (`Proven`) when that proof is `none`: no run passes such
+/// a test. In 01813 and 02041, a guard helper reads the
+/// head of an options list that holds only atoms, and its plan, shared with
+/// every caller, asks whether that head is a tuple. The atom's type answers
+/// no, so the tuple's fields are never read. In 02534 and 02535, a function is
+/// lowered with its parameters typed by type variables, which as types meet no
+/// kind of value; at run time such a parameter is any value, so what its tests
+/// prove is met with what it can be at run time, and no value it reads below a
+/// passed test (02534's map, 02535's tuple) is typed `none`.
+#[test]
+fn native_binds_no_value_a_settled_test_rules_out() {
+    for fixture in [1813, 2041, 2534, 2535] {
+        let settled = crate::compiler2::drive_harness::Drive::fixture(fixture)
+            .dump_stage(crate::compiler2::dump::DumpStage::Native);
+        let program = settled.native_program();
+        let types = settled.world().types();
+        let mut impossible = Vec::new();
+        for function in &program.module.fns {
+            let body = program
+                .bodies
+                .iter()
+                .find(|body| body.fn_id == function.id)
+                .expect("every native function has its body facts");
+            for statement in function.blocks.iter().flat_map(|block| &block.stmts) {
+                if let crate::fz_ir::Stmt::Let(var, prim @ Prim::Proven(_)) = statement
+                    && body.value_types.get(var).is_some_and(|ty| types.is_empty(ty))
+                {
+                    impossible.push(format!("{} {var:?} = {prim:?}", function.name));
+                }
+            }
+        }
+        assert!(
+            impossible.is_empty(),
+            "fixture {fixture:05} holds a value as a proof no run passes: {impossible:#?}"
+        );
+    }
+}
+
+/// Every `Var` a native body binds, by a statement or as a block parameter,
+/// names its value's type: lowering never leaves a reader to make one up.
+/// 00418 unpacks a resumed frame into fields and 00747 joins a guard's answer
+/// and reads a tuple's tag, which are the places a `Var` was minted untyped.
+#[test]
+fn every_var_a_native_body_binds_has_a_type() {
+    for fixture in [418, 747] {
+        let settled = crate::compiler2::drive_harness::Drive::fixture(fixture)
+            .dump_stage(crate::compiler2::dump::DumpStage::Native);
+        let program = settled.native_program();
+        let mut untyped = Vec::new();
+        for body in &program.bodies {
+            let function = program
+                .module
+                .fns
+                .iter()
+                .find(|function| function.id == body.fn_id)
+                .expect("every native body names a function of the module");
+            let bound = function.blocks.iter().flat_map(|block| {
+                let stmts = block.stmts.iter().flat_map(|stmt| match stmt {
+                    crate::fz_ir::Stmt::Let(var, _) => vec![*var],
+                    crate::fz_ir::Stmt::LetMany(vars, _) => vars.clone(),
+                });
+                block.params.iter().copied().chain(stmts).collect::<Vec<_>>()
+            });
+            untyped.extend(
+                bound
+                    .filter(|var| !body.value_types.contains_key(var))
+                    .map(|var| (function.name.clone(), var)),
+            );
+        }
+        assert!(
+            untyped.is_empty(),
+            "fixture {fixture:05}: every bound Var has a type; these have none: {untyped:?}"
+        );
+    }
+}
+
+/// Every dispatch native lowers is entered knowing the type of each of its
+/// inputs, so a projection never reads an input it has no type for. A receive
+/// in 01592 lowers a matcher, whose one input is the message it is shown,
+/// and projectors, which read the clause's arguments out of the roots the
+/// matcher answered with.
+#[test]
+fn every_dispatch_a_receive_lowers_knows_its_input_types() {
+    let settled =
+        crate::compiler2::drive_harness::Drive::fixture(1592).dump_stage(crate::compiler2::dump::DumpStage::Native);
+    let program = settled.native_program();
+    let lowered = |prefix: &str| {
+        program
+            .module
+            .fns
+            .iter()
+            .any(|function| function.name.starts_with(prefix))
+    };
+    assert!(lowered("receive_matcher_"), "01592 lowers a receive matcher");
+    assert!(lowered("receive_projector_"), "01592 lowers a receive projector");
 }

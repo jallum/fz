@@ -1,0 +1,42 @@
+#---
+# purpose: "a protocol implemented for Map alone refuses a range that reaches it beside a map literal (no key, one binary key, one atom key), and takes the map"
+# oracle: self
+# oracle.stamp: 4cdfa4001b221850
+#---
+#
+# The call has one implementation to offer, so the run-time test for the map
+# literal alone decides whether the `Range` is refused. A test that read "holds
+# no `__struct__`" as "may be any struct" handed the `Range` to the `Map`
+# implementation, which answered with a count.
+defprotocol Entries do
+  def count(value)
+end
+
+defimpl Entries, for: Map do
+  def count(map), do: {:map, map_size(map)}
+end
+
+defmodule Main do
+  def empty_or_range(0), do: %{}
+  def empty_or_range(_), do: Range.new(1, 9, 2)
+
+  def binary_or_range(0), do: %{"a" => 1}
+  def binary_or_range(_), do: Range.new(1, 9, 2)
+
+  def atom_or_range(0), do: %{a: 1}
+  def atom_or_range(_), do: Range.new(1, 9, 2)
+
+  def counted(value) do
+    Entries.count(value)
+  rescue
+    e in Protocol.UndefinedError -> {:no_entries, e.value}
+  end
+
+  def main() do
+    Enum.each([0, 1], fn n ->
+      IO.inspect({counted(empty_or_range(n)), counted(binary_or_range(n)), counted(atom_or_range(n))})
+    end)
+  end
+end
+
+Main.main()

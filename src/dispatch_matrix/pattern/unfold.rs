@@ -29,10 +29,11 @@ use super::{
 };
 use crate::ast::{BinOp, CallableName, Expr, Spanned, UnOp, Var};
 use crate::dispatch_matrix::{
-    ComparisonValue, GroundValue, ListRegion, ProjectedProperty, ProjectionKind, Region, RegionPredicate,
+    ComparisonValue, GroundValue, IntegerSet, ProjectedProperty, ProjectionKind, Region, RegionPredicate,
     RegionQuestion, Subject, SubjectId, SubjectSource,
 };
 use crate::fast_hash::HashMap;
+use std::hash::Hash;
 
 /// Why a conjunction can never hold, which matters only to a caller that
 /// negates the answer: `not` of a clause that answered false holds, and `not`
@@ -106,11 +107,12 @@ impl<TypeHandle: Clone + PartialEq> Conjunction<TypeHandle> {
         self.residual.is_empty() && !self.partial && matches!(self.refused, None | Some(Refusal::False))
     }
 
-    /// The facts that hold where these do not: one way for each question, which
-    /// that question's complement asks (`not (a and b)` is `not a or not b`).
+    /// The facts that hold where these do not: one way for each subject asked,
+    /// which the complement of everything asked of that subject asks
+    /// (`not (a and b)` is `not a or not b`).
     fn negated(
         &self,
-        complement: &mut impl FnMut(&Region<TypeHandle>) -> Option<Region<TypeHandle>>,
+        complement: &mut impl FnMut(&[Region<TypeHandle>]) -> Option<Region<TypeHandle>>,
     ) -> Option<Alternatives<TypeHandle>> {
         if !self.cannot_raise() {
             return None;
@@ -122,19 +124,31 @@ impl<TypeHandle: Clone + PartialEq> Conjunction<TypeHandle> {
             return Some(Alternatives::refused(Refusal::False));
         }
         let ways = self
-            .questions
-            .iter()
-            .map(|question| {
-                let region = complement(&question.predicate.region)?;
+            .regions_by_subject()
+            .into_iter()
+            .map(|(subject, regions)| {
+                let region = complement(&regions)?;
                 let mut way = Self::default();
-                way.ask(RegionQuestion::new(RegionPredicate::new(
-                    question.predicate.subject,
-                    region,
-                )));
+                way.ask(RegionQuestion::new(RegionPredicate::new(subject, region)));
                 Some(way)
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Alternatives::normalized(ways))
+    }
+
+    /// The questions asked, gathered by the subject they ask, in the order each
+    /// subject is first asked.
+    fn regions_by_subject(&self) -> Vec<(SubjectId, Vec<Region<TypeHandle>>)> {
+        let mut by_subject: Vec<(SubjectId, Vec<Region<TypeHandle>>)> = Vec::new();
+        for question in &self.questions {
+            let subject = question.predicate.subject;
+            let region = question.predicate.region.clone();
+            match by_subject.iter_mut().find(|(asked, _)| *asked == subject) {
+                Some((_, regions)) => regions.push(region),
+                None => by_subject.push((subject, vec![region])),
+            }
+        }
+        by_subject
     }
 
     /// These facts asked after `prefix`, the questions it already asks left out.
@@ -165,7 +179,9 @@ impl<TypeHandle: Clone + PartialEq> Conjunction<TypeHandle> {
 }
 
 /// Most ways facts may hold at once. A disjunction with more than one live
-/// side is not split into a row for each side: it stays one row, with the
+/// side is not split into a row for each side: it is one type question when
+/// every side asks one subject questions that hold of exactly a type
+/// (`Alternatives::type_union`), and otherwise stays one row, with the
 /// disjunction as the guard residue the row still runs. Only a conjunction of
 /// single ways, a complement of one, and an `or` with one live side unfold.
 const MAX_ALTERNATIVES: usize = 1;
@@ -280,7 +296,10 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
     /// Every way has to be questions that each have a complement, and none may
     /// raise, because `not` of an exception is the exception. `None` otherwise,
     /// or when the product is longer than a plan keeps.
-    fn negated(&self, complement: &mut impl FnMut(&Region<TypeHandle>) -> Option<Region<TypeHandle>>) -> Option<Self> {
+    fn negated(
+        &self,
+        complement: &mut impl FnMut(&[Region<TypeHandle>]) -> Option<Region<TypeHandle>>,
+    ) -> Option<Self> {
         let mut none_hold = Self::single(Conjunction::default());
         for way in &self.ways {
             none_hold = none_hold.and(&way.negated(complement)?)?;
@@ -291,25 +310,94 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
     /// Either holds, the sides tried in order. `None` when an earlier side may
     /// raise, because a row cannot tell an exception that ends the guard from
     /// a false that goes on to the next side, or when the sum is longer than a
-    /// plan keeps.
-    fn or(sides: Vec<Self>) -> Option<Self> {
+    /// plan keeps and is not one type question (`type_union`).
+    fn or(
+        sides: Vec<Self>,
+        union: &mut impl FnMut(&[Vec<Region<TypeHandle>>]) -> Option<Region<TypeHandle>>,
+    ) -> Option<Self> {
         let (last, earlier) = sides.split_last()?;
         if !earlier.iter().all(Self::cannot_raise) {
             return None;
         }
         let ways: Vec<_> = sides.iter().flat_map(|side| side.ways.iter().cloned()).collect();
-        let live = ways.iter().filter(|way| way.refused.is_none()).count();
-        if live > MAX_ALTERNATIVES {
-            return None;
+        let live: Vec<_> = ways.iter().filter(|way| way.refused.is_none()).collect();
+        if live.len() > MAX_ALTERNATIVES {
+            return Self::type_union(&live, union).or_else(|| Self::integer_union(&live));
         }
-        if live == 0 {
+        if live.is_empty() {
             return Some(last.clone());
         }
         Some(Self::normalized(ways))
     }
 }
 
-impl<TypeHandle> Alternatives<TypeHandle> {}
+impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
+    /// Ways that each ask only questions of one subject, as the one question
+    /// that holds exactly where any of them does: a type test over the union
+    /// of the types they pass, when each holds of exactly a type and the
+    /// resolver can write the union as a run-time type test. `None` otherwise.
+    fn type_union(
+        ways: &[&Conjunction<TypeHandle>],
+        union: &mut impl FnMut(&[Vec<Region<TypeHandle>>]) -> Option<Region<TypeHandle>>,
+    ) -> Option<Self> {
+        let subject = ways.first()?.questions.first()?.predicate.subject;
+        let regions = ways
+            .iter()
+            .map(|way| {
+                let asks_only_subject = way.cannot_raise()
+                    && !way.questions.is_empty()
+                    && way
+                        .questions
+                        .iter()
+                        .all(|question| question.predicate.subject == subject);
+                asks_only_subject.then(|| {
+                    way.questions
+                        .iter()
+                        .map(|question| question.predicate.region.clone())
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let mut way = Conjunction::default();
+        way.ask(RegionQuestion::new(RegionPredicate::new(subject, union(&regions)?)));
+        Some(Self::single(way))
+    }
+}
+
+impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
+    /// Ways that each ask one subject whether it is one integer, or one of
+    /// several, as the one question whether it is one of all of them: what an
+    /// `or` of `===` tests against integer constants asks. `None` when any way
+    /// asks anything else.
+    fn integer_union(ways: &[&Conjunction<TypeHandle>]) -> Option<Self> {
+        let subject = ways.first()?.questions.first()?.predicate.subject;
+        let sets = ways
+            .iter()
+            .map(|way| match way.questions.as_slice() {
+                [question] if way.cannot_raise() && question.predicate.subject == subject => {
+                    integers_asked(&question.predicate.region)
+                }
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let values = sets.iter().fold(IntegerSet::new([]), |all, set| all.union(set));
+        let mut way = Conjunction::default();
+        way.ask(RegionQuestion::new(RegionPredicate::new(
+            subject,
+            Region::IntegerIn(values),
+        )));
+        Some(Self::single(way))
+    }
+}
+
+/// The integers a question admits, when it admits integers and nothing else.
+fn integers_asked<TypeHandle>(region: &Region<TypeHandle>) -> Option<IntegerSet> {
+    match region {
+        Region::Equal(ComparisonValue::Const(GroundValue::Int(value))) => Some(IntegerSet::new([*value])),
+        Region::IntegerIn(values) => Some(values.clone()),
+        _ => None,
+    }
+}
 
 /// What a clause answers once its patterns and guard matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -397,17 +485,6 @@ enum Reading {
     Require,
 }
 
-/// Whether a conjunct made only of constants is decided on the spot. The
-/// conjuncts of a clause body are: `true` adds nothing and `false` answers
-/// false. A clause's own written guard is not: it stays the guard it was
-/// written as, and only a helper call's body, with its arguments substituted,
-/// is evaluated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Literals {
-    Decided,
-    Kept,
-}
-
 /// What a clause or a whole helper amounts to at one call.
 enum Resolved<TypeHandle> {
     /// No clause can answer true.
@@ -439,32 +516,22 @@ enum Evaluated {
 
 type Bound = HashMap<Var, SubjectId>;
 
-impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
-    /// The facts of a guard: each conjunct unfolded, asked,
-    /// or kept as a run-time expression.
+impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
+    /// The facts of a guard: each conjunct unfolded, asked, decided when it is
+    /// made of constants, or kept as a run-time expression.
     pub(super) fn admit_guard<F: PatternResolver<TypeHandle>>(
         &mut self,
         guard: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
     ) -> Result<Alternatives<TypeHandle>, SourcePatternError> {
-        self.admit(guard, bound, resolver, Literals::Kept)
-    }
-
-    fn admit<F: PatternResolver<TypeHandle>>(
-        &mut self,
-        guard: &Spanned<Expr>,
-        bound: &Bound,
-        resolver: &mut F,
-        literals: Literals,
-    ) -> Result<Alternatives<TypeHandle>, SourcePatternError> {
         let mut admitted = Alternatives::single(Conjunction::default());
         for conjunct in and_chain(guard) {
-            let ways = self.admit_conjunct(conjunct, bound, resolver, literals)?;
+            let ways = self.admit_conjunct(conjunct, bound, resolver)?;
             admitted = match admitted.and(&ways) {
                 Some(both) => both,
                 None => {
-                    let kept_whole = self.admit_opaque(conjunct, bound, resolver, literals)?;
+                    let kept_whole = self.admit_opaque(conjunct, bound, resolver)?;
                     admitted
                         .and(&kept_whole)
                         .expect("a conjunct kept whole is one way, which no product outgrows")
@@ -482,52 +549,64 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
-        literals: Literals,
     ) -> Result<Alternatives<TypeHandle>, SourcePatternError> {
-        if literals == Literals::Decided {
-            match &conjunct.node {
-                Expr::Bool(true) => return Ok(Alternatives::single(Conjunction::default())),
-                Expr::Bool(false) => return Ok(Alternatives::refused(Refusal::False)),
-                _ => {}
-            }
+        match &conjunct.node {
+            Expr::Bool(true) => return Ok(Alternatives::single(Conjunction::default())),
+            Expr::Bool(false) => return Ok(Alternatives::refused(Refusal::False)),
+            _ => {}
         }
-        if let Some(split) = self.admit_or(conjunct, bound, resolver, literals)? {
+        if let Some(split) = self.admit_or(conjunct, bound, resolver)? {
             return Ok(split);
         }
-        if let Some(negated) = self.admit_not(conjunct, bound, resolver, literals)? {
+        if let Some(negated) = self.admit_not(conjunct, bound, resolver)? {
             return Ok(negated);
+        }
+        if let Some(compared) = self.admit_comparison(conjunct, bound, resolver)? {
+            return Ok(compared);
         }
         if let Some(unfolded) = self.unfold_call(conjunct, bound, resolver)? {
             return Ok(unfolded);
         }
-        if let Some(projected) = self.admit_projection(conjunct, bound, resolver)? {
-            return Ok(projected);
-        }
-        self.admit_opaque(conjunct, bound, resolver, literals)
+        self.admit_opaque(conjunct, bound, resolver)
     }
 
-    /// A conjunct that compares a projection with a constant, as the one
-    /// question it asks of the projected subject. `None` when it is not such a
-    /// comparison, and it stays a guard.
-    fn admit_projection<F: PatternResolver<TypeHandle>>(
+    /// A conjunct that compares something with a constant, as the one question
+    /// it asks: a variable strictly equal to the constant (`x === c`, or
+    /// `x == c` when `c` is no number, as only numbers compare equal across
+    /// types) is an equality question on the variable's subject, and a
+    /// projection equal to an integer asks the projected property's size.
+    /// `None` when it is no such comparison, and it stays a guard.
+    fn admit_comparison<F: PatternResolver<TypeHandle>>(
         &mut self,
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
     ) -> Result<Option<Alternatives<TypeHandle>>, SourcePatternError> {
-        let Expr::BinOp(BinOp::Eq, lhs, rhs) = &conjunct.node else {
+        let Some(comparison) = Comparison::of(conjunct) else {
             return Ok(None);
         };
-        if !matches!((&lhs.node, &rhs.node), (Expr::Int(_), _) | (_, Expr::Int(_))) {
+        if let Some(question) = comparison.equality_question(bound) {
+            let mut facts = Conjunction::default();
+            facts.ask(question);
+            return Ok(Some(Alternatives::single(facts)));
+        }
+        if !comparison.compares_an_integer() {
             return Ok(None);
         }
-        let comparison = guard_expr_from_ast(
-            &conjunct.node,
-            bound,
-            &self.pinned_by_name,
-            &mut self.prepared_keys,
-            resolver,
-        )?;
+        let mut operand = |side: &Spanned<Expr>| {
+            guard_expr_from_ast(
+                &side.node,
+                bound,
+                &self.pinned_by_name,
+                &mut self.prepared_keys,
+                resolver,
+            )
+        };
+        let comparison = PatternGuardExpr::Binary {
+            op: PatternGuardBinOp::Eq,
+            lhs: Box::new(operand(comparison.lhs)?),
+            rhs: Box::new(operand(comparison.rhs)?),
+        };
         Ok(self
             .projection_question(&comparison, resolver)?
             .map(Alternatives::single))
@@ -618,25 +697,25 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
-        literals: Literals,
     ) -> Result<Option<Alternatives<TypeHandle>>, SourcePatternError> {
         let Expr::UnOp(UnOp::Not, operand) = &conjunct.node else {
             return Ok(None);
         };
-        let admitted = self.admit(operand, bound, resolver, literals)?;
-        Ok(admitted.negated(&mut |region| resolver.complement(region)))
+        let admitted = self.admit_guard(operand, bound, resolver)?;
+        Ok(admitted.negated(&mut |regions| resolver.complement(regions)))
     }
 
-    /// A conjunct that is an `or` with one live side, as the facts of that
-    /// side: each side is admitted as a guard of its own, so it unfolds and asks
-    /// as one does. `None` when it is not an `or`, when more than one side is
-    /// live, or when a side before the last may raise; it stays one guard.
+    /// A conjunct that is an `or`, as the facts of its one live side, or as
+    /// one type question when its live sides each ask one subject a question
+    /// that holds of exactly a type: each side is admitted as a guard of its
+    /// own, so it unfolds and asks as one does. `None` when it is not an `or`,
+    /// when its live sides are no such union, or when a side before the last
+    /// may raise; it stays one guard.
     fn admit_or<F: PatternResolver<TypeHandle>>(
         &mut self,
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
-        literals: Literals,
     ) -> Result<Option<Alternatives<TypeHandle>>, SourcePatternError> {
         if !matches!(conjunct.node, Expr::BinOp(BinOp::Or, _, _)) {
             return Ok(None);
@@ -644,14 +723,14 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         let sides = or_chain(conjunct);
         let mut admitted = Vec::with_capacity(sides.len());
         for (index, side) in sides.iter().enumerate() {
-            let ways = self.admit(side, bound, resolver, literals)?;
+            let ways = self.admit_guard(side, bound, resolver)?;
             let is_last = index + 1 == sides.len();
             if !is_last && !ways.cannot_raise() {
                 return Ok(None);
             }
             admitted.push(ways);
         }
-        Ok(Alternatives::or(admitted))
+        Ok(Alternatives::or(admitted, &mut |ways| resolver.union(ways)))
     }
 
     /// A conjunct as the one way it can be read when nothing in it unfolds:
@@ -662,7 +741,6 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
-        literals: Literals,
     ) -> Result<Alternatives<TypeHandle>, SourcePatternError> {
         let mut admitted = Conjunction::default();
         self.ask_what_its_calls_need(conjunct, bound, resolver, &mut admitted)?;
@@ -673,10 +751,6 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             &mut self.prepared_keys,
             resolver,
         )?;
-        if literals == Literals::Kept {
-            admitted.residual.push(expr);
-            return Ok(Alternatives::single(admitted));
-        }
         match self.evaluate(&expr, resolver) {
             Some(Evaluated::Value(GroundValue::Bool(true))) => {}
             Some(Evaluated::Value(_)) => admitted.refuse(Refusal::False),
@@ -693,7 +767,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         bound: &Bound,
         resolver: &mut F,
     ) -> Result<Answer<TypeHandle>, SourcePatternError> {
-        let admitted = self.admit(body, bound, resolver, Literals::Decided)?;
+        let admitted = self.admit_guard(body, bound, resolver)?;
         Ok(match admitted.refusal() {
             Some(why) => Answer::Refused(why),
             None => Answer::Holds(admitted),
@@ -806,7 +880,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                         admitted.ask(question);
                     }
                 }
-                _ => {}
+                aggregate => pending.extend(aggregate.aggregate_parts().unwrap_or_default()),
             }
         }
         Ok(())
@@ -1063,7 +1137,36 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
     ) -> Result<Option<PatternGuardExpr<TypeHandle>>, SourcePatternError> {
         Ok(Some(match expr {
             PatternGuardExpr::Const(value) => PatternGuardExpr::Const(value.clone()),
-            PatternGuardExpr::EmptyList => PatternGuardExpr::EmptyList,
+            PatternGuardExpr::Tuple(items) => match self.rebase_exprs(facts, args, items)? {
+                Some(items) => PatternGuardExpr::Tuple(items),
+                None => return Ok(None),
+            },
+            PatternGuardExpr::List { items, tail } => {
+                let Some(items) = self.rebase_exprs(facts, args, items)? else {
+                    return Ok(None);
+                };
+                let tail = match tail {
+                    Some(tail) => match self.rebase_expr(facts, args, tail)? {
+                        Some(tail) => Some(Box::new(tail)),
+                        None => return Ok(None),
+                    },
+                    None => None,
+                };
+                PatternGuardExpr::List { items, tail }
+            }
+            PatternGuardExpr::Map(entries) => {
+                let mut rebased = Vec::with_capacity(entries.len());
+                for (key, value) in entries {
+                    let (Some(key), Some(value)) = (
+                        self.rebase_expr(facts, args, key)?,
+                        self.rebase_expr(facts, args, value)?,
+                    ) else {
+                        return Ok(None);
+                    };
+                    rebased.push((key, value));
+                }
+                PatternGuardExpr::Map(rebased)
+            }
             PatternGuardExpr::Fails => PatternGuardExpr::Fails,
             PatternGuardExpr::Pinned(_) => return Ok(None),
             PatternGuardExpr::Subject(subject) => match self.rebase_subject(facts, args, *subject)? {
@@ -1092,13 +1195,9 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                 }
             }
             PatternGuardExpr::Dispatch { inputs, dispatch, .. } => {
-                let mut rebased = Vec::with_capacity(inputs.len());
-                for input in inputs {
-                    let Some(input) = self.rebase_expr(facts, args, input)? else {
-                        return Ok(None);
-                    };
-                    rebased.push(input);
-                }
+                let Some(inputs) = self.rebase_exprs(facts, args, inputs)? else {
+                    return Ok(None);
+                };
                 let prepared = dispatch
                     .plan
                     .prepared_keys
@@ -1106,7 +1205,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                     .map(|key| intern_prepared_key(&mut self.prepared_keys, key))
                     .collect();
                 PatternGuardExpr::Dispatch {
-                    inputs: rebased,
+                    inputs,
                     prepared,
                     dispatch: std::rc::Rc::clone(dispatch),
                 }
@@ -1115,19 +1214,24 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                 extern_fn,
                 args: operands,
             } => {
-                let mut rebased = Vec::with_capacity(operands.len());
-                for operand in operands {
-                    let Some(operand) = self.rebase_expr(facts, args, operand)? else {
-                        return Ok(None);
-                    };
-                    rebased.push(operand);
-                }
+                let Some(operands) = self.rebase_exprs(facts, args, operands)? else {
+                    return Ok(None);
+                };
                 PatternGuardExpr::Extern {
                     extern_fn: std::rc::Rc::clone(extern_fn),
-                    args: rebased,
+                    args: operands,
                 }
             }
         }))
+    }
+
+    fn rebase_exprs(
+        &mut self,
+        facts: &GuardFacts<TypeHandle>,
+        args: &[Arg],
+        exprs: &[PatternGuardExpr<TypeHandle>],
+    ) -> Result<Option<Vec<PatternGuardExpr<TypeHandle>>>, SourcePatternError> {
+        exprs.iter().map(|expr| self.rebase_expr(facts, args, expr)).collect()
     }
 
     /// What an expression made of constants alone evaluates to, the way the
@@ -1140,7 +1244,9 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         match expr {
             PatternGuardExpr::Const(value) => Some(Evaluated::Value(value.clone())),
             PatternGuardExpr::Fails => Some(Evaluated::Fails),
-            PatternGuardExpr::EmptyList
+            PatternGuardExpr::Tuple(_)
+            | PatternGuardExpr::List { .. }
+            | PatternGuardExpr::Map(_)
             | PatternGuardExpr::Subject(_)
             | PatternGuardExpr::Pinned(_)
             | PatternGuardExpr::Extern { .. } => None,
@@ -1266,6 +1372,55 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
 /// A guard call's callee and the arguments it was given.
 type CalledGuard<'e, TypeHandle> = (GuardCallee<TypeHandle>, &'e [Spanned<Expr>]);
 
+/// An equality comparison written in a guard: `==`, or the strict `===`.
+struct Comparison<'e> {
+    strict: bool,
+    lhs: &'e Spanned<Expr>,
+    rhs: &'e Spanned<Expr>,
+}
+
+impl<'e> Comparison<'e> {
+    fn of(conjunct: &'e Spanned<Expr>) -> Option<Self> {
+        match &conjunct.node {
+            Expr::BinOp(BinOp::Eq, lhs, rhs) => Some(Self {
+                strict: false,
+                lhs,
+                rhs,
+            }),
+            Expr::Call(target, args) => match (CallableName::for_call(&target.node, args.len())?, args.as_slice()) {
+                (callee, [lhs, rhs]) if callee.module.is_none() && callee.name == "===" => {
+                    Some(Self { strict: true, lhs, rhs })
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The equality question a variable compared with a constant asks, when
+    /// the comparison is strict over every value it may meet: `===`, or `==`
+    /// with a constant that is no number.
+    fn equality_question<TypeHandle: Clone>(&self, bound: &Bound) -> Option<RegionQuestion<TypeHandle>> {
+        let (subject, constant) = match (arg_of(&self.lhs.node, bound), arg_of(&self.rhs.node, bound)) {
+            (Arg::Subject(subject), Arg::Const(constant)) | (Arg::Const(constant), Arg::Subject(subject)) => {
+                (subject, constant)
+            }
+            _ => return None,
+        };
+        let numeric = matches!(constant, GroundValue::Int(_) | GroundValue::Float(_));
+        (self.strict || !numeric).then(|| {
+            RegionQuestion::new(RegionPredicate::new(
+                subject,
+                Region::Equal(ComparisonValue::Const(constant)),
+            ))
+        })
+    }
+
+    fn compares_an_integer(&self) -> bool {
+        matches!((&self.lhs.node, &self.rhs.node), (Expr::Int(_), _) | (_, Expr::Int(_)))
+    }
+}
+
 /// The callee a call in a guard reaches, with the arguments it was given.
 fn guard_callee_of<'e, TypeHandle, F: PatternResolver<TypeHandle>>(
     call: &'e Spanned<Expr>,
@@ -1291,31 +1446,30 @@ fn atom_name(value: &GroundValue) -> &str {
     }
 }
 
-/// A literal is a value no tuple, list or map is, and the facts that name a
-/// type or a constant are decided by the value itself.
+/// A question about a literal. A literal is a scalar, so no tuple, list, map
+/// or function question holds of it; an equality and a byte size compare the
+/// value itself; a type or bitstring question is decided by the literal's
+/// type, which only a resolver that reads types can name.
 fn decide_at_constant<TypeHandle, F: PatternResolver<TypeHandle>>(
     region: &Region<TypeHandle>,
     value: &GroundValue,
     resolver: &mut F,
 ) -> Option<Asked<TypeHandle>> {
     let verdict = match region {
-        Region::Type(ty) => resolver.ground_has_type(value, ty)?,
         Region::Equal(ComparisonValue::Const(constant)) => constant == value,
-        Region::TupleArity(_)
-        | Region::Arity(_)
-        | Region::MapSize(_)
-        | Region::MapKind
-        | Region::MapKeyPresent { .. } => false,
+        Region::IntegerIn(values) => matches!(value, GroundValue::Int(int) if values.contains(*int)),
         Region::ByteSize(size) => match value {
             GroundValue::Binary(bytes) | GroundValue::Utf8Binary(bytes) => bytes.len() == *size as usize,
             _ => false,
         },
-        Region::List(ListRegion::Empty | ListRegion::Cons) => false,
-        Region::Equal(ComparisonValue::Pinned(_) | ComparisonValue::Subject(_))
-        | Region::Bitstring(_)
-        | Region::Guard(_) => {
-            return None;
-        }
+        Region::TupleArity(_)
+        | Region::Arity(_)
+        | Region::MapSize(_)
+        | Region::MapKind
+        | Region::MapKeyPresent { .. }
+        | Region::List(_) => false,
+        Region::Type(_) | Region::Bitstring(_) => resolver.holds_at_literal(region, value)?,
+        Region::Equal(ComparisonValue::Pinned(_) | ComparisonValue::Subject(_)) | Region::Guard(_) => return None,
     };
     Some(if verdict { Asked::Holds } else { Asked::Refused })
 }

@@ -1,4 +1,4 @@
-warning[type/redundant-clause]: this clause cannot match because a previous clause at line 4 always matches
+warning[type/redundant-clause]: this clause for first/1 cannot match because a previous clause at line 4 always matches
   --> fixtures/01654_wildcard_then_specific.fz:2:1
    |
 2 | def first(0), do: :zero

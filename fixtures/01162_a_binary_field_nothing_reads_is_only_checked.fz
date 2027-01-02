@@ -1,6 +1,5 @@
 #---
 # purpose: a clause dispatch builds a binary field only when a test, a size, a guard or the outcome reads it; every other field is only checked to fit
-# kind: run
 #---
 #
 # Each match below has a field that no question reads and a field that one

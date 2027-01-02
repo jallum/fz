@@ -263,6 +263,16 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
         &["fz", "compiler2", "pull", "product", "evaluated"],
         move |_, _, _, key, _, outcome| observed_evaluations.borrow_mut().push((key.clone(), outcome.clone())),
     );
+    let materialized_roots = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let observed = std::rc::Rc::clone(&materialized_roots);
+    tel.attach_raw_event2::<World, super::super::JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, done| {
+            if let Job::DeriveMaterializedExecutable(key) = &done.job {
+                observed.borrow_mut().push(key.activation.root);
+            }
+        },
+    );
     let cache_hits = std::rc::Rc::new(std::cell::RefCell::new(Vec::<ProductKey>::new()));
     let observed_cache_hits = std::rc::Rc::clone(&cache_hits);
     tel.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
@@ -326,12 +336,16 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
             // `main/0` and its definition macro each lay out a return and a
             // body; the macro, which takes an input, its inputs too. The
             // macro's body waits behind its own inputs and wakes when they land.
-            (WorkStart::ChangedRevisionWake, 14),
+            // Each is materialized once, woken when its last layout lands.
+            (WorkStart::ChangedRevisionWake, 16),
             // The product waits until the source's own declarations are
             // checked; `main/0` declares nothing, so that check is one
             // `CheckDeclarations` run, woken once the source is indexed.
-            (WorkStartReason::GateExpansion.into(), 8),
-            (WorkStartReason::BlockedWaiterExpansion.into(), 5),
+            // A materialization names the layouts it needs as gates, so two
+            // of them start as gate expansions rather than as the product's
+            // blocked waits.
+            (WorkStartReason::GateExpansion.into(), 10),
+            (WorkStartReason::BlockedWaiterExpansion.into(), 3),
         ]),
         "cold native production must preserve its exact sanctioned work-start census without an artifact bridge job",
     );
@@ -343,19 +357,10 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
     assert_eq!(lowerings.get(), 1);
     assert_eq!(
         evaluations.borrow().len(),
-        28,
-        "main and its definition macro consume backend products directly, and the macro's quote is constants, and transport layouts are read from facts, so only 28 products are evaluated",
+        20,
+        "main and its definition macro consume backend products directly, and the macro's quote is constants, and body materialization and transport layouts are facts, so only 20 products are evaluated",
     );
-    let materialized_roots = evaluations
-        .borrow()
-        .iter()
-        .filter_map(|(key, outcome)| match (key, outcome) {
-            (ProductKey::MaterializedExecutable(executable), PullOutcome::Produced(_)) => {
-                Some(executable.activation.root)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
+    let materialized_roots = materialized_roots.take();
     assert_eq!(materialized_roots.len(), 2);
     assert!(materialized_roots.contains(&root));
     assert_ne!(materialized_roots[0], materialized_roots[1]);
@@ -434,7 +439,7 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
             // pays for the same eventual run twice. `main/0` is self-keyed
             // (R1), so this re-run never wakes its `StaticCallees`,
             // `Recursive` or `InputDemand` either.
-            (WorkStart::ChangedRevisionWake, 12),
+            (WorkStart::ChangedRevisionWake, 13),
             // The re-evaluated product waits until every submitted source's
             // declarations are checked: the edited source's, and the
             // unreachable source's, which nothing asked for while the retained
@@ -489,10 +494,22 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
     drop(moved);
     drop(cold);
     evaluations.borrow_mut().clear();
+    let entry = compiler.retained_backend_program(root).entry().clone();
+    let materialized = std::rc::Rc::downgrade(compiler.world().materialized(&entry).unwrap());
     assert!(compiler.retire_root_products(root));
     assert!(
         weak.upgrade().is_none(),
         "retiring the root must release its native product"
+    );
+    assert!(
+        materialized.upgrade().is_none(),
+        "retiring a root releases its materialized body"
+    );
+    assert!(compiler.world().materialized(&entry).is_none());
+    assert!(compiler.run_root_interp(root).is_ok());
+    assert!(
+        compiler.world().materialized(&entry).is_some(),
+        "fresh demand reconstructs the body"
     );
 }
 
@@ -787,7 +804,6 @@ fn compiler_retains_exact_root_products_across_requests_and_releases_them_on_ret
             .expect("moved leaf backend executable");
         assert_eq!(executable.abi.param_reprs, vec![super::super::AbiValueRepr::RawInt]);
         for expected in [
-            ProductKey::MaterializedExecutable(leaf.clone()),
             ProductKey::AbiExecutable(leaf.clone()),
             ProductKey::BackendExecutable(leaf.clone()),
         ] {
@@ -1824,11 +1840,145 @@ fn compiling_the_same_root_twice_publishes_byte_identical_backend_programs() {
     );
 }
 
-#[test]
-fn live_executable_order_distinguishes_noninjective_display_pairs() {
-    use fz_engine::SemanticOrd;
-    use std::collections::BTreeMap;
+/// Compiles `source` on its own compiler, and answers every type that compile
+/// interned, in id order.
+fn interned_types(source: &str) -> Vec<String> {
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    compiler.submit_code(CodeSubmission {
+        name: Some("ids.fz".to_string()),
+        text: source.to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler
+        .product_executable_inventory(root)
+        .unwrap_or_else(|failure| panic!("the program should compile, got {failure}"));
+    let types = compiler.types_for_test();
+    types.interned_tys().iter().map(|ty| types.display(ty)).collect()
+}
 
+/// The ids a compile gives its types are a function of the program: every
+/// compile of `source` gives the same id to the same type.
+///
+/// Every hash table draws its own seed when it is built, so many compiles in
+/// one process meet the visit orders that many processes would. A loop over a
+/// hash table that interns as it goes shows here as two ids trading types.
+fn assert_every_compile_gives_the_same_ids(source: &str) {
+    const COMPILES: usize = 20;
+    let first = interned_types(source);
+    for compile in 2..=COMPILES {
+        let again = interned_types(source);
+        let moved = first.iter().zip(&again).position(|(a, b)| a != b);
+        assert!(
+            moved.is_none() && first.len() == again.len(),
+            "one program must give one table of type ids; compile 1 interned {} types and compile {compile} \
+             interned {}{}",
+            first.len(),
+            again.len(),
+            moved.map_or(String::new(), |id| format!(
+                ", and id {id} is `{}` in one and `{}` in the other",
+                first[id], again[id]
+            )),
+        );
+    }
+}
+
+#[test]
+fn the_bounds_of_a_spec_give_their_types_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        "@spec f(a, b, c) :: {a, b, c} when a: [c], b: {c}, c: var\n\
+         def f(x, y, z), do: {x, y, z}\n\
+         def main(), do: f([1], {1}, 1)\n",
+    );
+}
+
+/// A bound that names a protocol's domain is also read as the values it
+/// admits, and each such reading is a type of its own.
+#[test]
+fn the_protocol_bounds_of_a_spec_give_their_types_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        "@spec f(a, b) :: {a, b} when a: {:x, Enumerable.t()}, b: {:y, Enumerable.t()}\n\
+         def f(x, y), do: {x, y}\n\
+         def main(), do: f({:x, [1]}, {:y, [1]})\n",
+    );
+}
+
+/// `Enum.concat/2`'s spec has variables that share one position, so their
+/// addressed forms are first interned as the spec is resolved.
+#[test]
+fn the_variables_of_a_spec_get_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids("def main(), do: Enum.concat([1], [\"a\"])\n");
+}
+
+/// Both arguments bind both variables, so each variable takes the union of two
+/// readings, and each union is a type of its own.
+#[test]
+fn the_variables_two_arguments_share_get_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        "@spec f({a, b}, {a, b}) :: {a, b} when a: var, b: var\n\
+         def f(x, _y), do: x\n\
+         def main(), do: f({1, :a}, {\"s\", 2.5})\n",
+    );
+}
+
+/// Several calls in one body each choose between destinations, and planning
+/// each choice interns types.
+#[test]
+fn the_calls_that_choose_a_destination_give_their_types_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(include_str!(
+        "../../fixtures/01760_a_literal_made_of_constants_reads_the_same_as_one_built_from_its_parts.fz"
+    ));
+}
+
+/// Two calls in `main` each have targets that are given a tuple or an atom,
+/// and recording what a target is given interns types.
+#[test]
+fn the_targets_of_a_bodys_calls_give_their_types_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        "def p(n) when n > 0, do: {:a, n}\n\
+         def p(_), do: :b\n\
+         def q(n) when n > 0, do: {:c, n}\n\
+         def q(_), do: :d\n\
+         def r({:a, n}), do: n\n\
+         def r(x), do: x\n\
+         def s({:c, n}), do: n\n\
+         def s(x), do: x\n\
+         def main(), do: {r(p(1)), s(q(1))}\n",
+    );
+}
+
+/// A body holds values of several types that no job has projected yet, and
+/// projecting a type interns the types inside it.
+#[test]
+fn the_value_types_of_a_body_give_their_parts_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        r#"
+def decode(b), do: val(b)
+def val(<<"{", r :: binary>>), do: object(r, %{})
+def val(<<"[", r :: binary>>), do: array(r, [])
+def val(b), do: {:error, b}
+def object(<<"}", r :: binary>>, acc), do: {:ok, acc, r}
+def object(b, acc), do: object_value(val(b), acc)
+def object_value({:ok, v, r}, acc), do: object(r, Map.put(acc, "k", v))
+def object_value(other, _acc), do: other
+def array(<<"]", r :: binary>>, acc), do: {:ok, acc, r}
+def array(b, acc), do: array_value(val(b), acc)
+def array_value({:ok, v, r}, acc), do: array(r, [v | acc])
+def array_value(other, _acc), do: other
+def roundtrip(v), do: same(decode("true"), v)
+def same(_other, _original), do: false
+def main(), do: {roundtrip(true), decode("{true}"), decode("[{true}]")}
+"#,
+    );
+}
+
+#[test]
+fn live_executable_order_distinguishes_every_pair_of_distinct_live_types() {
+    use fz_engine::SemanticOrd;
     let tel = ConfiguredTelemetry::new();
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
@@ -1845,66 +1995,58 @@ fn live_executable_order_distinguishes_noninjective_display_pairs() {
         .product_executable_inventory(root)
         .expect("fixture must compile");
     let types = compiler.types_for_test();
-    let mut by_display = BTreeMap::<String, Vec<super::super::Ty>>::new();
-    for ty in types.interned_tys() {
-        by_display.entry(types.display(&ty)).or_default().push(ty);
-    }
+    let live = types.interned_tys();
     let reachable_by_executable = executables
         .iter()
         .map(|executable| types.activation_reachable_tys(executable.activation.arrow))
         .collect::<Vec<_>>();
     let mut measured_pairs = Vec::new();
-    for tys in by_display.into_values().filter(|tys| tys.len() > 1) {
-        for (index, left) in tys.iter().enumerate() {
-            for right in &tys[index + 1..] {
-                let distinct_executable_owners = reachable_by_executable.iter().enumerate().any(|(left_index, tys)| {
-                    tys.contains(left)
-                        && reachable_by_executable
-                            .iter()
-                            .enumerate()
-                            .any(|(right_index, tys)| right_index != left_index && tys.contains(right))
-                });
-                if !distinct_executable_owners {
-                    continue;
-                }
-                let activation_forward = types.cmp_activation_ty(*left, *right);
-                let activation_reverse = types.cmp_activation_ty(*right, *left);
-                let storage_forward = types.cmp_ty(*left, *right);
-                let storage_reverse = types.cmp_ty(*right, *left);
-                assert_ne!(
-                    activation_forward,
-                    std::cmp::Ordering::Equal,
-                    "distinct live types must not collapse in activation order: {}",
-                    types.activation_order_evidence_for_test(*left, *right),
-                );
-                assert_eq!(
-                    activation_forward,
-                    activation_reverse.reverse(),
-                    "activation order must be antisymmetric: {}",
-                    types.activation_order_evidence_for_test(*left, *right),
-                );
-                assert_ne!(
-                    storage_forward,
-                    std::cmp::Ordering::Equal,
-                    "distinct live types must not collapse in storage order: {}",
-                    types.activation_order_evidence_for_test(*left, *right),
-                );
-                assert_eq!(
-                    storage_forward,
-                    storage_reverse.reverse(),
-                    "storage order must be antisymmetric: {}",
-                    types.activation_order_evidence_for_test(*left, *right),
-                );
-                measured_pairs.push((*left, *right));
+    for (index, left) in live.iter().enumerate() {
+        for right in &live[index + 1..] {
+            let distinct_executable_owners = reachable_by_executable.iter().enumerate().any(|(left_index, tys)| {
+                tys.contains(left)
+                    && reachable_by_executable
+                        .iter()
+                        .enumerate()
+                        .any(|(right_index, tys)| right_index != left_index && tys.contains(right))
+            });
+            if !distinct_executable_owners {
+                continue;
             }
+            let activation_forward = types.cmp_activation_ty(*left, *right);
+            let activation_reverse = types.cmp_activation_ty(*right, *left);
+            let storage_forward = types.cmp_ty(*left, *right);
+            let storage_reverse = types.cmp_ty(*right, *left);
+            assert_ne!(
+                activation_forward,
+                std::cmp::Ordering::Equal,
+                "distinct live types must not collapse in activation order: {}",
+                types.activation_order_evidence_for_test(*left, *right),
+            );
+            assert_eq!(
+                activation_forward,
+                activation_reverse.reverse(),
+                "activation order must be antisymmetric: {}",
+                types.activation_order_evidence_for_test(*left, *right),
+            );
+            assert_ne!(
+                storage_forward,
+                std::cmp::Ordering::Equal,
+                "distinct live types must not collapse in storage order: {}",
+                types.activation_order_evidence_for_test(*left, *right),
+            );
+            assert_eq!(
+                storage_forward,
+                storage_reverse.reverse(),
+                "storage order must be antisymmetric: {}",
+                types.activation_order_evidence_for_test(*left, *right),
+            );
+            measured_pairs.push((*left, *right));
         }
     }
-    assert_eq!(
-        measured_pairs.len(),
-        // A non-recursive key collapses a list nothing asks about to its class; the one pair left
-        // keeps the order tested.
-        1,
-        "fixture must retain the live empty/non-empty list pair that display conflates"
+    assert!(
+        !measured_pairs.is_empty(),
+        "fixture must hold live types owned by different executables, or nothing was measured"
     );
     for (index, left) in executables.iter().enumerate() {
         for right in &executables[index + 1..] {
@@ -2606,22 +2748,29 @@ fn executable_scoped_products_record_the_shared_executable_fact_as_an_ordinary_d
 
     let mut observed = std::collections::BTreeSet::new();
     for key in memo.produced_keys() {
-        if !matches!(key.kind(), "materialized_executable" | "callable_construction") {
+        if !matches!(key, ProductKey::CallableConstruction(_) | ProductKey::AbiExecutable(_)) {
             continue;
         }
         observed.insert(key.kind());
         let dependencies = memo
             .fact_dependencies(key)
             .unwrap_or_else(|| panic!("settled product should expose dependencies: {key:?}"));
-        assert!(
-            dependencies
+        let reads_body = match key {
+            ProductKey::AbiExecutable(executable) => {
+                dependencies.contains_key(&FactUse::settled(FactKey::MaterializedExecutable(executable.clone())))
+            }
+            ProductKey::CallableConstruction(_) => dependencies
                 .keys()
                 .any(|fact| matches!(fact, FactUse::Settled(FactKey::ExecutableFacts(_)))),
-            "{} must record its ExecutableFacts read directly: {dependencies:?}",
+            _ => unreachable!(),
+        };
+        assert!(
+            reads_body,
+            "{} must record its settled body input directly: {dependencies:?}",
             key.kind(),
         );
     }
-    for expected in ["materialized_executable", "callable_construction"] {
+    for expected in ["abi_executable", "callable_construction"] {
         assert!(
             observed.contains(expected),
             "fixture did not exercise {expected}; observed {observed:?}"
@@ -2672,9 +2821,7 @@ fn a_settled_prerequisites_readiness_flip_settles_its_dependent_fact_without_run
     let executable = generations
         .keys()
         .find_map(|key| match key {
-            ProductKey::MaterializedExecutable(executable)
-                if executable.activation.function == world.root_function(root) =>
-            {
+            ProductKey::AbiExecutable(executable) if executable.activation.function == world.root_function(root) => {
                 Some(executable.clone())
             }
             _ => None,
@@ -2918,7 +3065,7 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
             .memo()
             .produced_keys()
             .filter_map(|key| match key {
-                ProductKey::MaterializedExecutable(executable) => Some(executable.clone()),
+                ProductKey::AbiExecutable(executable) => Some(executable.clone()),
                 _ => None,
             })
             .collect()
@@ -2982,11 +3129,8 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
         .callsite_summary(&callsite_key)
         .expect("main callsite summary should be settled")
         .clone();
-    summary.return_ty = Some(world.types_mut().atom());
-    assert!(world.define_callsite_summary(
-        callsite_key,
-        super::super::semantic::CallSiteResolution::Resolved(summary),
-    ));
+    summary.return_ty = super::super::semantic::PathResult::Value(world.types_mut().atom());
+    assert!(world.define_callsite_summary(callsite_key, super::super::semantic::CallSiteAnswer::Resolved(summary),));
     let callsite_fact = FactKey::ActivationAnalyzed(main.activation.clone());
     let analyze = Job::AnalyzeActivation(main.activation.clone());
     let (outputs, reads) = world.standing_claims_and_reads(&analyze);
@@ -3803,7 +3947,7 @@ fn a_map_literal_of_literal_atom_keys_is_written_in_key_order() {
         .executables()
         .into_iter()
         .filter_map(|executable| match &executable.body {
-            BackendBody::Clauses { entries, .. } => Some(entries.iter().flat_map(|entry| &entry.steps)),
+            BackendBody::Clauses { entries, .. } => Some(entries.values().flat_map(|entry| &entry.steps)),
             _ => None,
         })
         .flatten()
@@ -3865,7 +4009,7 @@ fn an_update_of_a_known_struct_replaces_slots_and_any_other_update_finds_its_key
         .executables()
         .into_iter()
         .filter_map(|executable| match &executable.body {
-            BackendBody::Clauses { entries, .. } => Some(entries.iter().flat_map(|entry| &entry.steps)),
+            BackendBody::Clauses { entries, .. } => Some(entries.values().flat_map(|entry| &entry.steps)),
             _ => None,
         })
         .flatten()
@@ -4334,6 +4478,155 @@ fn an_edit_and_its_revert_each_move_the_facts_they_change() {
             "changing seven() to {seven} moved no executable's facts"
         );
     }
+}
+
+/// Compiles `versions` one after the other in one compiler and returns what
+/// `main/0` halts with after each, beside what a fresh compiler makes of it.
+fn kept_and_fresh(versions: &[Vec<(&str, String)>]) -> Vec<(Result<i64, String>, Result<i64, String>)> {
+    let submit = |compiler: &mut Compiler2<ConfiguredTelemetry>, files: &[(&str, String)]| {
+        for (name, text) in files {
+            compiler.submit_code(CodeSubmission {
+                name: Some((*name).into()),
+                text: text.clone(),
+            });
+        }
+    };
+    let run = |compiler: &mut Compiler2<ConfiguredTelemetry>, root| {
+        compiler.run_root_interp(root).map_err(|error| format!("{error:?}"))
+    };
+    let mut kept = Compiler2::new(ConfiguredTelemetry::new());
+    let kept_root = main_root(&mut kept);
+    versions
+        .iter()
+        .map(|files| {
+            submit(&mut kept, files);
+            let mut fresh = Compiler2::new(ConfiguredTelemetry::new());
+            let fresh_root = main_root(&mut fresh);
+            submit(&mut fresh, files);
+            (run(&mut kept, kept_root), run(&mut fresh, fresh_root))
+        })
+        .collect()
+}
+
+/// A struct is what its module's body declares now. A compiler kept across an
+/// edit must replace what it knew of one, whether the edit is to the
+/// `defstruct`, to a value it computes from another file, or to both the
+/// fields and the code that names them.
+#[test]
+fn an_edited_struct_replaces_the_one_before_it() {
+    let held = "defmodule Held do\n  @held Seed.value()\n  defstruct by_default: @held\nend\n\
+                def main(), do: %Held{}.by_default\n";
+    let seed = |value: i64| format!("defmodule Seed do\n  def value(), do: {value}\nend\n");
+    assert_eq!(
+        kept_and_fresh(&[
+            vec![("seed.fz", seed(7)), ("held.fz", held.to_string())],
+            vec![("seed.fz", seed(8)), ("held.fz", held.to_string())],
+            vec![("seed.fz", seed(7)), ("held.fz", held.to_string())],
+        ]),
+        [7, 8, 7].map(|value| (Ok(value), Ok(value))),
+        "the default is computed from another file"
+    );
+
+    let point =
+        |fields: &str, main: &str| format!("defmodule Point do\n  defstruct {fields}\nend\ndef main(), do: {main}\n");
+    let versions = [
+        point("x: 1", "%Point{}.x"),
+        point("x: 2", "%Point{}.x"),
+        point("x: 2, y: 3", "%Point{x: 4}.y"),
+        point("y: 5, x: 6", "%Point{x: 4}.y + %Point{}.x"),
+        point("z: 9", "%Point{z: 8}.z"),
+    ];
+    assert_eq!(
+        kept_and_fresh(&versions.map(|text| vec![("point.fz", text)])),
+        [1, 2, 3, 11, 8].map(|value| (Ok(value), Ok(value))),
+        "the `defstruct` is edited"
+    );
+}
+
+/// The field a struct declares and the code that names it are edited together.
+/// Neither is held to the other's last edition, wherever the field is named
+/// and whichever file is submitted first.
+#[test]
+fn a_struct_and_the_code_that_names_its_field_are_edited_together() {
+    let named_in = [
+        (
+            "a literal and a parameter",
+            "def main(), do: read(%Point{FIELD: 5})\ndef read(%Point{FIELD: n}), do: n\n",
+        ),
+        (
+            "a `case`",
+            "def main() do\n  case %Point{FIELD: 5} do\n    %Point{FIELD: n} -> n\n  end\nend\n",
+        ),
+        (
+            "a closure",
+            "def main(), do: (fn %Point{FIELD: n} -> n end).(%Point{FIELD: 5})\n",
+        ),
+        (
+            "a `@spec`",
+            "@spec make() :: %Point{FIELD: integer}\ndef make(), do: %Point{FIELD: 5}\ndef main(), do: make().FIELD\n",
+        ),
+        (
+            "a `@callback`",
+            "defmodule Use do\n  @callback make() :: %Point{FIELD: integer}\nend\ndef main(), do: %Point{FIELD: 5}.FIELD\n",
+        ),
+        (
+            "a `@type`",
+            "defmodule Use do\n  @type t :: %Point{FIELD: integer}\n  @spec make() :: t\n  def make(), do: %Point{FIELD: 5}\nend\n\
+             def main(), do: Use.make().FIELD\n",
+        ),
+    ];
+    for (place, user) in named_in {
+        for order in [["point.fz", "main.fz"], ["main.fz", "point.fz"], ["both.fz", ""]] {
+            let edition = |field: &str| {
+                let point = format!("defmodule Point do\n  defstruct [:{field}]\nend\n");
+                let user = user.replace("FIELD", field);
+                order
+                    .into_iter()
+                    .filter(|name| !name.is_empty())
+                    .map(|name| match name {
+                        "point.fz" => (name, point.clone()),
+                        "main.fz" => (name, user.clone()),
+                        both => (both, format!("{point}{user}")),
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                kept_and_fresh(&[edition("x"), edition("y"), edition("x")]),
+                [5, 5, 5].map(|value| (Ok(value), Ok(value))),
+                "named in {place}, submitted as {order:?}"
+            );
+        }
+    }
+}
+
+/// An edit to a struct alone leaves the code that names its old field wrong.
+/// Waiting for an edit to settle does not lose that.
+#[test]
+fn a_field_an_edit_removed_is_refused_where_the_unedited_code_names_it() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "diag", "error"]);
+    let mut compiler = Compiler2::new(tel);
+    let root = main_root(&mut compiler);
+    let submit = |compiler: &mut Compiler2<ConfiguredTelemetry>, name: &str, text: &str| {
+        compiler.submit_code(CodeSubmission {
+            name: Some(name.into()),
+            text: text.into(),
+        });
+    };
+    submit(&mut compiler, "point.fz", "defmodule Point do\n  defstruct [:x]\nend\n");
+    submit(&mut compiler, "main.fz", "def main(), do: %Point{x: 5}.x\n");
+    assert_eq!(compiler.run_root_interp(root).expect("the first edition runs"), 5);
+
+    submit(&mut compiler, "point.fz", "defmodule Point do\n  defstruct [:y]\nend\n");
+    assert!(compiler.run_root_interp(root).is_err(), "`main/0` still names `x`");
+    let refused = capture
+        .events()
+        .iter()
+        .filter_map(|event| event.diagnostic.as_ref())
+        .map(|diagnostic| diagnostic.message.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(refused, vec!["struct `Point` has no field `x`".to_string()]);
 }
 
 fn helpers_module(seven: &str, twice: &str) -> CodeSubmission {

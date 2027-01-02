@@ -14,8 +14,8 @@ use super::super::pull::{
     ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait, TransportCarrier, TransportLayout,
 };
 use super::super::semantic::{
-    CallSiteSummary, CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, CallableTarget,
-    ExecutableRuntimeDemand, RuntimeDemand, SelectedCallee, ShapeDemand, TUPLE_LANE_BUDGET,
+    CallableDemand, CallableFlowFact, CallableSurface, CallableTarget, ExecutableRuntimeDemand, RuntimeDemand,
+    SelectedCallee, SettledCallSite, SettledTarget, ShapeDemand, TUPLE_LANE_BUDGET,
 };
 use super::super::transport::{
     BoundaryDescr, BoundaryFacts, BoundaryId, CallableConstructionCapture, CallableConstructionFact,
@@ -303,8 +303,10 @@ fn produce_generic_callable_owner(
             boundary_facts: HashMap::default(),
         })));
     }
-    if let Some(fact) = generic_owner_ty_fact(executable, position) {
-        let fact = FactUse::settled(fact);
+    // The type of an input is read out of the joined evidence; every other
+    // position's type is among the executable's facts.
+    if let TransportPosition::ExecutableInput { .. } = position {
+        let fact = FactUse::settled(FactKey::ActivationInputs(executable.activation.clone()));
         if !context.read_fact(world, fact.clone()) {
             return PullOutcome::wait_on_fact(fact);
         }
@@ -375,7 +377,7 @@ fn produce_generic_callable_owner(
                 {
                     source_positions.push(TransportPosition::Value {
                         executable: position.executable().clone(),
-                        value: *capture,
+                        value: capture.value(),
                     });
                 }
             }
@@ -482,23 +484,6 @@ fn project_owner_answer(
     }
 }
 
-/// The settled fact a generic callable-owner position reads its analyzed type
-/// out of, if any. The owner's own job settles it here; a group member's job
-/// already settled its own, so the group resolution reads members' types
-/// without re-subscribing.
-fn generic_owner_ty_fact(executable: &ExecutableKey, position: &TransportPosition) -> Option<FactKey> {
-    match position {
-        TransportPosition::ExecutableInput { .. } => Some(FactKey::ActivationInputs(executable.activation.clone())),
-        TransportPosition::ExecutableReturn { .. } | TransportPosition::ReturnPayload { .. } => {
-            Some(FactKey::ReturnType(executable.activation.clone()))
-        }
-        TransportPosition::Value { .. }
-        | TransportPosition::CallArg { .. }
-        | TransportPosition::EntryCapture { .. }
-        | TransportPosition::ResumePayload { .. } => None,
-    }
-}
-
 /// The column type of an executable's input, read from the joined input
 /// evidence when it exists and from the activation key otherwise. The input
 /// an executable takes beyond its activation's is a destination. `None` where
@@ -517,8 +502,8 @@ pub(super) fn joined_input_ty(world: &mut World, executable: &ExecutableKey, ind
 }
 
 /// The analyzed type a position's layout is derived for, or `None` when the
-/// position has none to speak of: a return whose activation has no return type
-/// yet, an entry capture the entry does not have. Layout derivation and the
+/// position has none to speak of: the return of an activation that never
+/// returns, an entry capture the entry does not have. Layout derivation and the
 /// callable-construction owners read the type from here, so a position's owner
 /// is described by the same type its layout was derived from.
 pub(super) fn position_ty(
@@ -527,19 +512,16 @@ pub(super) fn position_ty(
     facts: &ExecutableFacts,
     position: &TransportPosition,
 ) -> Option<Ty> {
-    let value_ty = |world: &mut World, value: &ValueId| {
-        facts
-            .analysis()
-            .value_types
-            .get(value)
-            .copied()
-            .unwrap_or_else(|| world.types_mut().any())
+    let value_ty = |value: &ValueId| {
+        facts.analysis().value_types.get(value).copied().unwrap_or_else(|| {
+            panic!("{position:?} reads {value:?}, which the analysis of {executable:?} gave no type")
+        })
     };
     match position {
         TransportPosition::ExecutableInput { semantic_index, .. } => {
             joined_input_ty(world, executable, *semantic_index)
         }
-        TransportPosition::Value { value, .. } => Some(value_ty(world, value)),
+        TransportPosition::Value { value, .. } => Some(value_ty(value)),
         TransportPosition::CallArg {
             callsite,
             semantic_index,
@@ -548,11 +530,9 @@ pub(super) fn position_ty(
             let arg = facts
                 .body()
                 .call_args(*callsite)
-                .and_then(|args| args.get(*semantic_index));
-            Some(match arg {
-                Some(arg) => value_ty(world, &arg.value),
-                None => world.types_mut().any(),
-            })
+                .and_then(|args| args.get(*semantic_index))
+                .expect("a call-argument position names an argument of its call");
+            Some(value_ty(&arg.value))
         }
         // The payload is the CALLSITE RESULT's contract. A tail-positioned
         // call's result IS the caller's return, so those alias (the guarded arm below); a delivered
@@ -563,13 +543,13 @@ pub(super) fn position_ty(
         // word the wrapper hands back. Deriving the delivered case from the
         // caller's OWN return instead compiled the two halves of one calling
         // convention against different lane counts.
-        TransportPosition::ExecutableReturn { .. } => world.project_activation_return(&executable.activation),
+        TransportPosition::ExecutableReturn { .. } => facts.concluded_return().value(),
         TransportPosition::ReturnPayload { .. } if position_aliases_caller_return(facts, position) => {
-            world.project_activation_return(&executable.activation)
+            facts.concluded_return().value()
         }
         TransportPosition::ReturnPayload { callsite, .. } => {
             let (value, _) = callsite_result(facts.body(), *callsite)?;
-            Some(value_ty(world, &value))
+            Some(value_ty(&value))
         }
         TransportPosition::EntryCapture {
             entry, capture_index, ..
@@ -715,12 +695,11 @@ fn project_generic_owner_node(
                 );
             }
         }
-        ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
-            let arity = fields.len();
+        ShapeDescr::Tuple(_) | ShapeDescr::Union { .. } => {
             let ShapeDemand::TupleFields(field_demands) = &demand.shape else {
                 return;
             };
-            let field_tys = laned_field_tys(world, ty).unwrap_or_else(|| vec![world.types_mut().any(); arity]);
+            let field_tys = laned_field_tys(world, ty);
             for (index, (field_ty, field_demand)) in field_tys.into_iter().zip(field_demands).enumerate() {
                 let field = tuple_field(world, shape, index);
                 project_generic_owner_node(
@@ -799,12 +778,11 @@ fn record_generic_owner_facts(
             };
             facts.record_callable(callable, &[], &surface_shapes, &[], &boundary_ids);
         }
-        ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
-            let arity = fields.len();
+        ShapeDescr::Tuple(_) | ShapeDescr::Union { .. } => {
             let ShapeDemand::TupleFields(field_demands) = &demand.shape else {
                 return;
             };
-            let field_tys = laned_field_tys(world, ty).unwrap_or_else(|| vec![world.types_mut().any(); arity]);
+            let field_tys = laned_field_tys(world, ty);
             for (index, (field_ty, field_demand)) in field_tys.into_iter().zip(field_demands).enumerate() {
                 let field = tuple_field(world, shape, index);
                 record_generic_owner_facts(world, facts, field.structural, field_ty, field_demand, publication);
@@ -924,7 +902,7 @@ fn callee_supplies_target_captures(world: &mut World, callee: TransportLayout, t
 pub(super) fn closure_call_form(
     world: &mut World,
     callee_layout: TransportLayout,
-    summary: Option<&CallSiteSummary>,
+    summary: Option<&SettledCallSite>,
     need: ExecutableNeed,
     check: CalleeCheck,
 ) -> ClosureCallForm {
@@ -932,7 +910,7 @@ pub(super) fn closure_call_form(
     // of the target, however the summary names it: the value decides.
     let direct = summary
         .filter(|_| !check.can_fail())
-        .and_then(CallSiteSummary::single_owned_target)
+        .and_then(SettledCallSite::single_owned_target)
         .filter(|(_, activation)| callee_supplies_target_captures(world, callee_layout, activation));
     if let Some((target, activation)) = direct {
         let (target, activation) = (target.clone(), activation.clone());
@@ -965,7 +943,7 @@ pub(super) fn closure_call_form(
 pub(super) enum ClosureCallForm {
     Direct {
         edge: ClosureCallEdge,
-        target: Box<CallTargetSummary>,
+        target: Box<SettledTarget>,
     },
     Seam {
         check: CalleeCheck,
@@ -1308,6 +1286,15 @@ fn combine_capture_parts(world: &mut World, left: TransportLayout, right: Transp
                     .collect::<Option<Box<_>>>()?;
                 world.intern_shape(ShapeDescr::Tuple(fields))
             }
+            // A value that reaches both activations lies in both lanes' types.
+            (&ShapeDescr::Lane(left), &ShapeDescr::Lane(right)) => {
+                let (left, right) = (world.lane(left).ty, world.lane(right).ty);
+                let both = world.types_mut().intersect(left, right);
+                if world.types().is_empty(&both) {
+                    return None;
+                }
+                value_lane_shape(world, both)
+            }
             (&ShapeDescr::Callable(left), &ShapeDescr::Callable(right)) => {
                 let left = world.callable(left).clone();
                 let right = world.callable(right).clone();
@@ -1403,7 +1390,7 @@ pub(super) fn demanded_capture_positions(demand: &RuntimeDemand, out: &mut Vec<T
 }
 
 /// The executable a closure callsite could ground its return against:
-/// `CallSiteSummary::single_owned_target` paired with the need this callsite
+/// `SettledCallSite::single_owned_target` paired with the need this callsite
 /// asks of it. Whether the grounding APPLIES is decided at recipe evaluation by
 /// `callee_supplies_target_captures` — the same predicate `closure_call_form`
 /// mints a direct edge from — so claim and call share one authority. The claim
@@ -1552,23 +1539,9 @@ fn callable_ty_arity(world: &mut World, ty: Ty) -> u16 {
 }
 
 /// The analyzed type of each capture a callable built here closes over.
-pub(super) fn callable_capture_tys(
-    world: &mut World,
-    facts: &ExecutableFacts,
-    producer: &LocalCallableProducer,
-) -> Vec<Ty> {
-    producer
-        .captures
-        .iter()
-        .map(|capture| {
-            facts
-                .analysis()
-                .value_types
-                .get(capture)
-                .copied()
-                .unwrap_or_else(|| world.types_mut().any())
-        })
-        .collect()
+pub(super) fn callable_capture_tys(facts: &ExecutableFacts, producer: &LocalCallableProducer) -> Vec<Ty> {
+    let value_types = &facts.analysis().value_types;
+    producer.captures.iter().map(|capture| value_types[capture]).collect()
 }
 
 /// What each capture is asked to be, joined over every resolution the callable
@@ -1658,13 +1631,8 @@ fn produce_local_callable_construction(
     let ShapeDescr::Callable(callable) = *world.shape(layout.structural) else {
         unreachable!("a callable built here has a callable layout: {producer_position:?}");
     };
-    let callable_ty = facts
-        .analysis()
-        .value_types
-        .get(&value)
-        .copied()
-        .unwrap_or_else(|| world.types_mut().any());
-    let capture_tys = callable_capture_tys(world, facts, producer);
+    let callable_ty = facts.analysis().value_types[&value];
+    let capture_tys = callable_capture_tys(facts, producer);
     let capture_layouts = world.callable(callable).capture_layouts.to_vec();
     let mut builder = TransportFactsBuilder::default();
     let direct_surfaces = surface_shapes(world, &flow.direct_surfaces);
@@ -1696,12 +1664,9 @@ fn produce_local_callable_construction(
             .into_iter()
             .map(Some)
             .collect::<Vec<_>>();
-        // ONE ROUTING RULE, MEMBER SELECTION INCLUDED (fz-kdt.179). The
-        // selection names which edges are destinations at all and the order
-        // the wrapper tests them in; the member list below is built by walking
-        // exactly that, which is how the fz-kdt.108 weld -- selection row `i`
-        // is member `i` -- is re-derived from the seated order instead of
-        // inherited from the edge list's typed activation content order.
+        // The selection names the order the wrapper tests its members in, and
+        // the member list below is built by walking that order, so selection
+        // row `i` is member `i`.
         let selection =
             super::super::callsite_dispatch::construction_member_selection(world.types_mut(), &flow.first_class_edges)
                 .expect("settled callable flow edges should produce a dispatch plan");
@@ -1802,7 +1767,7 @@ pub(super) fn entry_capture_value(
     entries
         .get(entry.as_u32() as usize)
         .and_then(|entry| entry.captures.get(capture_index))
-        .copied()
+        .map(|c| c.value())
 }
 
 /// The analyzed type of an entry capture — an invariant, not a lookup with a
@@ -1991,7 +1956,9 @@ fn shape_carries(world: &mut World, shape: ShapeId, ty: Ty) -> bool {
         ShapeDescr::Tuple(fields) => {
             let arity = fields.len();
             world.types().exact_tuple_arity(&ty) == Some(arity)
-                && tuple_field_tys(world, ty, arity)
+                && world
+                    .types_mut()
+                    .tuple_projections(&ty, arity)
                     .into_iter()
                     .enumerate()
                     .all(|(index, field_ty)| {
@@ -2031,7 +1998,7 @@ fn lane_members(world: &mut World, ty: Ty) -> Option<Rc<LaneUnion>> {
         return Some(union);
     }
     if let Some(arity) = world.types().exact_tuple_arity(&ty) {
-        let lanes = tuple_field_tys(world, ty, arity);
+        let lanes = world.types_mut().tuple_projections(&ty, arity);
         let tags = world.types().atom_literals(lanes.first()?);
         let [tag] = tags.as_slice() else {
             return None;
@@ -2573,8 +2540,10 @@ fn lane_union_field_tys(world: &mut World, ty: Ty, demand: &RuntimeDemand) -> Op
 
 /// The field types of a value that travels as lanes whatever the demand: an
 /// exact tuple's, or a lane union's.
-fn laned_field_tys(world: &mut World, ty: Ty) -> Option<Vec<Ty>> {
-    exact_tuple_field_tys(world, ty).or_else(|| world.types_mut().lane_union(&ty).map(|union| union.fields.to_vec()))
+fn laned_field_tys(world: &mut World, ty: Ty) -> Vec<Ty> {
+    exact_tuple_field_tys(world, ty)
+        .or_else(|| world.types_mut().lane_union(&ty).map(|union| union.fields.to_vec()))
+        .expect("a value laid out as fields has a type that names them")
 }
 
 /// Whether `demand` asks for a value as it stands, without reading into it or
@@ -2632,7 +2601,7 @@ fn count_whole_value_lanes(world: &mut World, ty: Ty) -> usize {
 
 fn exact_tuple_field_tys(world: &mut World, ty: Ty) -> Option<Vec<Ty>> {
     let arity = world.types().exact_tuple_arity(&ty)?;
-    Some(tuple_field_tys(world, ty, arity))
+    Some(world.types_mut().tuple_projections(&ty, arity))
 }
 
 /// The layout of a value that arrives whole, in one lane, whatever its readers
@@ -2646,17 +2615,6 @@ pub(super) fn whole_value_layout(world: &mut World, ty: Ty) -> TransportLayout {
 fn value_lane_shape(world: &mut World, ty: Ty) -> ShapeId {
     let lane = world.intern_value_lane(ty);
     world.intern_shape(ShapeDescr::Lane(lane))
-}
-
-fn tuple_field_tys(world: &mut World, ty: Ty, arity: usize) -> Vec<Ty> {
-    let any = world.types_mut().any();
-    let mut fields = world.types_mut().tuple_projections(&ty, arity);
-    if fields.len() < arity {
-        fields.resize(arity, any);
-    } else if fields.len() > arity {
-        fields.truncate(arity);
-    }
-    fields
 }
 
 fn boundary_runtime_demand(world: &mut World, ty: Ty) -> RuntimeDemand {

@@ -1,0 +1,6 @@
+one atom: {:hit, :a}
+any int: {:hit, 1}
+another int: {:miss, 1}
+one atom: {:miss, :b}
+any int: {:miss, :c}
+another int: {:miss, :c}

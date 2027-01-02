@@ -1,8 +1,7 @@
 #---
 # purpose: a reader takes two bytes at a time from a tail that starts at an offset inside a larger binary and returns {:ok, sum, rest}, {:error, :odd} or nil; the loop over it gives Elixir's answer at every offset
-# kind: run
 # oracle: self
-# oracle.stamp: a857fd49987a4c14
+# oracle.stamp: 145296aced27b6fe
 #---
 defmodule C do
   def pair(<<a, b, rest::binary>>), do: {:ok, a + b, rest}

@@ -167,6 +167,20 @@ impl BitMatchField {
         }
     }
 
+    /// The bits the field spans past a whole byte, when the pattern says
+    /// (`crate::ast::bit_remainder`). An unsized `bits` is the rest and says
+    /// nothing.
+    pub fn remainder(&self) -> Option<u64> {
+        use crate::ast::BitSizeKnowledge;
+        let size = match &self.size {
+            None => BitSizeKnowledge::Absent,
+            Some(BitSizeIr::Literal(n)) => BitSizeKnowledge::Literal(*n),
+            Some(BitSizeIr::Var(_)) => BitSizeKnowledge::Runtime,
+            Some(BitSizeIr::ByteSizeOf(_)) => BitSizeKnowledge::ByteSizeOf,
+        };
+        crate::ast::bit_remainder(self.ty, size, self.unit, false)
+    }
+
     /// The width in bytes of an unsigned big-endian integer field whose extent
     /// is a whole number of bytes from one to seven: the fields a load reads.
     pub fn whole_byte_integer_width(&self) -> Option<u8> {
@@ -190,7 +204,15 @@ impl BitMatchField {
     /// Whether the runtime answers if the field fits and where it ends: its
     /// bytes decide, and no load reads them.
     pub fn asks_runtime(&self, start: FieldStart) -> bool {
-        self.ty.is_decoded() && self.inline_float(start).is_none()
+        self.needs_integer_range_check() || (self.ty.is_decoded() && self.inline_float(start).is_none())
+    }
+
+    /// Whether the width and signedness alone leave the field's range open.
+    pub(crate) fn needs_integer_range_check(&self) -> bool {
+        self.ty == BitType::Integer
+            && self
+                .static_bits()
+                .is_none_or(|width| fz_runtime::bitstr::integer_needs_range_check(width, self.signed))
     }
 
     fn literal_size(&self) -> Option<u32> {
@@ -869,6 +891,8 @@ pub enum Prim {
     /// predicate seam because the runtime sees tags/shapes, not full semantic
     /// types.
     RuntimeTypeTest(Var, Box<RuntimeTypePredicate>),
+    /// Whether the value is an integer and one of these.
+    IntegerIn(Var, crate::dispatch_matrix::IntegerSet),
     /// Read one captured value back out of a closure object.
     ///
     /// Captures retain lexical source order. The slot's runtime kind describes
@@ -1050,7 +1074,7 @@ impl Prim {
                 used(*pos);
                 field.size_var().into_iter().for_each(&mut *used);
             }
-            Prim::RuntimeTypeTest(v, _) => {
+            Prim::RuntimeTypeTest(v, _) | Prim::IntegerIn(v, _) => {
                 used(*v);
             }
             Prim::ClosureCapture { closure, .. } => {
@@ -1100,8 +1124,9 @@ impl Stmt {
 /// end, never between a resume's reads and its release; a runnable process and
 /// a park record take their continuation out of their own storage when they
 /// resume it; and a try handler captures the outer continuation and is popped
-/// before that continuation resumes. Native code gives the frame back to the
-/// heap at entry when it is the newest object (`release_resumed_frame`).
+/// before that continuation resumes. Native code releases the frame at entry with one
+/// store of its address into the process's region top, which drops it and every
+/// frame made after it (`release_resumed_frame`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cont {
     pub fn_id: FnId,
@@ -1970,6 +1995,7 @@ impl fmt::Display for Prim {
             Prim::RuntimeTypeTest(v, d) => {
                 write!(f, "runtime_type_test({}, {})", v, d)
             }
+            Prim::IntegerIn(v, values) => write!(f, "integer_in({}, {:?})", v, values.values()),
             Prim::ClosureCapture { closure, index } => write!(f, "closure_capture({closure}, {index})"),
             Prim::Frame => write!(f, "frame"),
             Prim::FrameLoad { frame, slot, lane } => write!(f, "frame_load({frame}, {slot}, {lane:?})"),

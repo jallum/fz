@@ -19,6 +19,8 @@
 //! walk (fz-rh2.12.12) and resolver (fz-rh2.12.3) consume the rest.
 
 use super::namespace::ENCLOSING_MODULE;
+use crate::diag::diagnostic::DiagCode;
+use crate::diag::{Diagnostic, codes};
 use crate::parser::lexer::{Tok, Token};
 use crate::source::Span;
 
@@ -150,11 +152,19 @@ impl TypeExpr {
     }
 }
 
-/// A failure to parse a type expression, carrying the offending span.
+/// A type expression that cannot be read, or that names what is not there,
+/// with the offending span.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeExprError {
+    pub code: DiagCode,
     pub msg: String,
     pub span: Span,
+}
+
+impl TypeExprError {
+    pub(crate) fn diagnostic(self) -> Diagnostic {
+        Diagnostic::error(self.code, self.msg, self.span)
+    }
 }
 
 /// Parses a complete type expression, requiring every token be consumed (a
@@ -177,6 +187,7 @@ pub fn parse_type_def_body(tokens: &[Token]) -> Result<TypeDefBody, TypeExprErro
     if matches!(kind, NominalKind::Refines | NominalKind::Opaque) && is_empty_body(rest) {
         let span = tokens.first().map(|token| token.span).unwrap_or(Span::DUMMY);
         return Err(TypeExprError {
+            code: codes::RESOLVE_TYPE_ALIAS,
             msg: "a nominal `@type` body requires an inner type".to_string(),
             span,
         });
@@ -224,6 +235,7 @@ impl<'a> TypeExprParser<'a> {
 
     fn err(&self, msg: impl Into<String>) -> TypeExprError {
         TypeExprError {
+            code: codes::RESOLVE_TYPE_ALIAS,
             msg: msg.into(),
             span: self.peek_span(),
         }

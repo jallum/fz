@@ -1,0 +1,10 @@
+{:g, :ok}
+{:other_first, :ok}
+{:g, :ok}
+{:other_first, :ok}
+{:k, 2, 1}
+{:integer_first, 2, "s"}
+{:h, 2, :e}
+{:integer_first, 2, :e}
+{:a_second, 1}
+{:other_second, "s"}

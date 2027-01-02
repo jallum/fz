@@ -32,7 +32,7 @@ import filter).
 ## An item is any expression
 
 `parse_item` reads every item list: a file's top level (`parse_program`), a
-`defmodule` body and a protocol body. An item is one of the definition forms
+`defmodule` body, a `defprotocol` body and a `defimpl` body. An item is one of the definition forms
 (`@`-attributes, `alias`, `import`, `require`, `defmodule`, `defstruct`,
 `defprotocol`, `defimpl`, `extern`, `defmacro`) or else any expression, as in
 Elixir, so `Distill.main(argv)`, `x = 1`, `{a, b} = pair`, `42` and
@@ -171,7 +171,8 @@ newline to guess intent.
   closing `]` or `}` are skipped. `->` is not: a line that begins with `->` after a
   section's first clause is the syntax error `syntax error before: `->``, raised by
   `parse_clause_line` for every clause list, as in Elixir, whose tokenizer
-  continues the line before. Only a section's first clause may have no head
+  continues the line before. A `;` does end the clause before it, so after one an
+  `fn` or `catch` clause may have no head (`fn -> 0; -> 1 end`), as the first may
   (`fn -> 0 end`). `Tok::Plus` stays infix-only at a line start
   (a leading `+` continues the previous expression), yet the front door's
   prefix parser accepts a `+` inside an expression as unary plus, the call
@@ -212,6 +213,8 @@ newline to guess intent.
   before it can end an expression; after an infix-only operator, a comma or a
   `-`, the expression continues. The enclosing block's `end` always ends it.
   The payload leaves the newlines out, since a type expression never needs one.
+  When the payload ends in `::`, the front door reports the missing type at
+  the operator before it can try to attach the attribute to a function.
 
   `@spec` heads (`decode_spec_attribute`) are read from the payload up to the
   first top-level `::` (outside every bracket). A head is `name(T1, ...)` when
@@ -293,8 +296,9 @@ reader only packages the distinct multi-argument clause shape
 guard; it does not own `when` precedence. The `when` following an `extern`
 return type remains a different production: it introduces type-variable
 constraints, not a guard expression.
-A comma after that return type begins the other tail (`parse_extern_option`),
-one of four options: `raises: Alias, message: "text"` (`parse_extern_raises`),
+A comma after that return type begins the other tail (`parse_extern_options`):
+`borrows: true`, which promises that what the extern is given comes back at most
+in its result, alone or ahead of `raises:`, or one of four options: `raises: Alias, message: "text"` (`parse_extern_raises`),
 which names the exception a failing extern raises, `delivers: :kind`
 (`parse_extern_delivers`), which names the kind of raise the extern hands its
 argument to a handler with, `projects: :property` (`parse_extern_projects`),
@@ -338,6 +342,13 @@ A no-parens call argument may begin with any token an expression begins with:
 pins it to what the prefix parser accepts. Only the tokens that are also infix
 operators read spacing: `f -1` and `f +1` are calls while `f - 1` is binary,
 and `f %Point{}` is a call while `f % 4` is the modulus.
+
+The clauses of one `fn` take the same number of arguments. The parser reads each
+clause alone; `decode_lambda` (`quoted_function.rs`) sees them together and
+refuses the first whose count differs from the first clause's, so every
+`Expr::Lambda`, one a macro built included, has one arity. A row of another
+arity in entry dispatch (`RowPatternArity`) is therefore a compiler bug, and
+panics.
 
 ## Special forms are ordinary calls
 
@@ -423,7 +434,13 @@ the warning `parse/empty-clause-body` with Elixir's text, spanned on the
 `->`. The parser has no telemetry handle: it collects its warnings and
 `parse_quoted_program` emits them once parsing ends, so a warning is reported
 even when a later syntax error refuses the file. `1 ->` and a newline and then
-`2 -> :b` stays a syntax error, as in Elixir.
+`2 -> :b` stays a syntax error, as in Elixir. So does a `->` directly after a
+`->`: the first one gets the warning and the second the error.
+
+An `fn` has at least one clause. `parse_lambda_expr` reads past one `;` between
+`fn` and the first clause, and refuses an `end` there. A macro can still build
+`{:fn, [], []}`, which `decode_lambda` refuses as
+`parse/invalid-function-definition`.
 
 ## A no-parens call's own comma is not always its own
 
@@ -485,10 +502,14 @@ A string, a heredoc, a quoted atom, a quoted keyword key and a lowercase sigil
 may hold `#{...}`. The lexer gives each one token that carries the literal in
 pieces, `Vec<StringPiece>`: a `StringPiece::Text` holds literal bytes and a
 `StringPiece::Interpolation` holds the tokens written between the braces and a
-final `Eof`. Empty text beside an interpolation is no piece. The tokens are
+final `Eof`, lexed where they stand, so each has its own position. Empty text beside an interpolation is no piece. The tokens are
 `Tok::Interpolated` (string and heredoc), `Tok::InterpolatedAtom`,
 `Tok::ComputedKwKey` and `Tok::Sigil`. The lexer writes no call and no operator
 of its own.
+
+An interpolation holds a block (`parse_interpolation`): expressions separated by
+a `;` or a line end, the last of which is its value. An empty one is the empty
+block, `nil`, which adds no text. Fixture `02576` holds these.
 
 The front door reads the pieces in one place, `interpolated_binary`, and stores
 what Elixir quotes: `"a#{x}b"` is

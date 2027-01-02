@@ -1,6 +1,5 @@
 #---
 # purpose: "A guard `not helper(x)` fails for a value the helper raises on, as in Elixir, rather than taking the clause as if the helper had answered false"
-# kind: run
 # root: main/0
 # assert.metric.semantic.executables: 3
 # assert.metric.semantic.activations: 3

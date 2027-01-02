@@ -1,0 +1,65 @@
+#---
+# purpose: "a defimpl written in the body of another defimpl, or of a module there, answers a call when nothing has needed the outer one, whatever alias its protocol, target or body goes through"
+# oracle: self
+# oracle.stamp: f9601f4fa002e1dc
+#---
+defprotocol Size do
+  def size(x)
+end
+
+defprotocol Label do
+  def label(x)
+end
+
+defprotocol Weight do
+  def weight(x)
+end
+
+defimpl Size, for: Integer do
+  defmodule Scale do
+    def by(x), do: x * 10
+
+    defimpl Weight, for: Integer do
+      def weight(x), do: {:weight, x}
+    end
+  end
+
+  defimpl Label, for: Integer do
+    defimpl Label, for: Atom do
+      def label(x), do: {:atom, x}
+    end
+
+    def label(x), do: {:integer, Scale.by(x)}
+  end
+
+  def size(x), do: x
+end
+
+defmodule Library do
+  alias Label, as: Name
+  alias String, as: Text
+  alias Float, as: Real
+  require Weight, as: Mass
+
+  defimpl Name, for: Real do
+    def label(x), do: {Text.upcase("float"), x}
+  end
+
+  defimpl Mass, for: Real do
+    alias Size, as: Extent
+
+    defimpl Extent, for: Real do
+      def size(x), do: {:size, x}
+    end
+
+    def weight(x), do: {:mass, x}
+  end
+end
+
+IO.inspect(Label.label(:wide))
+IO.inspect(Label.label(1.5))
+IO.inspect(Size.size(2.5))
+IO.inspect(Weight.weight(3.5))
+IO.inspect(Weight.weight(4))
+IO.inspect(Label.label(5))
+IO.inspect(Size.size(6))

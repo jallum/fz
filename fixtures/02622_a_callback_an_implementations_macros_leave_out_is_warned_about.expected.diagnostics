@@ -1,0 +1,7 @@
+warning[protocol/missing-callback]: function name/1 required by protocol Shape is not implemented (in module Shape.Integer)
+  --> fixtures/02622_a_callback_an_implementations_macros_leave_out_is_warned_about.fz:14:1
+   |
+14 | defimpl Shape, for: Integer do
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+

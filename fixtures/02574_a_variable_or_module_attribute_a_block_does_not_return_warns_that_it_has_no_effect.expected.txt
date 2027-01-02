@@ -1,0 +1,13 @@
+:body
+1
+:one
+:other
+:clause
+:function
+:rescued
+[:each, :each]
+:parentheses
+:line
+:first
+:noted
+:script

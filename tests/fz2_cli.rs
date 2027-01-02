@@ -35,26 +35,28 @@ struct TargetFixture {
 // consumer reads stays distinct from a field another ignores instead of
 // coarsening the pair to `whole`, and `inspect` answers `utf8`, so the
 // fixtures that render a value are specialised on that known result. A run missing a callee's answer waits for
-// it rather than concluding on a guess that a later run has to revise.
+// it rather than concluding on a guess that a later run has to revise. A
+// dispatch join merges rows that differ in one input, so a clause reached as
+// `map` and as every other term is one activation, not two.
 const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 645,
+        runtime_demand_walks: 621,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00571_enum_predicate_search.fz",
         golden: "fixtures/00571_enum_predicate_search.fz",
-        runtime_demand_walks: 624,
+        runtime_demand_walks: 600,
         mainline_runtime_demand_walks: 6378,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00567_fz_f98_range_map_converges.fz",
         golden: "fixtures/00567_fz_f98_range_map_converges.fz",
-        runtime_demand_walks: 130,
+        runtime_demand_walks: 128,
         mainline_runtime_demand_walks: 2971,
         mainline_runtime_demand_door: ObservationDoor::Run,
     },
@@ -278,7 +280,6 @@ struct ProcessObservation {
     stdout: String,
     stderr: Vec<u8>,
     report: CausalReport,
-    construction_targets: BTreeSet<String>,
     backend: String,
 }
 
@@ -410,22 +411,6 @@ fn compile_process_observation(request: ProcessRequest) -> Result<ProcessObserva
         )
     })?;
 
-    let construction_targets = report
-        .formulas
-        .keys()
-        .filter(|identity| {
-            serde_json::from_str::<serde_json::Value>(identity)
-                .ok()
-                .and_then(|identity| {
-                    identity
-                        .get("kind")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned)
-                })
-                .is_some_and(|kind| kind == "DeriveCallableConstructionTarget")
-        })
-        .cloned()
-        .collect();
     let stdout = String::from_utf8(output.stdout).map_err(|error| {
         observation_failure(
             request.spec,
@@ -439,7 +424,6 @@ fn compile_process_observation(request: ProcessRequest) -> Result<ProcessObserva
         stdout,
         stderr: output.stderr,
         report,
-        construction_targets,
         backend: String::from_utf8(backend).map_err(|error| {
             observation_failure(
                 request.spec,
@@ -649,9 +633,8 @@ fn assert_file_contains(path: &Path, needle: &str, context: &str) {
     );
 }
 
-fn public_trace_ratchet(observation: &TargetObservation) -> Result<usize, ObservationFailure> {
+fn public_trace_ratchet(observation: &TargetObservation) -> Result<(), ObservationFailure> {
     let expected = fixture_expected_stdout(observation.fixture.golden);
-    let mut construction_targets = 0;
     for (process, process_observation) in ObservationProcess::ALL.into_iter().zip(&observation.processes) {
         let phase = process.phase();
         let fail =
@@ -693,18 +676,8 @@ fn public_trace_ratchet(observation: &TargetObservation) -> Result<usize, Observ
         {
             return Err(fail(format!("evaluation is unattributed: {unattributed:?}")));
         }
-        if let Some(undefined) = process_observation
-            .construction_targets
-            .iter()
-            .find(|identity| identity.contains("?ty:"))
-        {
-            return Err(fail(format!(
-                "callable-construction target surface has an undefined canonical type: {undefined}"
-            )));
-        }
-        construction_targets += process_observation.construction_targets.len();
     }
-    Ok(construction_targets)
+    Ok(())
 }
 
 fn causal_work_ratchet(observation: &TargetObservation) -> Result<(), ObservationFailure> {
@@ -741,7 +714,7 @@ fn causal_work_ratchet(observation: &TargetObservation) -> Result<(), Observatio
     Ok(())
 }
 
-fn backend_identity_ratchet(observation: &TargetObservation) -> Result<usize, ObservationFailure> {
+fn backend_identity_ratchet(observation: &TargetObservation) -> Result<(), ObservationFailure> {
     let fail =
         |phase, detail| observation_failure(observation.spec, observation.fixture, phase, "backend-identity", detail);
     for (process, process_observation) in ObservationProcess::ALL.into_iter().zip(&observation.processes) {
@@ -758,12 +731,6 @@ fn backend_identity_ratchet(observation: &TargetObservation) -> Result<usize, Ob
     }
 
     let [first, second] = &observation.processes;
-    if first.construction_targets != second.construction_targets {
-        return Err(fail(
-            "cross-process-comparison",
-            "canonical callable-construction target identities differ".to_string(),
-        ));
-    }
     if first.backend != second.backend {
         let divergence = first
             .backend
@@ -779,7 +746,7 @@ fn backend_identity_ratchet(observation: &TargetObservation) -> Result<usize, Ob
             ),
         ));
     }
-    Ok(first.construction_targets.len())
+    Ok(())
 }
 
 fn synthetic_process_observation(fixture: TargetFixture) -> ProcessObservation {
@@ -787,7 +754,6 @@ fn synthetic_process_observation(fixture: TargetFixture) -> ProcessObservation {
         stdout: fixture_expected_stdout(fixture.golden),
         stderr: Vec::new(),
         report: CausalReport::default(),
-        construction_targets: BTreeSet::new(),
         backend: "x".repeat(1_001),
     }
 }
@@ -1418,12 +1384,10 @@ fn target_fixture_public_causal_and_backend_observations_are_reproducible() {
         );
     }
 
-    let mut public_construction_targets = 0;
-    let mut backend_construction_targets = 0;
     for observation in &observations {
-        public_construction_targets += public_trace_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
+        public_trace_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
         causal_work_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
-        backend_construction_targets += backend_identity_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
+        backend_identity_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
         for process in &observation.processes {
             let walks = process.report.formula_totals().runtime_demand_evaluations;
             assert_eq!(
@@ -1449,9 +1413,39 @@ fn target_fixture_public_causal_and_backend_observations_are_reproducible() {
             }
         }
     }
+}
+
+/// A callable entered at several surfaces that no call names asks for all of its
+/// targets in one fact. The fact is keyed by those surfaces, so two processes,
+/// each with its own hash seeds and type ids, must name it the same way.
+#[test]
+fn a_callable_entered_at_several_surfaces_is_asked_about_the_same_way_in_every_process() {
+    let asked = || {
+        let log = ScratchPath::new("fz2_construction_targets", ".jsonl");
+        let fixture = "fixtures/01425_callable_union_capture_containment.fz";
+        let output = run_fz2(&[
+            "--log-telemetry".as_ref(),
+            log.as_os_str(),
+            "interp".as_ref(),
+            fixture.as_ref(),
+        ]);
+        assert_successful_stdout(&output, &fixture_expected_stdout(fixture), fixture);
+        let trace = read(&log).expect("read the public trace");
+        CausalReport::derive(&parse_public_trace(&trace))
+            .formulas
+            .into_keys()
+            .filter(|job| job.contains("\"kind\":\"DeriveCallableConstructionTargets\""))
+            .collect::<BTreeSet<_>>()
+    };
+    let (first, second) = (asked(), asked());
+    assert_eq!(first, second, "the surfaces read the same in every process");
     assert!(
-        public_construction_targets > 0 && backend_construction_targets > 0,
-        "the three demand fixtures must carry exact callable targets from public facts into the backend"
+        first.iter().any(|job| job.matches("\"surface\":").count() > 1),
+        "one fact covers several surfaces together: {first:#?}"
+    );
+    assert!(
+        first.iter().all(|job| !job.contains("?ty:")),
+        "every surface's type is named: {first:#?}"
     );
 }
 
@@ -1505,7 +1499,7 @@ fn quicksort_run_lexes_each_source_once() {
     let telemetry_path = ScratchPath::new("fz2_quicksort", ".jsonl");
     let fixture = "fixtures/01577_quicksort.fz";
     let expected_lexer_sources = vec![
-        fixture.to_string(),
+        format!("{}/{fixture}", env!("CARGO_MANIFEST_DIR")),
         "runtime:runtime.fz".to_string(),
         "runtime:Kernel.fz".to_string(),
         "runtime:System.fz".to_string(),
@@ -1739,6 +1733,27 @@ fn a_built_binarys_symbols_name_the_source_functions() {
     );
 }
 
+/// A source is named by where it is and not by how the command line spells it,
+/// as in Elixir: in what the program reads and in what a message shows.
+#[test]
+fn a_source_is_named_with_the_dots_of_its_path_resolved() {
+    let directory = ScratchPath::new("fz2_spelled", "");
+    std::fs::create_dir_all(directory.join("sub")).expect("make the source's directory");
+    let source = directory.join("named.fz");
+    let spelled = directory.join("sub/../named.fz");
+
+    write(&source, "def main(), do: IO.puts(__ENV__.file)\n").expect("write the program");
+    let ran = run_fz2_without_color(&[OsStr::new("run"), spelled.as_os_str()]);
+    assert_successful_stdout(&ran, &format!("{}\n", source.display()), "fz2 run of a path with `..`");
+
+    write(&source, "def main(), do: missing\n").expect("write the refused program");
+    let refused = output_text(&run_fz2_without_color(&[OsStr::new("run"), spelled.as_os_str()]));
+    assert!(
+        refused.contains(&format!("--> {}:1:17", source.display())),
+        "the message names the source with its dots resolved; output={refused}"
+    );
+}
+
 #[test]
 fn build_stays_on_compiler2_telemetry_and_links_a_native_binary() {
     let source_path = ScratchPath::new("fz2_build", ".fz");
@@ -1820,6 +1835,36 @@ fn run_and_interp_execute_source_production_macro_and_sugar_fixtures() {
             assert_source_production_telemetry(&telemetry_path, &format!("fz2 {command} {fixture}"));
         }
     }
+}
+
+#[test]
+fn a_failed_build_still_reports_a_map_warning_in_a_reached_callee() {
+    let source = ScratchPath::new("fz2_reached_warning", ".fz");
+    let binary = ScratchPath::new("fz2_reached_warning", ".bin");
+    write(
+        &source,
+        r#"def read(m), do: m.a
+def main() do
+  read(if hd(System.argv()) == "map", do: %{a: 0}, else: 7)
+  1 + :oops
+end
+"#,
+    )
+    .unwrap();
+    let output = run_fz2_without_color(&[
+        OsStr::new("build"),
+        source.as_os_str(),
+        OsStr::new("-o"),
+        binary.as_os_str(),
+    ]);
+    let diagnostics = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(diagnostics.contains("error[spec/violation]"), "{diagnostics}");
+    assert_eq!(
+        diagnostics.matches("warning[type/maybe-not-a-map]").count(),
+        1,
+        "{diagnostics}"
+    );
 }
 
 #[test]
@@ -2324,15 +2369,15 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             // analysed, so the bottom handler and the banner it calls settle here, with the
             // facts they read: the modules a value can name, and what each program raises.
             ("Activation", 27),
-            ("ActivationAnalyzed", 31),
+            ("ActivationAnalyzed", 32),
             ("ActivationInputs", 28),
-            ("CallSiteTargets", 35),
             ("IncomingInputSlot", 47),
             ("NameableModules", 1),
             // Each program settles what it can raise: the fixture's program, and the program of a
             // macro that raises.
             ("Raisable", 2),
-            ("ReturnType", 31),
+            ("ReturnReceivers", 20),
+            ("ReturnType", 32),
             ("RuntimeDemand", 19),
             ("RuntimeDemandInput", 15),
             ("RuntimeDemandInputs", 19),
@@ -2354,11 +2399,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             Some("settled"),
             "the direct producer must wait for settled semantic facts: {wake:?}"
         );
-        assert_eq!(
-            job.get("kind").and_then(serde_json::Value::as_str),
-            Some("DeriveExecutableFacts"),
-            "only the direct executable-fact producer wakes here: {wake:?}"
-        );
+        let producer = match cause_kind {
+            "ActivationAnalyzed" => "DeriveExecutableFacts",
+            "RuntimeDemand" => "DeriveMaterializedExecutable",
+            other => panic!("unexpected quiescence cause {other}"),
+        };
+        assert_eq!(job["kind"], producer, "the settled input wakes its exact producer");
         assert_eq!(
             job.get("need").and_then(serde_json::Value::as_str),
             Some("value"),
@@ -2384,11 +2430,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             .keys()
             .map(String::as_str)
             .collect::<BTreeSet<_>>();
-        assert_eq!(
-            cause_fields,
-            BTreeSet::from(["arrow", "function_id", "kind", "root_id", "use"]),
-            "each prerequisite kind must carry exactly its semantic identity: {wake:?}"
-        );
+        let mut fields = BTreeSet::from(["arrow", "function_id", "kind", "root_id", "use"]);
+        if cause_kind == "RuntimeDemand" {
+            fields.insert("need");
+            assert_eq!(cause["need"], job["need"]);
+        }
+        assert_eq!(cause_fields, fields, "each fact carries its full identity: {wake:?}");
         assert_eq!(
             job.as_object()
                 .expect("a readiness job is an object")
@@ -2396,7 +2443,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
                 .map(String::as_str)
                 .collect::<BTreeSet<_>>(),
             BTreeSet::from(["arrow", "function_id", "kind", "need", "root_id"]),
-            "DeriveExecutableFacts must carry exactly one executable identity: {wake:?}"
+            "the woken producer carries its full executable identity: {wake:?}"
         );
         assert_eq!(
             wake.get("shift").and_then(serde_json::Value::as_bool),
@@ -2412,16 +2459,17 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     }
     assert_eq!(
         wake_causes,
-        // The banner reaches a library exception, whose module `defexception` builds; that
-        // macro's helper `declares_message?/1` calls itself, so its group settles here and
-        // wakes the one producer waiting on it.
-        BTreeSet::from(["ActivationAnalyzed"]),
+        // Settled analysis wakes executable-fact producers. Settled runtime
+        // demand wakes materialization for the same executable.
+        BTreeSet::from(["ActivationAnalyzed", "RuntimeDemand"]),
         "{fixture}: callsite co-outputs must settle with their analysis, without another producer wake"
     );
     assert_eq!(
         wake_admissions,
-        // The one producer `declares_message?/1`'s group wakes.
-        BTreeMap::from([("started", 1)]),
+        // The recursive helper declares_message?/1 and the entry function
+        // both have a facts producer waiting when their analysis settles, and
+        // a materialization waiting when their runtime demand settles.
+        BTreeMap::from([("started", 4)]),
         "{fixture}: direct-fact readiness wake accounting includes ordinary helpers"
     );
 
@@ -2435,30 +2483,30 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     let formula_totals = report.formula_totals();
     assert_eq!(
         executable_fact_readiness, 0,
-        "the direct fact producer settles within the same certification as its callsite \
-         co-outputs, so it needs no separate readiness wake"
+        "both wakes start the producer for the first time, so neither repeats an evaluation"
     );
     assert_eq!(
         executable_fact_readiness, formula_totals.readiness_caused,
         "all readiness-caused work in this fixture comes from the direct executable-fact boundary"
     );
-    // `main` fills both fields of its tuple from calls to `Enum.reduce/3`, which
-    // is outside its call cycle, so its executable facts wait once for that
-    // callee's facts: one blocked evaluation, then one content-caused rerun.
+    // main can decide how to build the tuple from reduce's analysis.
+    // It never blocks on reduce's executable facts or wakes to read them.
+    // Each of the 32 executables is materialized once, a first evaluation that
+    // changes its output.
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 631,
-            runtime_demand_evaluations: 60,
-            initial: 495,
-            content_caused: 134,
+            evaluations: 657,
+            runtime_demand_evaluations: 59,
+            initial: 526,
+            content_caused: 129,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 578,
-            unchanged_outputs: 53,
-            already_pending: 4,
-            blocked_completions: 125,
+            changed_outputs: 607,
+            unchanged_outputs: 50,
+            already_pending: 3,
+            blocked_completions: 121,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2473,15 +2521,15 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             .filter(|(_, count)| *count > 0)
             .collect::<BTreeMap<_, _>>()
     };
-    // `main`'s wait on the out-of-cycle callee's facts queues that callee's facts
-    // and demand jobs as blocked-waiter expansions, where the gate and a
-    // changed-revision wake would otherwise have started them.
+    // Runtime demand asks for reduce's facts through its gate. The facts
+    // wake demand, so neither job needs a blocked-waiter expansion.
+    // The entry's facts start on the wake from its settled analysis.
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 79),
-            ("changed_revision_wake", 374),
-            ("gate_expansion", 177),
+            ("blocked_waiter_expansion", 75),
+            ("changed_revision_wake", 397),
+            ("gate_expansion", 184),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2489,16 +2537,19 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.already_pending),
         BTreeMap::from([
-            ("activation_published", 24),
+            ("activation_published", 23),
             ("blocked_waiter_expansion", 21),
-            ("changed_revision_wake", 4),
-            ("gate_expansion", 11),
+            ("changed_revision_wake", 3),
+            ("gate_expansion", 9),
         ]),
         "{fixture}: requests that found their job already queued"
     );
+    // When main wakes on its lowered body, it can still need a module.
+    // That one start counts as both a revision repark and a gate park.
+    // It never runs.
     assert_eq!(
         by_reason(ledger.reparked),
-        BTreeMap::from([("changed_revision_wake", 37)]),
+        BTreeMap::from([("changed_revision_wake", 43)]),
         "{fixture}: started jobs the pop gate parked again without running"
     );
     let parked_by_cause = fz_engine::ParkCause::TELEMETRY_ORDER
@@ -2508,7 +2559,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
         parked_by_cause,
-        BTreeMap::from([("gate", 35), ("standing_wait", 2)]),
+        BTreeMap::from([("gate", 41), ("standing_wait", 2)]),
         "{fixture}: the same parked jobs, by why the pop gate parked each"
     );
     for reason in fz::compiler2::WorkStartReason::TELEMETRY_ORDER {
@@ -2532,12 +2583,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (411, 4),
+        (436, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        416,
+        444,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();
@@ -2577,13 +2628,15 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             products.cache_hits,
             products.displacements,
             products.retractions,
+            products.repeated_evaluations,
         ),
         // Every settled product here is a fresh, changed generation. The
         // generic result/status boundary and each node's reach (one product per
         // function or executable a reach question touches) are among them.
         // No settled product is displaced; each retraction is a pending
         // formula the memo dropped when something it waited on or read moved.
-        (160, 160, 160, 0, 0, 0, 140),
+        // No pending product is run again to the waits it already recorded.
+        (128, 128, 128, 0, 0, 0, 108, 0),
         "{fixture}: reactive product settlement work includes ordinary helper products"
     );
     assert!(

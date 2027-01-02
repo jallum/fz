@@ -3,6 +3,8 @@
 //! domains: an absent key satisfies a domain, a present one must fit it.
 
 use super::{KeyAt, MapDomain, MapKey, MapReading, MapTypeEntry, MapTypeKey, Ty, Types};
+use crate::finite_set::FiniteSet;
+use fz_runtime::module_name::ModuleName;
 
 fn domain(t: &mut Types, kind: MapDomain, value: Ty) -> Ty {
     t.map_of_entries(&[MapTypeEntry {
@@ -216,8 +218,7 @@ fn named(t: &mut Types, name: &str, value: Ty) -> Ty {
     field(t, name, value, false)
 }
 
-fn assert_value(t: &mut Types, read: Option<Ty>, expected: Ty, intent: &str) {
-    let read = read.unwrap_or_else(|| panic!("{intent}: the lookup answered None"));
+fn assert_value(t: &mut Types, read: Ty, expected: Ty, intent: &str) {
     assert!(
         t.is_equivalent(&read, &expected),
         "{intent}: read `{}`, expected `{}`",
@@ -454,33 +455,50 @@ fn a_key_type_naming_one_atom_reads_that_field() {
     assert_value(&mut t, read, int, "a pinned variable known to be `:a` reads field `a`");
 }
 
-// Census row (e): a key nobody knows.
+// Census row (e): a key of no fixed kind.
 
+/// A key whose type names no kind of key (a type variable, or `any`) may be
+/// any value, so the read is the union of every slot the map holds. A map
+/// that holds only binary keys answers its binary slot's `int`.
 #[test]
-fn a_key_that_is_no_kind_of_key_has_no_answer() {
-    let mut t = Types::new();
-    let int = t.int();
-    let by_binary = domain(&mut t, MapDomain::Binary, int);
-    let unsolved = t.param_alpha(0);
-
-    assert_eq!(
-        t.value_at(&by_binary, &KeyAt::OfType(unsolved)),
-        None,
-        "a type variable is not a kind of key"
-    );
-}
-
-#[test]
-fn a_key_nothing_is_known_of_has_no_answer_and_the_reader_says_any() {
+fn a_key_of_no_fixed_kind_reads_every_slot() {
     let mut t = Types::new();
     let (int, any) = (t.int(), t.any());
     let by_binary = domain(&mut t, MapDomain::Binary, int);
+    let unsolved = t.param_alpha(0);
 
-    assert_eq!(
-        t.value_at(&by_binary, &KeyAt::OfType(any)),
-        None,
-        "`any` is not a kind of key: the reader falls back to `any`"
-    );
+    let read = t_value(&mut t, by_binary, unsolved);
+    assert_value(&mut t, read, int, "a variable key reads the binary slot");
+    let read = t_value(&mut t, by_binary, any);
+    assert_value(&mut t, read, int, "an `any` key reads the binary slot");
+}
+
+/// A field and a kind are both slots, so a key of no fixed kind reads both:
+/// here the field `a` and the binary slot of one closed map.
+#[test]
+fn a_key_of_no_fixed_kind_reads_fields_and_kinds_together() {
+    let mut t = Types::new();
+    let (int, float, any) = (t.int(), t.float(), t.any());
+    let map = t.map_of_entries(&[
+        MapTypeEntry {
+            key: MapTypeKey::Literal(MapKey::Atom("a".to_string())),
+            optional: false,
+            value: float,
+        },
+        MapTypeEntry {
+            key: MapTypeKey::Domain(MapDomain::Binary),
+            optional: true,
+            value: int,
+        },
+    ]);
+    let number = t.union(int, float);
+
+    let read = t_value(&mut t, map, any);
+    assert_value(&mut t, read, number, "the field and the kind are both read");
+}
+
+fn t_value(t: &mut Types, map: Ty, key: Ty) -> Ty {
+    t.value_at(&map, &KeyAt::OfType(key))
 }
 
 // Census row (f): a union of maps.
@@ -532,9 +550,15 @@ fn a_type_with_no_map_in_it_holds_no_key() {
     let mut t = Types::new();
     let int = t.int();
 
-    assert_eq!(t.value_at(&int, &exact("a")), None, "no member can hold the key");
-    assert_eq!(t.value_at(&int, &KeyAt::OfType(int)), None);
-    assert!(t.can_miss(&int, &exact("a")), "a non-map has no keys");
+    let none = t.none();
+    assert_eq!(t.value_at(&int, &exact("a")), none, "no member can hold the key");
+    assert_eq!(t.value_at(&int, &KeyAt::OfType(int)), none);
+    assert_eq!(t.value_at(&none, &exact("a")), none, "the empty set holds nothing");
+    assert_eq!(t.read_map(&int, MapReading::Values), none, "no member holds a value");
+    assert!(
+        !t.can_miss(&int, &exact("a")),
+        "a non-map answers no read, so it has nothing to miss"
+    );
 }
 
 #[test]
@@ -577,7 +601,7 @@ fn updating_at_an_atom_key_known_by_type_widens_the_named_atom_fields_and_the_ki
         .expect("atom is a kind of key");
 
     let number = t.union(int, float);
-    let read = t.value_at(&updated, &exact("x")).expect("x is held");
+    let read = t.value_at(&updated, &exact("x"));
     assert!(t.is_equivalent(&read, &number));
     let binary = t.str_t();
     let binary_values = t.value_at(&updated, &KeyAt::OfType(binary));
@@ -602,6 +626,46 @@ fn a_literal_with_a_key_known_by_type_builds_a_domain_not_the_open_map() {
     assert!(!t.is_subtype(&open, &literal));
 }
 
+/// What a literal built from `entries` holds under an atom key it does not
+/// write, and under a key of a kind it does not write.
+fn held_under_unwritten_keys(t: &mut Types, entries: &[MapTypeEntry]) -> (Ty, Ty) {
+    let literal = t.map_literal_of_entries(entries);
+    let float = t.float();
+    (
+        t.value_at(&literal, &KeyAt::Exact(MapKey::Atom("unwritten".to_string()))),
+        t.value_at(&literal, &KeyAt::OfType(float)),
+    )
+}
+
+#[test]
+fn a_literal_holds_nothing_under_a_key_it_does_not_write() {
+    let mut t = Types::new();
+    let (int, none) = (t.int(), t.none());
+    let by_name = named_entry("a", int);
+    let by_one_of_two_names = ["a", "b"].map(|name| MapTypeEntry {
+        optional: true,
+        ..named_entry(name, int)
+    });
+    let by_kind = kind_entry(MapDomain::Binary, int);
+
+    assert_eq!(held_under_unwritten_keys(&mut t, &[]), (none, none), "%{{}}");
+    assert_eq!(
+        held_under_unwritten_keys(&mut t, std::slice::from_ref(&by_name)),
+        (none, none),
+        "%{{a: 1}}"
+    );
+    assert_eq!(
+        held_under_unwritten_keys(&mut t, &by_one_of_two_names),
+        (none, none),
+        "%{{k => 1}} where k is :a or :b"
+    );
+    assert_eq!(
+        held_under_unwritten_keys(&mut t, &[by_name, by_kind]),
+        (none, none),
+        "%{{:a => 1, \"b\" => 2}}"
+    );
+}
+
 #[test]
 fn updating_a_struct_at_atom_keys_that_exclude_its_module_key_keeps_the_struct() {
     // `%{point | k => v}` with `k` one of `:x | :y` cannot change what
@@ -609,7 +673,7 @@ fn updating_a_struct_at_atom_keys_that_exclude_its_module_key_keeps_the_struct()
     let mut t = Types::new();
     let (int, float, atom) = (t.int(), t.float(), t.atom());
     let point = t.struct_map(
-        &fz_runtime::module_name::ModuleName::from_atom_name("Elixir.Pt").expect("a module name"),
+        &ModuleName::from_atom_name("Elixir.Pt").expect("a module name"),
         &[(MapKey::Atom("x".to_string()), int)],
     );
     let (x, y) = (t.atom_lit("x"), t.atom_lit("y"));
@@ -651,7 +715,7 @@ fn a_map_of_one_key_kind_holds_that_kind_paired_with_its_value() {
     let (binary, int) = (t.str_t(), t.int());
     let by_binary = domain(&mut t, MapDomain::Binary, int);
 
-    assert_eq!(t.map_entries(&by_binary), Some(vec![(binary, int)]));
+    assert_eq!(t.map_entries(&by_binary), vec![(binary, int)]);
 }
 
 #[test]
@@ -660,7 +724,7 @@ fn a_named_key_and_a_key_kind_are_two_entries_each_with_its_own_value() {
     let (a, binary, int, float) = (t.atom_lit("a"), t.str_t(), t.int(), t.float());
     let mixed = t.map_of_entries(&[named_entry("a", int), kind_entry(MapDomain::Binary, float)]);
 
-    let entries = t.map_entries(&mixed).expect("a map holds entries");
+    let entries = t.map_entries(&mixed);
 
     assert_eq!(entries.len(), 2);
     assert!(entries.contains(&(a, int)), "the named key keeps its own value");
@@ -678,7 +742,7 @@ fn an_integer_key_is_an_entry_of_the_integer_kind() {
     };
     let map = t.map_of_entries(&[one, kind_entry(MapDomain::Binary, float)]);
 
-    assert_eq!(t.map_entries(&map), Some(vec![(int, atom), (binary, float)]));
+    assert_eq!(t.map_entries(&map), vec![(int, atom), (binary, float)]);
 }
 
 #[test]
@@ -692,7 +756,7 @@ fn a_key_that_must_be_absent_is_no_entry() {
     };
     let map = t.map_of_entries(&[absent, kind_entry(MapDomain::Binary, int)]);
 
-    assert_eq!(t.map_entries(&map), Some(vec![(binary, int)]));
+    assert_eq!(t.map_entries(&map), vec![(binary, int)]);
 }
 
 #[test]
@@ -703,7 +767,7 @@ fn a_union_of_maps_holds_the_entries_of_each_map() {
     let by_atom = domain(&mut t, MapDomain::Atom, float);
     let either = t.union(by_binary, by_atom);
 
-    let entries = t.map_entries(&either).expect("a map holds entries");
+    let entries = t.map_entries(&either);
 
     assert_eq!(entries.len(), 2);
     assert!(entries.contains(&(binary, int)) && entries.contains(&(atom, float)));
@@ -715,7 +779,7 @@ fn an_open_map_holds_anything_under_any_key() {
     let any = t.any();
     let open = t.map_top();
 
-    assert_eq!(t.map_entries(&open), Some(vec![(any, any)]));
+    assert_eq!(t.map_entries(&open), vec![(any, any)]);
 }
 
 /// `%{optional(any) => integer}`: every kind of key holds an integer. The kinds
@@ -727,16 +791,16 @@ fn a_map_that_writes_every_kind_of_key_holds_one_entry_for_all_of_them() {
     let every_kind: Vec<MapTypeEntry> = MapDomain::ALL.into_iter().map(|k| kind_entry(k, int)).collect();
     let map = t.map_of_entries(&every_kind);
 
-    assert_eq!(t.map_entries(&map), Some(vec![(any, int)]));
+    assert_eq!(t.map_entries(&map), vec![(any, int)]);
     let (keys, values, pairs) = (
         t.read_map(&map, MapReading::Keys),
         t.read_map(&map, MapReading::Values),
         t.read_map(&map, MapReading::Entries),
     );
     let pair = t.tuple(&[any, int]);
-    assert_eq!(keys, Some(t.list(any)));
-    assert_eq!(values, Some(t.list(int)));
-    assert_eq!(pairs, Some(t.list(pair)));
+    assert_eq!(keys, t.list(any));
+    assert_eq!(values, t.list(int));
+    assert_eq!(pairs, t.list(pair));
 }
 
 #[test]
@@ -748,7 +812,7 @@ fn the_kinds_of_a_map_that_writes_all_of_them_hold_the_union_of_their_values() {
     let map = t.map_of_entries(&kinds);
 
     let both = t.union(int, float);
-    assert_eq!(t.map_entries(&map), Some(vec![(any, both)]));
+    assert_eq!(t.map_entries(&map), vec![(any, both)]);
 }
 
 #[test]
@@ -759,7 +823,7 @@ fn a_named_key_keeps_its_own_entry_beside_the_kinds_of_a_map_that_writes_all_of_
     slots.push(named_entry("a", float));
     let map = t.map_of_entries(&slots);
 
-    assert_eq!(t.map_entries(&map), Some(vec![(a, float), (any, int)]));
+    assert_eq!(t.map_entries(&map), vec![(a, float), (any, int)]);
 }
 
 #[test]
@@ -770,7 +834,7 @@ fn a_map_with_a_named_key_and_every_kind_open_holds_anything_beside_the_named_ke
 
     assert_eq!(
         t.map_entries(&literal),
-        Some(vec![(a, int), (any, any)]),
+        vec![(a, int), (any, any)],
         "the spelled-out join of every kind is not what an open map answers"
     );
 }
@@ -795,10 +859,10 @@ fn the_empty_map_holds_no_entry() {
     let none = t.none();
     let empty = t.map_of_entries(&[kind_entry(MapDomain::Binary, none)]);
 
-    assert_eq!(t.map_entries(&empty), Some(Vec::new()));
+    assert_eq!(t.map_entries(&empty), Vec::new());
     let none_held = t.read_map(&empty, MapReading::Keys);
     let empty_list = t.list(none);
-    assert_eq!(none_held, Some(empty_list), "its keys are the empty list");
+    assert_eq!(none_held, empty_list, "its keys are the empty list");
 }
 
 #[test]
@@ -818,13 +882,16 @@ fn an_empty_literal_has_no_keys_while_empty_constraints_remain_open() {
     assert!(t.is_subtype(&with_atom, &unconstrained));
 }
 
+/// A reading of something that is no map raises, so it produces no list at all:
+/// `none`, unlike the empty map, whose keys are the empty list.
 #[test]
 fn a_type_with_no_map_in_it_holds_no_entries() {
     let mut t = Types::new();
     let int = t.int();
+    let none = t.none();
 
-    assert_eq!(t.map_entries(&int), None);
-    assert_eq!(t.read_map(&int, MapReading::Keys), None);
+    assert_eq!(t.map_entries(&int), Vec::new());
+    assert_eq!(t.read_map(&int, MapReading::Keys), none);
 }
 
 #[test]
@@ -833,7 +900,7 @@ fn the_keys_are_a_list_of_the_union_of_the_key_types() {
     let (a, binary, int, float) = (t.atom_lit("a"), t.str_t(), t.int(), t.float());
     let mixed = t.map_of_entries(&[named_entry("a", int), kind_entry(MapDomain::Binary, float)]);
 
-    let keys = t.read_map(&mixed, MapReading::Keys).expect("a map has keys");
+    let keys = t.read_map(&mixed, MapReading::Keys);
 
     let expected = t.union(a, binary);
     assert_eq!(keys, t.list(expected));
@@ -845,7 +912,7 @@ fn the_values_are_a_list_of_the_union_of_the_value_types() {
     let (int, float) = (t.int(), t.float());
     let mixed = t.map_of_entries(&[named_entry("a", int), kind_entry(MapDomain::Binary, float)]);
 
-    let values = t.read_map(&mixed, MapReading::Values).expect("a map has values");
+    let values = t.read_map(&mixed, MapReading::Values);
 
     let expected = t.union(int, float);
     assert_eq!(values, t.list(expected));
@@ -859,7 +926,7 @@ fn the_entries_keep_each_key_paired_with_its_own_value() {
     let (a, binary, int, float) = (t.atom_lit("a"), t.str_t(), t.int(), t.float());
     let mixed = t.map_of_entries(&[named_entry("a", int), kind_entry(MapDomain::Binary, float)]);
 
-    let pairs = t.read_map(&mixed, MapReading::Entries).expect("a map has entries");
+    let pairs = t.read_map(&mixed, MapReading::Entries);
 
     let paired = entry_set(&mut t, vec![(a, int), (binary, float)]);
     assert_eq!(pairs, t.list(paired));
@@ -876,9 +943,9 @@ fn an_open_map_reads_as_lists_of_any() {
     let open = t.map_top();
     let pair = t.tuple(&[any, any]);
 
-    assert_eq!(t.read_map(&open, MapReading::Keys), Some(t.list(any)));
-    assert_eq!(t.read_map(&open, MapReading::Values), Some(t.list(any)));
-    assert_eq!(t.read_map(&open, MapReading::Entries), Some(t.list(pair)));
+    assert_eq!(t.read_map(&open, MapReading::Keys), t.list(any));
+    assert_eq!(t.read_map(&open, MapReading::Values), t.list(any));
+    assert_eq!(t.read_map(&open, MapReading::Entries), t.list(pair));
 }
 
 /// Entries for one named key are read in order, as a literal writes them.
@@ -920,4 +987,59 @@ fn an_optional_entry_for_a_named_key_joins_what_the_key_holds() {
         "{}",
         t.display(&required_last)
     );
+}
+
+// Which maps pass a run-time test of a map type. The test reads only the module
+// a map names, so it asks what the type says about the `__struct__` key.
+
+/// Whether the test for `ty` lets a map that names no module pass, and which
+/// modules a map that passes may name.
+fn modules_tested(t: &Types, ty: &Ty) -> (bool, FiniteSet<ModuleName>) {
+    let test = t.runtime_type_predicate(ty);
+    (test.maps, test.named_structs)
+}
+
+#[test]
+fn a_run_time_test_of_the_empty_map_admits_no_struct() {
+    let mut t = Types::new();
+    let empty = t.map_literal(&[]);
+
+    assert_eq!(modules_tested(&t, &empty), (true, FiniteSet::none()));
+}
+
+#[test]
+fn a_run_time_test_of_a_map_that_holds_no_atom_key_admits_no_struct() {
+    let mut t = Types::new();
+    let int = t.int();
+    let by_binary = domain(&mut t, MapDomain::Binary, int);
+
+    assert_eq!(modules_tested(&t, &by_binary), (true, FiniteSet::none()));
+}
+
+#[test]
+fn a_run_time_test_of_a_map_whose_atom_keys_hold_no_atom_admits_no_struct() {
+    let mut t = Types::new();
+    let int = t.int();
+    let by_atom = domain(&mut t, MapDomain::Atom, int);
+
+    assert_eq!(modules_tested(&t, &by_atom), (true, FiniteSet::none()));
+}
+
+#[test]
+fn a_run_time_test_of_a_map_that_may_lack_its_module_admits_a_map_without_one() {
+    let mut t = Types::new();
+    let range = ModuleName::from_atom_name("Elixir.Range").expect("a module name");
+    let module = t.atom_lit(&range.atom_name());
+    let maybe_range = field(&mut t, "__struct__", module, true);
+
+    assert_eq!(modules_tested(&t, &maybe_range), (true, FiniteSet::lit(range)));
+}
+
+#[test]
+fn a_run_time_test_of_an_open_map_admits_every_map() {
+    let mut t = Types::new();
+    let int = t.int();
+    let open = field(&mut t, "a", int, false);
+
+    assert_eq!(modules_tested(&t, &open), (true, FiniteSet::any()));
 }

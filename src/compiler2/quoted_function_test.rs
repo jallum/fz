@@ -1,4 +1,4 @@
-use crate::ast::{Attribute, BinOp, BitSize, BitType, Expr, Pattern, PatternBitSize, Var, WithBinding};
+use crate::ast::{BinOp, BitSize, BitType, Expr, Pattern, PatternBitSize, Var, WithBinding};
 use crate::parser::lexer::Tok;
 use crate::telemetry::ConfiguredTelemetry;
 
@@ -118,9 +118,7 @@ def pack(x) when is_integer(x), do: <<x::integer-size(16), rest::binary-size(len
     let (root, sources) = grouped_function_root("pack.fz", source);
     let surface = derive_function_surface(&root, &sources).expect("derive function surface");
 
-    let Attribute::Spec(spec) = &surface.attrs[0] else {
-        panic!("expected @spec attr");
-    };
+    let spec = &surface.specs[0];
     assert_eq!(spec.name, "pack");
     assert_eq!(spec.param_body_tokens.len(), 1);
     assert!(
@@ -137,7 +135,7 @@ def pack(x) when is_integer(x), do: <<x::integer-size(16), rest::binary-size(len
     assert_eq!(fields[0].spec.ty, BitType::Integer);
     assert!(matches!(fields[0].spec.size, Some(BitSize::Literal(16))));
     assert_eq!(fields[1].spec.ty, BitType::Binary);
-    assert!(matches!(fields[1].spec.size, Some(BitSize::Var(ref name)) if name.name == "len"));
+    assert!(matches!(fields[1].spec.size, Some(BitSize::Var(ref name)) if name.node.name == "len"));
     assert_eq!(fields[1].spec.unit, Some(8));
 }
 
@@ -154,7 +152,7 @@ fn compiler2_bitstring_size_written_as_an_expression_decodes_to_that_expression(
     };
     assert!(matches!(
         fields[1].spec.size,
-        Some(PatternBitSize::Expr(ref size)) if matches!(size.node, Expr::BinOp(BinOp::Sub, _, _))
+        Some(PatternBitSize::Expr { expr: ref size, .. }) if matches!(size.node, Expr::BinOp(BinOp::Sub, _, _))
     ));
 }
 
@@ -182,9 +180,7 @@ def left + right, do: left + right
     let surface = derive_function_surface(&root, &sources).expect("derive function surface");
 
     assert_eq!(surface.name, "+");
-    let Attribute::Spec(spec) = &surface.attrs[0] else {
-        panic!("expected @spec attr");
-    };
+    let spec = &surface.specs[0];
     assert_eq!(spec.name, "+");
     assert_eq!(spec.param_body_tokens.len(), 2);
     assert!(spec.param_body_tokens.iter().all(
@@ -205,9 +201,7 @@ def +(x) when is_integer(x), do: x
     let surface = derive_function_surface(&root, &sources).expect("derive function surface");
 
     assert_eq!(surface.name, "+");
-    let Attribute::Spec(spec) = &surface.attrs[0] else {
-        panic!("expected @spec attr");
-    };
+    let spec = &surface.specs[0];
     assert_eq!(spec.name, "+");
     assert_eq!(
         spec.param_body_tokens.len(),
@@ -230,9 +224,10 @@ end
         panic!("expected with body");
     };
     assert_eq!(bindings.len(), 1);
-    let WithBinding::Match(pattern, expr) = &bindings[0] else {
+    let WithBinding::Match { pattern, guard, expr } = &bindings[0] else {
         panic!("expected match binding");
     };
+    assert!(guard.is_none());
     assert!(matches!(&pattern.node, Pattern::Tuple(parts) if parts.len() == 2));
     assert!(matches!(&expr.node, Expr::Var(name) if name.name == "v"));
     assert!(matches!(&body.node, Expr::Var(name) if name.name == "x"));
@@ -305,6 +300,27 @@ fn a_struct_expression_naming_its_module_with_a_variable_underscore_or_pin_is_re
         let (root, sources) = grouped_function_root("struct_expr.fz", &format!("def f(module), do: {written}\n"));
         let error = derive_function_surface(&root, &sources).expect_err("only a pattern may name a module so");
         let expected = format!("expected struct name to be a compile time atom or alias, got: {named}");
+        assert!(error.to_string().contains(&expected), "{written}: {error}");
+    }
+}
+
+#[test]
+fn a_struct_named_by_a_call_or_a_literal_is_refused_as_elixir_words_it() {
+    for (written, named) in [
+        ("%g(1){}", "g(1)"),
+        ("%1{}", "1"),
+        ("%\"a\"{}", "\"a\""),
+        ("%A.b(){}", "A.b()"),
+    ] {
+        let (root, sources) = grouped_function_root("struct_expr.fz", &format!("def f(), do: {written}\n"));
+        let error = derive_function_surface(&root, &sources).expect_err("the name is no module");
+        let expected = format!("expected struct name to be a compile time atom or alias, got: {named}");
+        assert!(error.to_string().contains(&expected), "{written}: {error}");
+
+        let (root, sources) = grouped_function_root("struct_pattern.fz", &format!("def f({written}), do: 1\n"));
+        let error = derive_function_surface(&root, &sources).expect_err("the name is no module and binds none");
+        let expected =
+            format!("expected struct name in a match to be a compile time atom, alias or a variable, got: {named}");
         assert!(error.to_string().contains(&expected), "{written}: {error}");
     }
 }
@@ -690,6 +706,38 @@ fn a_variable_inside_a_plus_plus_chain_is_refused_where_it_stands() {
     );
 }
 
+fn assert_pin_refused(pattern: &str, message: &str, covered: &str) {
+    let (error, text) = refusal_of(&format!("def f(s) do\n  case s do\n    {pattern} -> 1\n  end\nend\n"));
+    assert_eq!(
+        error.user_code(),
+        Some(crate::diag::codes::PARSE_INVALID_PIN),
+        "{pattern}: {error}"
+    );
+    assert_eq!(error.to_string(), message, "{pattern}");
+    assert_eq!(text, covered, "{pattern}: span");
+}
+
+#[test]
+fn a_pin_of_anything_but_a_variable_is_refused_as_it_is_written() {
+    for pin in [
+        "^1", "^-1", "^\"s\"", "^:a", "^Foo", "^foo()", "^a.b", "^{a, b}", "^[a]", "^%{}",
+    ] {
+        let message = format!("invalid argument for unary operator ^, expected an existing variable, got: {pin}");
+        for pattern in [pin.to_string(), format!("{{:ok, {pin}}}"), format!("%{{k: {pin}}}")] {
+            assert_pin_refused(&pattern, &message, pin);
+        }
+    }
+}
+
+#[test]
+fn a_pinned_underscore_is_refused_at_the_underscore() {
+    assert_pin_refused(
+        "^_",
+        "invalid use of _. _ can only be used inside patterns to ignore values and cannot be used in expressions. Make sure you are inside a pattern or change it accordingly",
+        "_",
+    );
+}
+
 /// A function head the way the expander leaves it after rewriting the one
 /// operator in its first parameter: the stamped call instead of the bare
 /// operator.
@@ -773,7 +821,10 @@ fn rescue_shape(clause: &crate::ast::RescueClause) -> (Option<String>, Vec<Strin
         clause
             .exceptions
             .iter()
-            .map(|exception| exception.node.atom_name())
+            .map(|exception| match &exception.node {
+                crate::ast::ModuleTarget::Unresolved(name) => name.atom_name(),
+                crate::ast::ModuleTarget::Exact(name) => panic!("an alias as written names no module yet: {name}"),
+            })
             .collect(),
     )
 }
@@ -1103,7 +1154,7 @@ fn a_spec_above_a_clause_is_that_clauses_spec_and_stays_in_the_functions_set() {
         .map(|clause| matches!(clause.specs[0].result_body_tokens.0.as_slice(), [token] if matches!(token.tok, Tok::True)))
         .collect::<Vec<_>>();
     assert_eq!(answers, [true, true, false]);
-    assert_eq!(surface.attrs.len(), 3, "the function-wide set still lists every spec");
+    assert_eq!(surface.specs.len(), 3, "the function-wide set still lists every spec");
 }
 
 #[test]
@@ -1175,9 +1226,7 @@ fn spec_head(spec_line: &str, def_line: &str) -> Result<(String, Vec<String>, St
     let item_roots = items.into_iter().map(|item| item.root()).collect::<Vec<_>>();
     let grouped = root.interned_list_subroot(&item_roots);
     let surface = derive_function_surface(&grouped, &sources).map_err(|error| format!("{error:?}"))?;
-    let Attribute::Spec(spec) = &surface.attrs[0] else {
-        panic!("expected @spec attr");
-    };
+    let spec = &surface.specs[0];
     Ok((
         spec.name.clone(),
         spec.param_body_tokens.iter().map(|body| spell(&body.0)).collect(),
@@ -1327,4 +1376,42 @@ fn a_prefix_call_head_is_read_only_when_its_parens_close_the_head() {
         spec_head("@spec -(integer) + integer :: t", "def a + b, do: a").expect("a unary operand of an infix head");
     assert_eq!(name, "+");
     assert_eq!(params.len(), 2);
+}
+
+/// An anonymous function has one arity. A clause that takes a different number
+/// of arguments from the first is the user's mistake, reported on that clause.
+#[test]
+fn an_anonymous_function_clause_of_another_arity_is_refused_where_it_stands() {
+    let (error, covered) = refusal_of("def f() do\n  fn x -> x; y when y > 1 -> y; a, b -> {a, b} end\nend\n");
+    assert_eq!(
+        error.user_code(),
+        Some(crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION),
+        "{error}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "cannot mix clauses with different arities in anonymous functions: the first clause takes 1, this one takes 2"
+    );
+    assert!(
+        covered.starts_with("a, b ->"),
+        "span starts at the odd clause: {covered:?}"
+    );
+}
+
+/// A macro can build a `fn` with no clauses, which no source text spells. It
+/// has no arity, so it is refused as the user's mistake.
+#[test]
+fn an_anonymous_function_without_clauses_is_refused() {
+    let heap = std::rc::Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let root = builder.root(builder.call("fn", &QuotedSourceMetadata::default(), &[]));
+    let error =
+        super::quoted_function::decode_standalone_expr(&root.cursor(), None, &crate::source::SourceMap::default())
+            .expect_err("a function needs a clause");
+    assert_eq!(
+        error.user_code(),
+        Some(crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION),
+        "{error}"
+    );
+    assert_eq!(error.to_string(), "an anonymous function needs at least one clause");
 }

@@ -1,0 +1,47 @@
+#---
+# purpose: "a key question finds a map holding the key exactly when the map is of the open map requiring it: a struct built by %S{} keeps every field through a %S{} head, so lit/1 and pinned/2 at that struct call only has/1, the miss arm cut, and a pinned key of one atom asks what the literal key asks; a struct that lost a by Map.delete gets Elixir's run-time answer 'no a', and a %S{a: a} pattern tests a's presence, so field/1 answers :no_field for it and {:field, 5} for %S{a: 5}"
+# oracle: self
+# oracle.stamp: e4239baad4a99a81
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule S do
+  defstruct a: 1, b: 2
+end
+
+defmodule Main do
+  def lit(%S{} = s) do
+    case s do
+      %{a: _} -> has(s)
+      _ -> lacks(s)
+    end
+  end
+
+  def pinned(%S{} = s, k) do
+    case s do
+      %{^k => _} -> has(s)
+      _ -> lacks(s)
+    end
+  end
+
+  def field(s) do
+    case s do
+      %S{a: a} -> {:field, a}
+      _ -> :no_field
+    end
+  end
+
+  def has(_), do: "has a"
+  def lacks(_), do: "no a"
+
+  def main() do
+    IO.puts(lit(%S{}))
+    IO.puts(lit(Map.delete(%S{}, :a)))
+    IO.puts(pinned(%S{}, :a))
+    IO.puts(pinned(Map.delete(%S{}, :a), :a))
+    IO.inspect(field(%S{a: 5}))
+    IO.inspect(field(Map.delete(%S{}, :a)))
+  end
+end
+
+Main.main()

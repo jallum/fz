@@ -1,6 +1,5 @@
 #---
 # purpose: "import L, except: [b: 1] written after import L, only: [a: 1, b: 1] takes b away from what is imported and brings nothing else in, so c/1 is undefined as it is in Elixir"
-# kind: run
 # expect: diagnostic
 # diagnostic.code: lower/unbound
 #---

@@ -19,8 +19,34 @@ use crate::source::Span;
 use super::identity::{FieldRecipe, FunctionId, ModuleId};
 use super::types::Ty;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(test), derive(PartialOrd, Ord))]
 pub struct ValueId(u32);
+
+#[cfg(test)]
+thread_local! {
+    static VALUE_ID_COMPARISONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn value_id_comparisons() -> u64 {
+    VALUE_ID_COMPARISONS.get()
+}
+
+#[cfg(test)]
+impl PartialOrd for ValueId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(test)]
+impl Ord for ValueId {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        VALUE_ID_COMPARISONS.set(value_id_comparisons() + 1);
+        self.0.cmp(&other.0)
+    }
+}
 
 /// Hashing a value id is the cost the dense per-body tables avoid, so tests
 /// count it.
@@ -100,6 +126,7 @@ impl ControlEntryId {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallArg {
     pub value: ValueId,
+    pub span: Span,
     pub ascription: Option<TypeExprBody>,
     pub ownership: crate::fz_ir::OwnershipMode,
 }
@@ -118,6 +145,9 @@ pub struct LoweredExtern {
     /// The one property of its argument the extern reads, when it declares
     /// `projects:`.
     pub projects: Option<crate::dispatch_matrix::ProjectedProperty>,
+    /// Whether what the extern is given comes back at most in its result. When
+    /// not, it may reach a caller the compiler cannot see.
+    pub borrows: bool,
 }
 
 /// The size a construction field writes. Only a pattern sizes a field by the
@@ -375,6 +405,23 @@ pub struct BodyTables {
     definitions: ValueMap<StepSite>,
     entries: Vec<StepUses>,
     callsite_entries: Vec<Option<ControlEntryId>>,
+    ways_in: Vec<WaysIn>,
+}
+
+/// The ways control reaches one entry: the tails that deliver a value to it
+/// (the continuation of a call, or of a value tail) and the branch edges that
+/// enter it (an `if` arm, a dispatch outcome or miss, a receive outcome or
+/// `after`, a `try` body or handler).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct WaysIn {
+    pub(crate) deliveries: u32,
+    pub(crate) branches: u32,
+}
+
+impl WaysIn {
+    pub(crate) fn total(self) -> u32 {
+        self.deliveries + self.branches
+    }
 }
 
 impl PartialEq for BodyTables {
@@ -402,7 +449,13 @@ impl BodyTables {
             definitions,
             entries: entry_uses,
             callsite_entries: callsite_entries(entries),
+            ways_in: count_ways_in(entries),
         }
+    }
+
+    /// How control reaches `entry`.
+    pub(crate) fn ways_in(&self, entry: ControlEntryId) -> WaysIn {
+        self.ways_in[entry.as_u32() as usize]
     }
 
     /// The values this entry's steps at or after `first_step`, and its tail,
@@ -441,13 +494,33 @@ impl BodyTables {
     }
 }
 
+/// How control reaches each entry, counted over every tail of the body.
+pub(crate) fn count_ways_in(entries: &[LoweredEntry]) -> Vec<WaysIn> {
+    let mut table = vec![WaysIn::default(); entries.len()];
+    for entry in entries {
+        if let LoweredTail::Value { dest, .. }
+        | LoweredTail::DirectCall { dest, .. }
+        | LoweredTail::ClosureCall { dest, .. } = &entry.tail
+            && let ControlDestination::Deliver(target) = dest
+        {
+            table[target.as_u32() as usize].deliveries += 1;
+        }
+        let mut index = 0;
+        while let Some(target) = entry.tail.branch(index) {
+            table[target.as_u32() as usize].branches += 1;
+            index += 1;
+        }
+    }
+    table
+}
+
 /// The entry whose `DirectCall` or `ClosureCall` tail makes each call, indexed
 /// by call-site number.
 ///
-/// No call site is named by two entries: lowering mints each call site once,
-/// and pruning only drops entries. Lowering numbers a function's call sites
-/// densely, and pruning leaves holes, so the index is as long as the largest
-/// number kept and a hole answers `None`.
+/// No call site is named by two entries: lowering mints each call site once.
+/// It numbers a function's call sites densely, and a call proved unreachable
+/// leaves a hole, so the index is as long as the largest number left and a hole
+/// answers `None`.
 fn callsite_entries(entries: &[LoweredEntry]) -> Vec<Option<ControlEntryId>> {
     let mut table = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
@@ -467,6 +540,12 @@ fn callsite_entries(entries: &[LoweredEntry]) -> Vec<Option<ControlEntryId>> {
 /// read from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EntryPlan(Rc<PatternDispatchPlan<Ty>>);
+
+impl EntryPlan {
+    pub(crate) fn plan(&self) -> &PatternDispatchPlan<Ty> {
+        &self.0
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoweredBody {
@@ -546,15 +625,16 @@ impl LoweredBody {
     }
 
     /// The body of a function whose clauses the plan selects among and feeds.
-    pub(crate) fn with_entry_plan(self, plan: Rc<PatternDispatchPlan<Ty>>) -> Self {
-        self.with_entry_plan_of(&Some(EntryPlan(plan)))
+    pub(crate) fn with_entry_plan(mut self, plan: Rc<PatternDispatchPlan<Ty>>) -> Self {
+        let Self::Clauses { entry_plan, .. } = &mut self;
+        *entry_plan = Some(EntryPlan(plan));
+        self
     }
 
-    /// The body of the same function with a different set of its clauses.
-    pub(crate) fn with_entry_plan_of(mut self, plan: &Option<EntryPlan>) -> Self {
-        let Self::Clauses { entry_plan, .. } = &mut self;
-        entry_plan.clone_from(plan);
-        self
+    /// How control reaches `entry`: its deliveries and its branch edges.
+    pub(crate) fn ways_in(&self, entry: ControlEntryId) -> WaysIn {
+        let Self::Clauses { tables, .. } = self;
+        tables.ways_in(entry)
     }
 
     /// The tail of the entry that makes the call at `callsite`.
@@ -578,6 +658,15 @@ impl LoweredBody {
     pub(crate) fn call_args(&self, callsite: CallSiteId) -> Option<&[CallArg]> {
         match self.callsite_tail(callsite)? {
             LoweredTail::DirectCall { args, .. } | LoweredTail::ClosureCall { args, .. } => Some(args),
+            _ => None,
+        }
+    }
+
+    /// The value the call at `callsite` binds its result to, or `None` when no
+    /// entry of this body makes that call.
+    pub(crate) fn call_result(&self, callsite: CallSiteId) -> Option<ValueId> {
+        match self.callsite_tail(callsite)? {
+            LoweredTail::DirectCall { value, .. } | LoweredTail::ClosureCall { value, .. } => Some(*value),
             _ => None,
         }
     }
@@ -695,6 +784,21 @@ impl LoweredBody {
             _ => panic!("a permission belongs to a recorded retention or an update"),
         }
     }
+
+    /// Record that the module the call ending `entry` is made on is the
+    /// `__struct__` of its argument at `argument`. Values are unchanged, so
+    /// the tables stand.
+    pub(crate) fn set_struct_argument(&mut self, entry: ControlEntryId, argument: usize) {
+        let Self::Clauses { entries, .. } = self;
+        let LoweredTail::DirectCall {
+            callee: DirectCallee::ModuleValue { struct_argument, .. },
+            ..
+        } = &mut entries[entry.as_u32() as usize].tail
+        else {
+            panic!("a struct argument belongs to a call on a module value")
+        };
+        *struct_argument = Some(argument);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -712,9 +816,7 @@ pub struct LoweredEntry {
     pub span: Span,
     pub origin: ControlEntryOrigin,
     pub params: Vec<ValueId>,
-    pub captures: Vec<ValueId>,
-    /// For each of `captures`, the capture whose transport layout it reuses.
-    pub capture_owners: Vec<CaptureOwner>,
+    pub captures: Vec<EntryCapture>,
     pub physical_captures: Vec<ValueId>,
     pub physical_params: Vec<ValueId>,
     pub steps: Vec<LoweredStep>,
@@ -729,6 +831,44 @@ pub struct LoweredEntry {
 pub struct CaptureOwner {
     pub entry: ControlEntryId,
     pub index: usize,
+}
+
+/// A live value and the first slot on its chain that determines its layout.
+/// Keeping both ids together avoids padding a nested owner beside the value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryCapture {
+    value: ValueId,
+    owner_entry: ControlEntryId,
+    owner_index: usize,
+}
+
+impl EntryCapture {
+    pub fn value(self) -> ValueId {
+        self.value
+    }
+    pub fn owner(self) -> CaptureOwner {
+        CaptureOwner {
+            entry: self.owner_entry,
+            index: self.owner_index,
+        }
+    }
+    pub(crate) fn resolve(entry: ControlEntryId, values: &[ValueId], parent: &[Self]) -> Vec<Self> {
+        values
+            .iter()
+            .copied()
+            .enumerate()
+            .map(
+                |(index, value)| match parent.binary_search_by_key(&value.as_u32(), |c| c.value.as_u32()) {
+                    Ok(at) => parent[at],
+                    Err(_) => Self {
+                        value,
+                        owner_entry: entry,
+                        owner_index: index,
+                    },
+                },
+            )
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -859,6 +999,16 @@ pub enum ControlDestination {
     Deliver(ControlEntryId),
 }
 
+impl ControlDestination {
+    /// The entry the value is delivered to, when it does not leave the body.
+    pub(crate) fn delivered(&self) -> Option<ControlEntryId> {
+        match self {
+            Self::Return => None,
+            Self::Deliver(entry) => Some(*entry),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct DispatchBindings<V = ValueId> {
     pub pinned: Vec<V>,
@@ -877,15 +1027,30 @@ impl<V> Default for DispatchBindings<V> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ControlDispatch {
     pub(crate) plan: Rc<PatternDispatchPlan<Ty>>,
-    pub(crate) outcomes: Vec<OutcomeEdge>,
+    /// One slot per plan outcome, in the plan's order. An outcome the plan
+    /// cannot win has no edge: nothing runs it, so it names no entry and
+    /// binds no subject.
+    outcomes: Vec<Option<OutcomeEdge>>,
     /// Where a subject that no outcome claims goes. Absent when the plan
-    /// raises its last resort instead, or has no decision that ends with no
-    /// outcome.
+    /// raises its last resort instead, or when the trimmed plan it adopted
+    /// has no decision that ends with no outcome.
     pub(crate) miss_entry: Option<ControlEntryId>,
     /// Present when this dispatch asks whether the base of a map update or a
     /// field read is a map: the site it belongs to, judged by what the base
     /// entered as.
     pub(crate) map_base: Option<MapBaseSite>,
+    /// For each input the body built as a tuple literal for this dispatch (a
+    /// `case` on `{a, b}`), the values it was built from, in input order. An
+    /// arm narrows them as it narrows the input.
+    input_items: Vec<Box<[BuiltItem]>>,
+}
+
+/// A value a tuple literal was built from, with the values it was built from
+/// in turn when it is itself a tuple literal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BuiltItem {
+    pub(crate) value: ValueId,
+    pub(crate) items: Box<[BuiltItem]>,
 }
 
 /// The map update or field read whose base a dispatch tests for a map.
@@ -912,11 +1077,11 @@ pub(crate) struct OutcomeEdge {
 }
 
 /// The subjects any of `edges` binds into its target.
-pub(crate) fn outcome_argument_subjects(
-    edges: &[OutcomeEdge],
-) -> impl Iterator<Item = crate::dispatch_matrix::SubjectId> + '_ {
+pub(crate) fn outcome_argument_subjects<'a>(
+    edges: impl IntoIterator<Item = &'a OutcomeEdge, IntoIter: 'a>,
+) -> impl Iterator<Item = crate::dispatch_matrix::SubjectId> + 'a {
     edges
-        .iter()
+        .into_iter()
         .flat_map(|edge| edge.arguments.iter().map(|argument| argument.subject))
 }
 
@@ -957,10 +1122,39 @@ impl ControlDispatch {
         );
         Self {
             plan,
-            outcomes,
+            outcomes: outcomes.into_iter().map(Some).collect(),
             miss_entry,
             map_base: None,
+            input_items: Vec::new(),
         }
+    }
+
+    pub(crate) fn narrowing_the_items_of_its_inputs(mut self, input_items: Vec<Box<[BuiltItem]>>) -> Self {
+        self.input_items = input_items;
+        self
+    }
+
+    /// The values the body built input `input` from, empty when it did not
+    /// build it as a tuple literal for this dispatch.
+    pub(crate) fn input_items(&self, input: usize) -> &[BuiltItem] {
+        self.input_items.get(input).map_or(&[], |items| items)
+    }
+
+    /// The edge of every outcome the plan can win, in the plan's order.
+    pub(crate) fn edges(&self) -> impl Iterator<Item = &OutcomeEdge> + '_ {
+        self.outcomes.iter().flatten()
+    }
+
+    /// Each edge with the position of the outcome it answers.
+    pub(crate) fn numbered_edges(&self) -> impl Iterator<Item = (usize, &OutcomeEdge)> + '_ {
+        self.outcomes
+            .iter()
+            .enumerate()
+            .filter_map(|(outcome, edge)| edge.as_ref().map(|edge| (outcome, edge)))
+    }
+
+    pub(crate) fn edges_mut(&mut self) -> impl Iterator<Item = &mut OutcomeEdge> + '_ {
+        self.outcomes.iter_mut().flatten()
     }
 
     pub(crate) fn testing_a_map_base(mut self, map_base: Option<MapBaseSite>) -> Self {
@@ -969,35 +1163,33 @@ impl ControlDispatch {
     }
 
     /// Every entry this dispatch can hand control to: the entry of each
-    /// outcome, then the miss.
-    pub(crate) fn successors(&self) -> impl Iterator<Item = ControlEntryId> + '_ {
-        self.outcomes.iter().map(|edge| edge.target).chain(self.miss_entry)
+    /// outcome the plan can win, then the miss when some decision wins none.
+    /// Every walk of a body follows these edges.
+    pub(crate) fn targets(&self) -> impl Iterator<Item = ControlEntryId> + '_ {
+        self.edges().map(|edge| edge.target).chain(self.miss_entry)
     }
 
-    pub(crate) fn successors_mut(&mut self) -> impl Iterator<Item = &mut ControlEntryId> {
-        self.outcomes
-            .iter_mut()
-            .map(|edge| &mut edge.target)
-            .chain(self.miss_entry.as_mut())
-    }
-
-    /// Adopt the plan an activation's types leave. Without a decision that
-    /// ends with no outcome, there is no miss to go to.
+    /// Adopt the plan an activation's types leave. An outcome or a miss that
+    /// plan cannot take is no longer named, so no body keeps an entry for it.
     pub(crate) fn adopt_trimmed(&mut self, plan: Rc<PatternDispatchPlan<Ty>>) {
-        if !plan.can_fail() {
-            self.miss_entry = None;
+        for (outcome, edge) in self.outcomes.iter_mut().enumerate() {
+            if !plan.can_win(crate::dispatch_matrix::OutcomeId(outcome as u32)) {
+                *edge = None;
+            }
         }
+        self.miss_entry = self.miss_entry.filter(|_| plan.can_fail());
         self.plan = plan;
     }
 
     /// The subjects some outcome of this dispatch binds into its target.
     pub(crate) fn argument_subjects(&self) -> impl Iterator<Item = crate::dispatch_matrix::SubjectId> + '_ {
-        outcome_argument_subjects(&self.outcomes)
+        outcome_argument_subjects(self.edges())
     }
 
     pub(crate) fn outcome(&self, outcome: crate::dispatch_matrix::OutcomeId) -> &OutcomeEdge {
         self.outcomes
             .get(outcome.0 as usize)
+            .and_then(Option::as_ref)
             .expect("every winning outcome has one target edge")
     }
 }
@@ -1012,7 +1204,7 @@ impl LoweredTail {
             Self::If {
                 then_entry, else_entry, ..
             } => [*then_entry, *else_entry].get(index).copied(),
-            Self::Dispatch { dispatch, .. } => dispatch.successors().nth(index),
+            Self::Dispatch { dispatch, .. } => dispatch.targets().nth(index),
             Self::Receive(receive) => match receive.outcomes.get(index) {
                 Some(edge) => Some(edge.target),
                 None if index == receive.outcomes.len() => receive.after.as_ref().map(|after| after.entry),
@@ -1023,29 +1215,39 @@ impl LoweredTail {
         }
     }
 
-    pub(crate) fn outcome_edges(&self) -> &[OutcomeEdge] {
-        match self {
-            Self::Dispatch { dispatch, .. } => &dispatch.outcomes,
-            Self::Receive(receive) => &receive.outcomes,
-            _ => &[],
-        }
+    pub(crate) fn outcome_edges(&self) -> impl Iterator<Item = &OutcomeEdge> + '_ {
+        let (dispatch, receive) = match self {
+            Self::Dispatch { dispatch, .. } => (Some(&**dispatch), None),
+            Self::Receive(receive) => (None, Some(receive)),
+            _ => (None, None),
+        };
+        dispatch
+            .into_iter()
+            .flat_map(ControlDispatch::edges)
+            .chain(receive.into_iter().flat_map(|receive| receive.outcomes.iter()))
     }
 
     /// The edges of a `case` decision, whose arms are handed their subjects
     /// laid out by the arm's own demand.
-    pub(crate) fn dispatch_outcome_edges(&self) -> &[OutcomeEdge] {
+    pub(crate) fn dispatch_outcome_edges(&self) -> impl Iterator<Item = &OutcomeEdge> + '_ {
         match self {
-            Self::Dispatch { dispatch, .. } => &dispatch.outcomes,
-            _ => &[],
+            Self::Dispatch { dispatch, .. } => Some(dispatch.edges()),
+            _ => None,
         }
+        .into_iter()
+        .flatten()
     }
 
-    pub(crate) fn outcome_edges_mut(&mut self) -> &mut [OutcomeEdge] {
-        match self {
-            Self::Dispatch { dispatch, .. } => &mut dispatch.outcomes,
-            Self::Receive(receive) => &mut receive.outcomes,
-            _ => &mut [],
-        }
+    pub(crate) fn outcome_edges_mut(&mut self) -> impl Iterator<Item = &mut OutcomeEdge> + '_ {
+        let (dispatch, receive) = match self {
+            Self::Dispatch { dispatch, .. } => (Some(&mut **dispatch), None),
+            Self::Receive(receive) => (None, Some(receive)),
+            _ => (None, None),
+        };
+        dispatch
+            .into_iter()
+            .flat_map(ControlDispatch::edges_mut)
+            .chain(receive.into_iter().flat_map(|receive| receive.outcomes.iter_mut()))
     }
 
     pub(crate) fn dispatch_plan(&self) -> &PatternDispatchPlan<Ty> {
@@ -1079,12 +1281,10 @@ impl LoweredBody {
         } = self;
         match owner {
             SubjectOwner::Entry(entry) => entries[entry.as_u32() as usize].tail.dispatch_plan(),
-            SubjectOwner::Clause(_) => {
-                &entry_plan
-                    .as_ref()
-                    .expect("a clause is fed by its function's entry plan")
-                    .0
-            }
+            SubjectOwner::Clause(_) => entry_plan
+                .as_ref()
+                .expect("a clause is fed by its function's entry plan")
+                .plan(),
         }
     }
 
@@ -1102,7 +1302,6 @@ impl LoweredBody {
                 let edge = entries[entry.as_u32() as usize]
                     .tail
                     .outcome_edges()
-                    .iter()
                     .find(|edge| edge.arguments.iter().any(|argument| argument.parameter == parameter))
                     .expect("a parameter has the edge that hands it");
                 (edge.target, &edge.arguments)
@@ -1131,7 +1330,6 @@ impl LoweredBody {
                 &mut entries[entry.as_u32() as usize]
                     .tail
                     .outcome_edges_mut()
-                    .iter_mut()
                     .find(|edge| edge.target == target)
                     .expect("a decision hands the entries it targets")
                     .arguments
@@ -1143,35 +1341,41 @@ impl LoweredBody {
     pub(crate) fn dispatch_subject_origin(
         &self,
         owner: SubjectOwner,
-        mut subject: crate::dispatch_matrix::SubjectId,
+        subject: crate::dispatch_matrix::SubjectId,
     ) -> (SubjectOriginRoot, SubjectPath<'_>) {
         let Self::Clauses { clauses, entries, .. } = self;
-        let plan = self.decision_plan(owner);
-        let mut path = SubjectPath::new();
-        loop {
-            match plan.subject(subject) {
-                crate::dispatch_matrix::SubjectSource::Input { ordinal } => {
-                    path.reverse();
-                    let ordinal = *ordinal as usize;
-                    let root = match owner {
-                        SubjectOwner::Clause(clause) => {
-                            SubjectOriginRoot::Value(clauses[clause as usize].params[ordinal])
-                        }
-                        SubjectOwner::Entry(entry) => match &entries[entry.as_u32() as usize].tail {
-                            LoweredTail::Dispatch { inputs, .. } => SubjectOriginRoot::Value(inputs[ordinal]),
-                            LoweredTail::Receive(_) => {
-                                assert_eq!(ordinal, 0, "receive has one mailbox message input");
-                                SubjectOriginRoot::MailboxMessage(entry)
-                            }
-                            _ => unreachable!(),
-                        },
-                    };
-                    return (root, path);
+        let (ordinal, path) = plan_input_of(self.decision_plan(owner), subject);
+        let root = match owner {
+            SubjectOwner::Clause(clause) => SubjectOriginRoot::Value(clauses[clause as usize].params[ordinal]),
+            SubjectOwner::Entry(entry) => match &entries[entry.as_u32() as usize].tail {
+                LoweredTail::Dispatch { inputs, .. } => SubjectOriginRoot::Value(inputs[ordinal]),
+                LoweredTail::Receive(_) => {
+                    assert_eq!(ordinal, 0, "receive has one mailbox message input");
+                    SubjectOriginRoot::MailboxMessage(entry)
                 }
-                crate::dispatch_matrix::SubjectSource::Projection(projection) => {
-                    path.push(&projection.kind);
-                    subject = projection.source;
-                }
+                _ => unreachable!(),
+            },
+        };
+        (root, path)
+    }
+}
+
+/// The input of `plan` that `subject` is a part of, and the path from that
+/// input to it.
+pub(crate) fn plan_input_of(
+    plan: &PatternDispatchPlan<Ty>,
+    mut subject: crate::dispatch_matrix::SubjectId,
+) -> (usize, SubjectPath<'_>) {
+    let mut path = SubjectPath::new();
+    loop {
+        match plan.subject(subject) {
+            crate::dispatch_matrix::SubjectSource::Input { ordinal } => {
+                path.reverse();
+                return (*ordinal as usize, path);
+            }
+            crate::dispatch_matrix::SubjectSource::Projection(projection) => {
+                path.push(&projection.kind);
+                subject = projection.source;
             }
         }
     }
@@ -1200,7 +1404,14 @@ pub enum DirectCallee {
     Function(FunctionId),
     /// The function `function` of the module the value `module` holds:
     /// `m.f(a)`. The module only chooses the target; it is not an argument.
-    ModuleValue { module: ValueId, function: String },
+    ModuleValue {
+        module: ValueId,
+        function: String,
+        /// The argument whose `__struct__` `module` is, when the body binds it
+        /// so (`%m{} = s` or `s.__struct__`): each module is handed only the
+        /// values of that argument that name it.
+        struct_argument: Option<usize>,
+    },
 }
 
 impl DirectCallee {
@@ -1263,7 +1474,29 @@ pub enum LoweredTail {
         /// the program's entry, which a process with none of its own is
         /// delivered.
         bottom: bool,
+        /// The raised exceptions whose value a clause of the handler binds.
+        binds: HandlerBinds,
     },
+}
+
+/// The raised exceptions whose value some clause of a handler binds. A bare
+/// `rescue e` binds every exception; `rescue e in [A, B]` binds `A` and `B`;
+/// `rescue A` binds none, and a `catch` clause binds the reason, never the
+/// exception. An exception no clause binds passes through the handler without
+/// its value being read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HandlerBinds {
+    Every,
+    Modules(Vec<ModuleId>),
+}
+
+impl HandlerBinds {
+    pub fn binds(&self, module: ModuleId) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Modules(modules) => modules.contains(&module),
+        }
+    }
 }
 
 /// How a callsite's positional args map onto its callee's semantic input

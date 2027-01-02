@@ -3,6 +3,7 @@ mod backend_program;
 mod bad_arguments;
 mod body;
 pub(crate) use body::{OutcomeEdge, outcome_argument_subjects};
+pub(crate) mod call_arms;
 pub(crate) mod callsite_dispatch;
 mod callsite_needs;
 mod canon;
@@ -14,6 +15,7 @@ mod definition_cycle;
 mod definition_time;
 #[cfg(test)]
 mod definition_time_test;
+mod derived_view;
 pub(crate) mod dispatch;
 mod dispatch_reachability;
 mod drive;
@@ -22,6 +24,8 @@ mod entry_walk;
 mod env_projection;
 mod executable_facts;
 mod frontdoor;
+mod id_map;
+pub use id_map::{EntryMap, IdMap, ValueMap};
 mod identity;
 pub(crate) mod incoming_inputs;
 mod into_body;
@@ -31,6 +35,8 @@ mod jobs;
 mod kernel_imports;
 mod key_read;
 mod keying;
+mod param_set;
+pub use param_set::ParamSet;
 mod macro_run;
 mod map_base;
 mod module_interface;
@@ -40,6 +46,7 @@ pub(crate) mod native_codegen;
 mod product_drive;
 mod protocol;
 mod pruned_body;
+pub use pruned_body::PrunedBody;
 pub(crate) mod pull;
 mod quote_imports;
 mod quoted_concat_pattern;
@@ -47,6 +54,7 @@ mod quoted_expander;
 mod quoted_function;
 mod quoted_surface;
 mod reach;
+mod region_proof;
 mod resolve;
 mod runtime;
 mod scope;
@@ -67,10 +75,9 @@ mod type_equations;
 mod type_expr;
 mod typedef;
 use fz_types as types;
-mod value_map;
+mod value_flow;
 mod value_set;
 mod value_sources;
-pub use value_map::ValueMap;
 pub use value_set::ValueSet;
 mod work_start;
 mod world;
@@ -87,8 +94,8 @@ pub use artifact::{
 pub(crate) use artifact::{NativeBody, NativeProgram};
 pub use body::{
     BodyState, CallSiteId, CaptureOwner, ControlDestination, ControlDispatch, ControlEntryId, ControlEntryOrigin,
-    DispatchBindings, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize, LoweredBody, LoweredBodyMap, LoweredClause,
-    LoweredEntry, LoweredExtern, LoweredReceive, LoweredStep, LoweredTail, ReceiveAfter, ValueId,
+    DispatchBindings, EntryCapture, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize, LoweredBody, LoweredBodyMap,
+    LoweredClause, LoweredEntry, LoweredExtern, LoweredReceive, LoweredStep, LoweredTail, ReceiveAfter, ValueId,
 };
 pub(crate) use canon::function_label;
 pub use cli::run as run_cli;
@@ -106,24 +113,26 @@ pub use frontdoor::{FrontDoorError, parse_quoted_program};
 pub use identity::{
     ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, FunctionBody, FunctionId, FunctionMap, FunctionRef,
     FunctionSource, FunctionState, KeySlot, ModuleId, ModuleMap, ModuleSource, ModuleSourceKind, ModuleState,
-    NotedTypeDecl, RootEntry, RootId, RootKind, RootMap, SuppliedSlots, TypeName,
+    NotedTypeDecl, RootEntry, RootId, RootKind, RootMap, TypeName,
 };
+pub use jobs::WalkOutcome;
 pub(crate) use keying::InputDemand;
 pub use module_interface::{
     InterfaceCallableKind, InterfaceExpectation, InterfaceRequester, ModuleInterface, ModuleInterfaceCallable,
     ReadyOrPending,
 };
 pub use namespace::{BindingId, Namespace, NamespaceStore, NamespaceSymbol};
-pub(crate) use product_drive::FailedUnsettled;
+pub(crate) use product_drive::{DriveCpu, FailedUnsettled};
 pub(crate) use pull::{ProductKey, ProductScope, PullSession};
 pub use reach::{CallChain, ReachSeed};
 pub use scope::ScopeSnapshot;
-pub(crate) use semantic::CallableConstructionTargetKey;
 pub use semantic::{
-    ActivationAnalysis, ActivationMap, ActivationSlot, CallSiteKey, CallSiteMap, CallSiteResolution, CallSiteSummary,
+    ActivationAnalysis, ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteSummary,
     CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, ContributionMap, ContributionReplace,
-    EntryReachability, ExecutableRuntimeDemand, RuntimeDemand, SelectedCallee, ShapeDemand, UndefinedFunction,
+    EntryReachability, ExecutableRuntimeDemand, NoReturnWhy, PathResult, RuntimeDemand, SelectedCallee, ShapeDemand,
+    UndefinedFunction, UnknownWhy,
 };
+pub(crate) use semantic::{CallableConstructionKey, CallableConstructionTargetsKey};
 pub use source::{
     Horizon, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap,
     QuotedSourceKey, QuotedSourceMetadata, QuotedSourceRoot,
@@ -146,6 +155,10 @@ mod artifact_test;
 #[cfg(test)]
 mod binary_key_literal_test;
 #[cfg(test)]
+mod bitstring_pattern_narrowing_test;
+#[cfg(test)]
+mod case_tuple_narrowing_test;
+#[cfg(test)]
 mod closure_denotation_test;
 #[cfg(test)]
 mod code_test;
@@ -162,7 +175,11 @@ mod drive_test;
 #[cfg(test)]
 mod elixir_surface_fixtures_test;
 #[cfg(test)]
+mod equality_narrowing_test;
+#[cfg(test)]
 mod extern_entry_dispatch_test;
+#[cfg(test)]
+mod failed_match_narrowing_test;
 #[cfg(test)]
 mod fixture_contract_harness_test;
 #[cfg(test)]
@@ -174,9 +191,15 @@ mod gated_job_starts_test;
 #[cfg(test)]
 mod group_conclusion_test;
 #[cfg(test)]
+mod guard_equality_narrowing_test;
+#[cfg(test)]
+mod guard_integer_set_test;
+#[cfg(test)]
 mod guard_membership_test;
 #[cfg(test)]
 mod guard_type_fold_test;
+#[cfg(test)]
+mod guard_union_narrowing_test;
 #[cfg(test)]
 mod input_demand_answers_test;
 #[cfg(test)]
@@ -185,6 +208,12 @@ mod kernel_imports_test;
 mod list_reuse_test;
 #[cfg(test)]
 mod map_entry_types_test;
+#[cfg(test)]
+mod map_key_decision_test;
+#[cfg(test)]
+mod map_key_literal_test;
+#[cfg(test)]
+mod map_literal_type_test;
 #[cfg(test)]
 mod map_value_lookup_test;
 #[cfg(test)]
@@ -205,6 +234,8 @@ mod scope_test;
 mod semantic_analysis_test;
 #[cfg(test)]
 mod source_test;
+#[cfg(test)]
+mod struct_type_test;
 #[cfg(test)]
 mod telemetry_dump_test;
 #[cfg(test)]

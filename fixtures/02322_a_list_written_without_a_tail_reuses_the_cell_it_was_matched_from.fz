@@ -1,6 +1,5 @@
 #---
 # purpose: a one-element list written without a tail rewrites the cell its head was matched from, exactly as `[h | []]` does, and allocates when the source is still wanted, the head is another value, or the cell is shared
-# kind: run
 # count: memory
 #---
 #

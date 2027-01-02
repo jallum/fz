@@ -1,8 +1,7 @@
 #---
 # purpose: a comparison in a guard orders atoms and lists as the same comparison does in an expression, in a clause head, a case and a receive, whether the atoms' first eight name bytes differ or tie
-# kind: run
 # oracle: self
-# oracle.stamp: 96f24da33cd5cdc2
+# oracle.stamp: 40df008eab73b9f0
 #---
 defmodule Order do
   def head(a, b) when a < b, do: :lt

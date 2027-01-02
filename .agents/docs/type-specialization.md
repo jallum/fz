@@ -102,13 +102,13 @@ the cross-activation fixpoint lives entirely in the fact graph: a call reads its
 callee's `ReturnType` fact through `World::answer_use` (`prepare_function_call`).
 A partner — the caller itself, or a callee already waiting on the caller —
 reads it current and re-runs on every widen, the two forming one fixpoint. Any
-other callee is read once it concludes; until then the call is `CallReturn::Awaited`,
+other callee is read once it concludes; until then the call is `Unknown(Awaited)`,
 the caller's own return withholds instead of publishing from an incomplete walk,
 and the caller re-runs once, when the wait resolves, not once per intermediate
 revision.
 
 A table over the values of one body is a `ValueMap<V>`: a vector indexed by
-`ValueId`, in `compiler2/value_map.rs`. Like a `ValueSet`, it is made once at
+`ValueId`, in `compiler2/id_map.rs`. Like a `ValueSet`, it is made once at
 its body's size (`ValueMap::for_values(value_count)`) and never grows; an id
 past the count panics. It holds a slot for every value of the body, so it
 belongs to work done once per body. What lives per entry, per visit or per
@@ -141,7 +141,7 @@ BinaryOp       binop_ty(op, l, r)                 arithmetic -> int/float, cmp -
 UnaryOp        unop_ty(op, x)
 DirectCall /   resolve_*_call -> callee activation + its ReturnType via
 ClosureCall      answer_use (current if partner, concluded otherwise, else
-                 CallReturn::Awaited; closure target read from the callee
+                 Unknown(Awaited); closure target read from the callee
                  value's closure-lit type)
 MapIndex /     any()                              not value-tracked
 NamedFunctionRef
@@ -181,9 +181,9 @@ A ground argument is keyed as observed, `any` included, so a callee called with
 carrying type variables is instantiated from the callee's `@spec`
 (`instantiate_open_inputs`, see [`specs`](specs.md)). A partner reads it current and re-runs and
 re-unions on every later widen. Any other callee is read once concluded; until then the call
-returns `CallReturn::Awaited`, the value it would have delivered is marked
-unknown, and that mark propagates through every value computed from it
-(`SemanticValues::any_unknown`) to the activation's own return: an unknown
+returns `Unknown(Awaited)`, the value it would have delivered is held as
+unknown, with no type, and so is every value computed from it
+(`Held::Unknown`), up to the activation's own return: an unknown
 reaching a reachable path absorbs the whole return, so the run publishes no
 `ReturnType`, and the previous claim, if any, stands until a run that
 finishes every path comes back. Every moving part is monotone: return
@@ -323,8 +323,9 @@ type that repeats itself before it reaches the key. Folding the two axes would
 have to raise a returned position to `Whole`, which has no collapse at all.
 
 Positions the call CYCLE supplies are found as a LEAST FIXPOINT, once per
-function, and published as `BodyKeying::cycle_supplied`, one bit per whole input
-slot, on its `Recursive` fact. The cycle of a function is its `static_reach`
+function, and published as `BodyKeying::cycle_supplied`, a `ParamSet` of whole
+input slots with a place for every parameter a function can take, on its
+`Recursive` fact. The cycle of a function is its `static_reach`
 members that reach it back (`cycle_members`, `jobs/keying.rs`); a self-recursive
 function is the cycle of one. `derive_recursive` waits for the `LoweredBody` of
 every member and reads each direct call among them. A position (function, slot,
@@ -569,18 +570,17 @@ fib(0,0,1), fib(1,0,1), fib(10,0,1), fib(20,0,1)
 
 Three states stay distinct, and conflating them poisons the fixpoint:
 
-- **Not computed yet** — the callee's return EVIDENCE is absent
-  (`world.activation_return` yields `None`). Absence never becomes a type: the
-  walk's path results are `Option<Ty>` and an evidence-less path contributes
-  the join identity (`jobs/semantic.rs`), while the caller's subscription to
+- **Not known** — the callee's return is stored as `PathResult::Unknown`, with
+  the reason. It never becomes a type: a path that reads it
+  answers `Unknown` itself, while the caller's subscription to
   the `ReturnType` fact — current if it is a partner, otherwise a wait that
-  re-wakes it once the callee concludes — re-runs it when evidence arrives. At
-  the settled
-  fixpoint, still-absent evidence IS the fact "provably never returns" and
-  only there converts to `none` (`CallTargetSummary::settled_return`,
-  the materializer).
-- **`none`** — a settled empty type: the value set is uninhabited (a callee that
-  always diverges, or a call with an empty argument type). It stays `none`.
+  re-wakes it once the callee concludes — re-runs it when evidence arrives. A
+  return still not known once everything has settled is a compile error (see
+  [`semantic-fixpoint`](semantic-fixpoint.md), *Settled code reads a proof or a
+  value*).
+- **`none`** — a proven empty type: the value set is uninhabited (a callee that
+  provably never returns, or a call with an empty argument type). It stays
+  `none`.
 - **`any`** — a real top fact (an untracked value, a named-ref call), not a stand-in
   for missing proof.
 
