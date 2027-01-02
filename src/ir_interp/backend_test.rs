@@ -10,6 +10,24 @@ use crate::telemetry::ConfiguredTelemetry;
 use fz_runtime::counting::Counting;
 use fz_runtime::ir_runtime::{fz_list_head, fz_list_tail};
 
+#[test]
+fn bitstring_construction_preserves_a_runtime_width_above_32_bits() {
+    let transport = TransportStore::new(&mut crate::compiler2::Types::new());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
+    let process = runtime.process_ptr(1).unwrap();
+    let width = 1_i64 << 32;
+    let value = ValueId::from_u32(0);
+    let mut frame = Frame::sized(1);
+    frame.insert(value, BackendBoundValue::Runtime(AnyValue::Int(width)));
+    let size = Some(crate::compiler2::LoweredBitSize::Value(value));
+
+    assert_eq!(
+        backend_bit_size_value(&transport, process, &frame, &size),
+        Ok((1, width.cast_unsigned())),
+        "the field descriptor carries the full width before any allocation"
+    );
+}
+
 /// Entry dispatch refuses to decide when an input its plan reads never
 /// arrived: the questions it asks have no value to ask them of.
 #[test]
