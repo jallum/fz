@@ -1741,6 +1741,27 @@ fn a_built_binarys_symbols_name_the_source_functions() {
     );
 }
 
+/// A source is named by where it is and not by how the command line spells it,
+/// as in Elixir: in what the program reads and in what a message shows.
+#[test]
+fn a_source_is_named_with_the_dots_of_its_path_resolved() {
+    let directory = ScratchPath::new("fz2_spelled", "");
+    std::fs::create_dir_all(directory.join("sub")).expect("make the source's directory");
+    let source = directory.join("named.fz");
+    let spelled = directory.join("sub/../named.fz");
+
+    write(&source, "def main(), do: IO.puts(__ENV__.file)\n").expect("write the program");
+    let ran = run_fz2_without_color(&[OsStr::new("run"), spelled.as_os_str()]);
+    assert_successful_stdout(&ran, &format!("{}\n", source.display()), "fz2 run of a path with `..`");
+
+    write(&source, "def main(), do: missing\n").expect("write the refused program");
+    let refused = output_text(&run_fz2_without_color(&[OsStr::new("run"), spelled.as_os_str()]));
+    assert!(
+        refused.contains(&format!("--> {}:1:17", source.display())),
+        "the message names the source with its dots resolved; output={refused}"
+    );
+}
+
 #[test]
 fn build_stays_on_compiler2_telemetry_and_links_a_native_binary() {
     let source_path = ScratchPath::new("fz2_build", ".fz");

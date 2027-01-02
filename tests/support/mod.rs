@@ -15,12 +15,16 @@ static NONCE: AtomicU64 = AtomicU64::new(0);
 /// is removed when it goes out of scope: a file, a directory tree, and the
 /// object file a build leaves beside a binary. A test that panics or returns
 /// early leaves nothing for a recycled pid to collide with.
+///
+/// It is spelled physically, however `TMPDIR` is: fz names a source by its path
+/// with every `..` resolved, so such a path is the name its output shows.
 pub struct ScratchPath(PathBuf);
 
 impl ScratchPath {
     pub fn new(prefix: &str, suffix: &str) -> Self {
         let nonce = NONCE.fetch_add(1, Ordering::Relaxed);
-        Self(temp_dir().join(format!("{}_{}_{}{}", prefix, id(), nonce, suffix)))
+        let directory = temp_dir().canonicalize().expect("the temp dir exists");
+        Self(directory.join(format!("{}_{}_{}{}", prefix, id(), nonce, suffix)))
     }
 }
 
