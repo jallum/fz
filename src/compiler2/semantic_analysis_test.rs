@@ -936,15 +936,17 @@ fn a_published_call_edge_names_every_activation_the_walk_took_evidence_from() {
         let mut first = None;
         for activation in &analyzed {
             let job = Job::AnalyzeActivation(activation.clone());
-            let (claims, reads) = world.standing_claims_and_reads(&job);
-            let named = claims
+            let (_, reads) = world.standing_claims_and_reads(&job);
+            let analysis = world.activation_analysis(activation).expect("analyzed activation");
+            let named = analysis
+                .callsites
                 .iter()
-                .filter_map(|claim| match claim {
-                    FactKey::CallSiteTargets(callsite) => Some(callsite),
-                    _ => None,
+                .flat_map(|&callsite| {
+                    world.callsite_activations(&super::CallSiteKey {
+                        activation: activation.clone(),
+                        callsite,
+                    })
                 })
-                .filter_map(|callsite| world.callsite_targets(callsite))
-                .flat_map(|targets| targets.targets.iter().filter_map(|edge| edge.activation.clone()))
                 .collect::<HashSet<_>>();
             for read in &reads {
                 let FactKey::ReturnType(callee) = read.fact() else {

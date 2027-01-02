@@ -1838,6 +1838,36 @@ fn run_and_interp_execute_source_production_macro_and_sugar_fixtures() {
 }
 
 #[test]
+fn a_failed_build_still_reports_a_map_warning_in_a_reached_callee() {
+    let source = ScratchPath::new("fz2_reached_warning", ".fz");
+    let binary = ScratchPath::new("fz2_reached_warning", ".bin");
+    write(
+        &source,
+        r#"def read(m), do: m.a
+def main() do
+  read(if hd(System.argv()) == "map", do: %{a: 0}, else: 7)
+  1 + :oops
+end
+"#,
+    )
+    .unwrap();
+    let output = run_fz2_without_color(&[
+        OsStr::new("build"),
+        source.as_os_str(),
+        OsStr::new("-o"),
+        binary.as_os_str(),
+    ]);
+    let diagnostics = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(diagnostics.contains("error[spec/violation]"), "{diagnostics}");
+    assert_eq!(
+        diagnostics.matches("warning[type/maybe-not-a-map]").count(),
+        1,
+        "{diagnostics}"
+    );
+}
+
+#[test]
 fn run_reports_unrequired_remote_macro_during_source_production() {
     let source_path = ScratchPath::new("fz2_remote_macro_without_require", ".fz");
     write(
@@ -2341,7 +2371,6 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             ("Activation", 27),
             ("ActivationAnalyzed", 32),
             ("ActivationInputs", 28),
-            ("CallSiteTargets", 36),
             ("IncomingInputSlot", 47),
             ("NameableModules", 1),
             // Each program settles what it can raise: the fixture's program, and the program of a

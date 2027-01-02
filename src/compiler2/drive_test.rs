@@ -6114,11 +6114,9 @@ fn compiler2_runtime_refs_pull_only_the_reached_runtime_modules() {
     let _ = root_id;
 }
 
-// An analysis publishes its own answer, its claims on its callees and each call
-// site's targets, and no summary fact per call site: a call site's summary is
-// data in the world, and a change to one moves the analysis's own answer.
+// Four calls to three callees need three activation claims and no per-site facts.
 #[test]
-fn compiler2_analyze_activation_publishes_no_summary_fact_per_call_site() {
+fn compiler2_analyze_activation_publishes_no_fact_per_call_site() {
     let tel = ConfiguredTelemetry::new();
     let outputs = OutputCapture::new();
     outputs.install(&tel);
@@ -6140,7 +6138,7 @@ fn compiler2_analyze_activation_publishes_no_summary_fact_per_call_site() {
     });
     assert_resolved(
         compiler.drive(),
-        "a root with several ordinary calls should settle without a summary fact per call site",
+        "a root with several ordinary calls should settle without per-site facts",
     );
 
     let main_id = function_id(&functions, "main", 0);
@@ -6174,14 +6172,10 @@ fn compiler2_analyze_activation_publishes_no_summary_fact_per_call_site() {
                     | FactKey::ActivationInputs(_)
                     | FactKey::NameableModules
                     | FactKey::Raisable(_)
-                    | FactKey::CallSiteTargets(_)
             )
         })
         .collect();
-    assert!(
-        per_call_site.is_empty(),
-        "a call site's summary is data, not a fact: {per_call_site:?}",
-    );
+    assert!(per_call_site.is_empty(), "unexpected per-site facts: {per_call_site:?}",);
     assert!(
         effects
             .reads
@@ -17377,7 +17371,7 @@ fn compiler2_quicksort_root_closes_with_a_finite_recursive_frontier() {
 
 /// Derives the rooted, reachability-pruned activation frontier by starting at
 /// the root's entry activation and following the settled call graph. Each activation's
-/// `callsites`, resolved through `callsite_targets`, name the callee activations
+/// `callsites`, resolved through `callsite_summary`, name the callee activations
 /// it actually reaches. Callers: the redefinition tests below, plus the
 /// single-drive frontier test and the every-schedule convergence test.
 ///
@@ -17402,17 +17396,15 @@ fn rooted_reachable_frontier(
         let Some(analysis) = world.activation_analysis(&key) else {
             continue;
         };
-        let callsites = analysis.callsites.clone();
-        for callsite in callsites {
-            let callsite_key = CallSiteKey {
-                activation: key.clone(),
-                callsite,
-            };
-            if let Some(targets) = world.callsite_targets(&callsite_key) {
-                for callee in targets.targets.iter().filter_map(|edge| edge.activation.clone()) {
-                    stack.push(callee);
-                }
-            }
+        for &callsite in &analysis.callsites {
+            stack.extend(
+                world
+                    .callsite_activations(&CallSiteKey {
+                        activation: key.clone(),
+                        callsite,
+                    })
+                    .cloned(),
+            );
         }
     }
     seen

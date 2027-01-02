@@ -375,7 +375,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             &mut self.walk.call(callsite, values),
         )?;
         if let Some(mut emission) = emission {
-            let settled = matches!(emission.resolution, CallSiteResolution::Resolved(_))
+            let settled = matches!(emission.resolution, CallSiteAnswer::Resolved(_))
                 || callee_is_a_dynamic_edge(self.world, callee_ty)
                 || callee_takes_no_call_of_arity(self.world.types(), callee_ty, args.len());
             if settled {

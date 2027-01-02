@@ -932,6 +932,11 @@ counts group members, input answers cleared, and internal contribution resets
 that changed a callee’s aggregate demand. The walk event reports
 `standing_demands_kept` when a group member retains part of its previous answer.
 
+The raw `fz.compiler2.semantic.reached_calls` event lends the activation and
+its coalesced calls after the walk resolves its joins. It includes unresolved
+calls. The reachability test compares successive sets of site IDs directly,
+so a site that disappears and returns cannot hide in a final count.
+
 The three entry walks, `fz.compiler2.semantic.walk`,
 `fz.compiler2.executable_facts.walk` and `fz.compiler2.runtime_demand.walk`,
 each report `entries_walked` on one definition: the entries the walk answered

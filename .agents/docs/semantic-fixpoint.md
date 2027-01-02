@@ -491,12 +491,11 @@ Overlapping domains still use the ordinary re-entry key. In both cases, the
 evidence. `World::require_call_key_facts` asks the callee's
 `Recursive` fact beside the keying facts for exactly those calls.
 
-Every callsite the walk REACHES publishes its edge, resolved or not
-(`CallSiteResolution`, semantic.rs). Three answers, three representations:
+The walk records a `CallSiteAnswer` for each live call it reaches. A walk can encounter three cases.
 
-- **no fact** — the call never happens. The walk never reached the callsite,
+- **no observation** — the call never happens. The walk never reached the callsite,
   or it proved the call dead (an uninhabited callee, a proven-empty argument).
-  Every reader of that fact agrees through `Types::has_empty_argument`: a
+  The readers agree through `Types::has_empty_argument`: a
   closure call with an argument no value inhabits asks its callee for no
   surface (`closure_callee_demand` answers an empty `CallableDemand`, and the
   executable's facts prepare none), so no callable construction target and no
@@ -506,7 +505,7 @@ Every callsite the walk REACHES publishes its edge, resolved or not
   This is NOT a provider boundary and NOT an empty target list. It carries what
   the call answers all the same (`CallSiteAnswer`, a `PathResult`): the value
   the callee's type names, a proof that the call raises, or why nothing is
-  known. `CallSiteMap` and `CallSiteTargetsMap` keep the targets a resolved
+  known. `CallSiteMap` keeps the targets a resolved
   answer named, so an unresolved round narrows nothing. The call takes the
   round's answer. Each kept target keeps its own, but one that names an
   activation was not asked this round, so it is open again (`PartnerRead`) and a
@@ -518,7 +517,7 @@ Every callsite the walk REACHES publishes its edge, resolved or not
   carrier rule below is exactly what lowers that population as live indirect
   calls instead of misreading the missing targets as a dead call.
 - **`Resolved`** — the targets. A provider-boundary target is a resolved edge
-  whose `CallTargetEdge::activation` is `None`, because a boundary names no
+  whose `CallTargetSummary::activation` is `None`, because a boundary names no
   compiler2 activation.
 
 When the rows of one callsite merge, what they answer joins as any paths join,
@@ -527,15 +526,14 @@ value type its rows produce (a bracket read that reaches a map row answering
 `any` and a list row resolving to a function returning `binary` settles as
 `any`). A callsite whose only rows name no target stays `Unresolved`.
 
-Because the walk publishes unconditionally, the analysis's SILENCE about a
-callsite is knowledge — the walk no longer reaches it — and its edge
-withdraws. `World::preserved_analysis_claims` therefore carries no callsite
-kind; only `Activation` still rides preservation (fz-kdt.69.2).
+`ActivationAnalysis::callsites` lists the sites resolved by the current walk.
+A site that disappears can still have a stored answer. When a failed build
+or a semantic drive has no program inventory, the warning collector follows
+only the current list, taking each callee activation from its summary.
 
-`World::callsite_summary`/`callsite_targets` answer the one question lowering
-and demand ask — did this callsite NAME targets? — so they read `None` for an
-absent edge and for an unresolved one alike; `World::callsite_resolution`
-hands back the published answer itself.
+`World::callsite_summary` returns the stored resolved summary, if any.
+`World::callsite_resolution` also distinguishes an unresolved answer from
+a site that has never been observed.
 Naming no targets is not the same claim as never running. For a closure call
 the two are told apart by the callee's transport CARRIER, not by its target
 evidence: `closure_call_form` reads any callee whose layout carries a
@@ -587,7 +585,6 @@ Published outputs:
 ```text
 ActivationAnalyzed(a)
 ReturnType(a)
-CallSiteTargets(callsite)
 Activation(callee_key)
 Executable(callee_key, need)
 ```
@@ -685,19 +682,12 @@ end: no count of ascents refuses a program (fixtures `02420`-`02422` climb 17,
 `CallTargetSummary`s carry `return_ty: PathResult`, so a mid-ascent record says
 why it has no value yet, or why its value may not be all.
 
-`CallSiteTargets(a, callsite)` is the membership signal: each edge carries only
-callee identity plus the selected activation key, so surface/return type ascents
-do not bump the revision that reachability readers subscribe to.
-`CallSiteSummary(a, callsite)` remains the semantic call boundary, held as world data
-rather than published as a fact: its readers wait for `ActivationAnalyzed(a)` to settle. Its
-target list is keyed by callee identity: repeated observations of the same
-callee join their surface inputs and return evidence before artifact/native sees
-the fact. The summary does not synthesize a new activation key while joining;
-activation demand remains owned by the separate `Activation(callee_key)`
-publications from local semantic analysis. Downstream products consume that
-already-joined boundary surface instead of rediscovering or deduplicating
-semantic targets.
-
+`CallSiteSummary` owns the target list. Repeated observations of the same
+callee and activation within a walk join their inputs and return evidence.
+Distinct activations of one callee remain separate. For example, two calls
+to the same specialization have two summaries and share a callee activation.
+Executable facts read the summaries after `ActivationAnalyzed(a)` settles.
+The scheduler tracks the callee through `Activation(callee_key)`.
 
 An activation can prove that no input reaches a direct tail call even if its shared dispatch still names the containing entry. It records the control-entry ID in `unreachable_call_tails` only when all analysed paths to that call prove it unreachable. Executable projection preserves the entry and its preceding steps, replaces the tail with `Unreachable`, and rebuilds the body tables. A missing or unresolved call target without that evidence follows the normal diagnostic path.
 
@@ -1243,11 +1233,10 @@ the basis for the remaining type-system tickets.
   (`World::seed_activation_producer`). A key a caller discovered, and any
   seated key, is the caller's to publish and to withdraw, and its input
   evidence leaves with the caller's claim (`world::claims_a_rebase_drops`).
-- `AnalyzeActivation(a)` owns `ActivationAnalyzed(a)`, `ReturnType(a)`,
-  `CallSiteTargets(...)`, and any callee demand facts it
-  publishes; it publishes an edge for every callsite it reaches, so an omitted
-  edge is withdrawn by any conclusion, while an omitted `Activation` is
-  withdrawn only by a rebased one. It
+- `AnalyzeActivation(a)` owns `ActivationAnalyzed(a)`, `ReturnType(a)` and the
+  callee demand facts it publishes. A rebased analysis can withdraw a callee
+  by omission. A resolved call that replaces its last reference to a callee
+  can withdraw it explicitly. The job
   schedules no follow-up job of its own: publishing `Activation(callee_key)` is
   a recorded need, and `World::demand_recorded_needs` demands the callee's own
   first `AnalyzeActivation` the moment that completion is applied. When its

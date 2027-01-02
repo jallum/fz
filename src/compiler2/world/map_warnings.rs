@@ -61,9 +61,7 @@ impl World {
                     activation: key.clone(),
                     callsite,
                 };
-                if let Some(targets) = self.callsite_targets(&site) {
-                    pending.extend(targets.targets.iter().filter_map(|target| target.activation.as_ref()));
-                }
+                pending.extend(self.callsite_activations(&site));
             }
         }
     }

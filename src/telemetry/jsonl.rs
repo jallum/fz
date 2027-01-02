@@ -1668,12 +1668,12 @@ fn write_callsite_resolution(
     resolution: &crate::compiler2::CallSiteAnswer,
 ) {
     match resolution {
-        crate::compiler2::CallSiteResolution::Unresolved(answer) => {
+        crate::compiler2::CallSiteAnswer::Unresolved(answer) => {
             out.push_str("{\"unresolved\":true,");
             write_answer(out, world, *answer);
             out.push('}');
         }
-        crate::compiler2::CallSiteResolution::Resolved(summary) => write_callsite_summary(out, world, summary),
+        crate::compiler2::CallSiteAnswer::Resolved(summary) => write_callsite_summary(out, world, summary),
     }
 }
 
@@ -2670,7 +2670,6 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
             }
             out.push(']');
         }
-        FactKey::CallSiteTargets(key) => write_callsite_key_identity(out, key),
         FactKey::CallableConstructionTargets(key) => write_callable_construction_targets_key(out, key),
         FactKey::UnseenCaller(key) => write_callable_construction_key(out, key),
         FactKey::Executable(key)
@@ -2937,7 +2936,6 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::ActivationAnalyzed(_) => "ActivationAnalyzed",
         FactKey::ReturnType(_) => "ReturnType",
         FactKey::ReturnForInputs(..) => "ReturnForInputs",
-        FactKey::CallSiteTargets(_) => "CallSiteTargets",
         FactKey::Executable(_) => "Executable",
         FactKey::ExecutableFacts(_) => "ExecutableFacts",
         FactKey::CallableConstructionTargets(_) => "CallableConstructionTargets",

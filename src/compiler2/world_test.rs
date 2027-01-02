@@ -2279,13 +2279,8 @@ fn compiler2_demand_leaves_a_blocked_producer_alone_even_when_it_is_rebased() {
 /// silence about it is MISSING EVIDENCE, not proof the call is gone: it
 /// survives a conclusion that omits it, and only a REBASED conclusion —
 /// re-derived from ground that genuinely narrowed — may withdraw it.
-///
-/// A callsite's `CallSiteTargets` is published for every callsite the walk
-/// REACHES, unresolved and all, so silence about one IS knowledge: the walk
-/// no longer reaches it, and any conclusion withdraws it. Nothing about that
-/// kind is preservable.
 #[test]
-fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
+fn only_a_rebased_analysis_can_withdraw_an_activation_by_omitting_it() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
     let root = world.submit_root(None, "main".to_string(), 0, super::ExecutableNeed::Value);
@@ -2293,14 +2288,9 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
     let callee = world.reference_function(ModuleId::GLOBAL, "callee", 0);
     let caller_key = super::identity::ActivationKey::from_inputs(root, caller, &[], world.types_mut());
     let callee_key = super::identity::ActivationKey::from_inputs(root, callee, &[], world.types_mut());
-    let callsite = super::semantic::CallSiteKey {
-        activation: caller_key.clone(),
-        callsite: super::body::CallSiteId::from_u32(0),
-    };
     let analyze = Job::AnalyzeActivation(caller_key);
     let ground = FactKey::LoweredBody(caller);
     let activation_claim = FactKey::Activation(callee_key);
-    let edge_claims = [FactKey::CallSiteTargets(callsite)];
 
     let lower = |world: &mut World| {
         world.complete_job(
@@ -2325,18 +2315,14 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
     };
 
     lower(&mut world);
-    let mut first = vec![activation_claim.clone()];
-    first.extend(edge_claims.iter().cloned());
-    analyze_publishing(&mut world, first.clone(), first);
-    let published = world.fact_revision(&activation_claim);
-    assert!(
-        published.is_some() && edge_claims.iter().all(|fact| world.has_fact(fact)),
-        "the first conclusion should publish every claim",
+    analyze_publishing(
+        &mut world,
+        vec![activation_claim.clone()],
+        vec![activation_claim.clone()],
     );
-
-    // A rerun that still reaches the callee but no longer reaches the
-    // callsite. Nothing about the ground moved.
-    let paused = analyze_publishing(&mut world, vec![activation_claim.clone()], Vec::new());
+    let published = world.fact_revision(&activation_claim);
+    assert!(published.is_some());
+    let paused = analyze_publishing(&mut world, Vec::new(), Vec::new());
     assert_eq!(
         world.fact_revision(&activation_claim),
         published,
@@ -2357,14 +2343,6 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
         "a preserved claim must rebase nobody: {:?}",
         paused.step.wakes,
     );
-    for fact in &edge_claims {
-        assert!(
-            !world.has_fact(fact),
-            "every reached callsite publishes an edge, so omitting {fact:?} is knowledge and \
-             withdraws it",
-        );
-    }
-
     // Now the ground actually shifts: the body is re-lowered, which is a
     // replacing fact's content change and so a ground shift for its readers.
     lower(&mut world);
@@ -2391,94 +2369,6 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
         1,
         "the withdrawn claim must be reported as a retraction: {:?}",
         withdrawn.step.changed,
-    );
-}
-
-/// fz-kdt.69.2: the third state moves the way a fact must. Re-emitting
-/// `Unresolved` is quiet — no revision, no wake, so the extra publication a
-/// total-emission walk makes costs the schedule nothing — while
-/// unresolved -> resolved is a real content change that reaches every reader
-/// subscribed to the edge.
-#[test]
-fn resolving_a_published_unresolved_edge_wakes_its_readers() {
-    let _tel = ConfiguredTelemetry::new();
-    let mut world = World::new();
-    let root = world.submit_root(None, "main".to_string(), 0, super::ExecutableNeed::Value);
-    let caller = world.reference_function(ModuleId::GLOBAL, "caller", 0);
-    let callee = world.reference_function(ModuleId::GLOBAL, "callee", 0);
-    let caller_key = super::identity::ActivationKey::from_inputs(root, caller, &[], world.types_mut());
-    let reader_key = super::identity::ActivationKey::from_inputs(root, callee, &[], world.types_mut());
-    let callsite = super::semantic::CallSiteKey {
-        activation: caller_key.clone(),
-        callsite: super::body::CallSiteId::from_u32(0),
-    };
-    let edge = FactKey::CallSiteTargets(callsite.clone());
-    let analyze = Job::AnalyzeActivation(caller_key);
-    let reader = Job::AnalyzeActivation(reader_key);
-
-    let publish = |world: &mut World, resolution: super::CallSiteAnswer| {
-        let changed =
-            world.define_callsite_targets(callsite.clone(), super::semantic::CallSiteTargets::of(&resolution));
-        let completion = world.complete_job(
-            analyze.clone(),
-            JobEffects {
-                outputs: vec![edge.clone()],
-                changed: changed.then(|| edge.clone()).into_iter().collect(),
-                ..JobEffects::default()
-            },
-        );
-        (changed, completion)
-    };
-
-    let (first, _) = publish(
-        &mut world,
-        super::semantic::CallSiteResolution::Unresolved(super::semantic::PathResult::Unknown(
-            super::semantic::UnknownWhy::Awaited,
-        )),
-    );
-    assert!(first, "a reached callsite's first edge is a content change");
-    world.complete_job(
-        reader.clone(),
-        JobEffects {
-            reads: vec![FactUse::current(edge.clone())],
-            ..JobEffects::default()
-        },
-    );
-
-    let (repeat, quiet) = publish(
-        &mut world,
-        super::semantic::CallSiteResolution::Unresolved(super::semantic::PathResult::Unknown(
-            super::semantic::UnknownWhy::Awaited,
-        )),
-    );
-    assert!(!repeat, "re-emitting the same unresolved edge must move no revision");
-    assert!(
-        !quiet.step.wakes.iter().any(|wake| wake.job == reader),
-        "and must wake nobody: {:?}",
-        quiet.step.wakes,
-    );
-
-    let resolved = super::semantic::CallSiteResolution::Resolved(super::CallSiteSummary {
-        last_resort: None,
-        targets: vec![super::CallTargetSummary {
-            selector: None,
-            narrowed: false,
-            callee: super::SelectedCallee::ProviderBoundary(callee),
-            surface_inputs: Vec::new(),
-            activation: None,
-            activation_inputs: None,
-            extern_params: None,
-            extern_projects: None,
-            return_ty: super::semantic::PathResult::Unknown(super::semantic::UnknownWhy::Awaited),
-        }],
-        return_ty: super::semantic::PathResult::Unknown(super::semantic::UnknownWhy::Awaited),
-    });
-    let (grew, wake) = publish(&mut world, resolved);
-    assert!(grew, "unresolved -> resolved is a content change");
-    assert!(
-        wake.step.wakes.iter().any(|wake| wake.job == reader),
-        "and it must reach the readers subscribed to the edge: {:?}",
-        wake.step.wakes,
     );
 }
 

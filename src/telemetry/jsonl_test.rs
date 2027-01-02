@@ -768,7 +768,7 @@ fn file_backend_flushes_when_telemetry_owner_drops() {
 #[test]
 fn an_unresolved_callsite_edge_renders_as_itself() {
     use crate::compiler2::{
-        CallSiteResolution, CallSiteSummary, CallTargetSummary, PathResult, SelectedCallee, UnknownWhy, World,
+        CallSiteAnswer, CallSiteSummary, CallTargetSummary, PathResult, SelectedCallee, UnknownWhy, World,
     };
 
     let _tel = ConfiguredTelemetry::new();
@@ -787,11 +787,11 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
     };
     world.define_callsite_summary(
         unresolved.clone(),
-        CallSiteResolution::Unresolved(PathResult::Unknown(UnknownWhy::Awaited)),
+        CallSiteAnswer::Unresolved(PathResult::Unknown(UnknownWhy::Awaited)),
     );
     world.define_callsite_summary(
         resolved.clone(),
-        CallSiteResolution::Resolved(CallSiteSummary {
+        CallSiteAnswer::Resolved(CallSiteSummary {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,

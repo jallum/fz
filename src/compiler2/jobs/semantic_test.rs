@@ -1302,7 +1302,7 @@ impl SupersessionFixture {
     }
 
     fn naming(&self, target: &ActivationKey) -> CallSiteAnswer {
-        CallSiteResolution::Resolved(CallSiteSummary {
+        CallSiteAnswer::Resolved(CallSiteSummary {
             targets: vec![CallTargetSummary {
                 narrowed: false,
                 callee: crate::compiler2::semantic::SelectedCallee::Function(target.function),
@@ -1363,11 +1363,11 @@ impl SupersessionFixture {
 
     /// A row that names `target` and returns `returned`.
     fn named_row(&self, id: u32, returned: Ty) -> CallEmission {
-        let CallSiteResolution::Resolved(mut summary) = self.naming(&self.old) else {
+        let CallSiteAnswer::Resolved(mut summary) = self.naming(&self.old) else {
             unreachable!("naming resolves");
         };
         summary.return_ty = PathResult::Value(returned);
-        self.emission(id, CallSiteResolution::Resolved(summary))
+        self.emission(id, CallSiteAnswer::Resolved(summary))
     }
 
     fn superseded(&self, calls: &[CallEmission]) -> Vec<ActivationKey> {
@@ -1569,7 +1569,7 @@ fn an_unnamed_row_and_a_named_row_merge_to_the_join_of_both_returns() {
         };
         merge_call_emission(&mut fixture.world, &mut current, observed).expect("rows merge");
 
-        let CallSiteResolution::Resolved(summary) = current.resolution else {
+        let CallSiteAnswer::Resolved(summary) = current.resolution else {
             panic!("a named row resolves the callsite (named first: {named_first})");
         };
         assert_eq!(summary.return_ty, PathResult::Value(both), "named first: {named_first}");
@@ -1585,10 +1585,7 @@ fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
     let (mut current, observed) = (fixture.unnamed_row(1, int), fixture.unnamed_row(1, int));
     merge_call_emission(&mut fixture.world, &mut current, observed).expect("rows merge");
 
-    assert_eq!(
-        current.resolution,
-        CallSiteResolution::Unresolved(PathResult::Value(int))
-    );
+    assert_eq!(current.resolution, CallSiteAnswer::Unresolved(PathResult::Value(int)));
 }
 
 /// Two callees shaped like `Kernel.elem/2`: a first clause that forwards its
@@ -2559,4 +2556,50 @@ fn the_inputs_of_an_entry_nothing_reaches_are_none() {
         handler_inputs.iter().all(|ty| *ty == Some(none)),
         "every parameter of the unreached handler is none, not missing: {handler_inputs:?}"
     );
+}
+
+/// Track the walk itself, including calls whose target is still unknown.
+/// Losing a site even briefly and finding it again would fool a final count.
+#[test]
+fn successive_walks_keep_every_site_they_reached_on_these_programs() {
+    for (fixture, expected) in [
+        ("fixtures/00567_fz_f98_range_map_converges.fz", 60),
+        ("fixtures/00571_enum_predicate_search.fz", 248),
+        ("fixtures/00420_enum_take_drop_split.fz", 383),
+    ] {
+        let tel = ConfiguredTelemetry::new();
+        let reached = Rc::new(RefCell::new(HashMap::<ActivationKey, HashSet<CallSiteId>>::default()));
+        let observations = Rc::clone(&reached);
+        tel.attach_raw_event2::<ActivationKey, Vec<CallEmission>, _>(
+            &["fz", "compiler2", "semantic", "reached_calls"],
+            move |_, _, _, activation, calls| {
+                let current = calls.iter().map(|call| call.key.callsite).collect::<HashSet<_>>();
+                let mut observations = observations.borrow_mut();
+                let previous = observations.entry(activation.clone()).or_default();
+                assert!(
+                    previous.is_subset(&current),
+                    "{fixture}: {activation:?} stopped reaching {:?}",
+                    previous.difference(&current).collect::<Vec<_>>()
+                );
+                *previous = current;
+            },
+        );
+        let mut compiler = Compiler2::new(tel);
+        compiler.submit_code(CodeSubmission {
+            name: Some(fixture.into()),
+            text: std::fs::read_to_string(fixture).unwrap(),
+        });
+        compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        assert!(matches!(compiler.drive(), DriveOutcome::Resolved), "{fixture}");
+        assert_eq!(
+            reached.borrow().values().map(HashSet::len).sum::<usize>(),
+            expected,
+            "{fixture}"
+        );
+    }
 }
