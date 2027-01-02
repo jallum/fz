@@ -1,0 +1,6 @@
+# An implementation that writes out every function it defines answers which they
+# are before its body runs, so the body can call the protocol. That is one
+# answer for each of the 10 library implementations the distiller's compile
+# defines, and none of them reads anything. Measured on develop 754d786b4, whose
+# derivations are 21208: 21208 -> 21218.
+derivations +10
