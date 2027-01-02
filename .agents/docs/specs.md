@@ -382,14 +382,14 @@ Compiler2 owns the active contract path:
   `defp name/arity` under `lib/` and requires a matching `@spec name/arity`,
   while activated fixtures prove those declared domains remove the warnings
   without hiding genuine user fallthroughs.
-- Kernel arithmetic (`+ - * / % div rem`, unary `+` and `-`) is fully specced in
-  `lib/kernel.fz`, so provably non-numeric operands at
-  a user callsite (e.g. `:bad + 1`) are fatal compile-time spec violations on
-  every path. Each ends in a default clause outside its `@spec`
-  (`def _left + _right, do: arithmetic_error()`): the contract is the `@spec`,
-  so the clause adds no refusal and no result type (it returns `none`), and an
-  operand known only at runtime that is not a number reaches it and raises
-  `ArithmeticError` instead of a clause miss or a trap in a typed extern.
+- A successful group and a fallback group have separate contracts. For
+  example, the arithmetic clauses in `lib/kernel.fz` finish with
+  `@spec any + any :: no_return()` on the clause that raises
+  `ArithmeticError`. Otherwise it would inherit the preceding numeric specs
+  and an unknown non-number would miss that clause too. A wrapper such as
+  `:binary.copy/1` declares both rows on its one forwarding clause so the
+  underlying operation can explain bad inputs. In `:binary.copy/2` the
+  explicit `raises:` fallback reuses the successful guard for formatting.
   `send/2` is specced `(pid, t)`: the receiver is a pid, gotten
   from `self()` or `spawn`, and an integer such as `send(1, msg)` is rejected
   the same way.

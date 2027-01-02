@@ -58,6 +58,7 @@ defmodule Range do
     end
   end
 
+  @spec new(any, any) :: no_return()
   def new(first, last) do
     raise ArgumentError, "ranges (first..last) expect both sides to be integers, got: #{inspect(first)}..#{inspect(last)}"
   end
@@ -86,6 +87,7 @@ defmodule Range do
     %Range{first: first, last: last, step: step}
   end
 
+  @spec new(any, any, any) :: no_return()
   def new(first, last, step) do
     raise ArgumentError, "ranges (first..last//step) expect both sides to be integers and the step to be a non-zero integer, got: #{inspect(first)}..#{inspect(last)}//#{inspect(step)}"
   end

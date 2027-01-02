@@ -59,6 +59,7 @@ defmodule :binary do
   Equivalent to `match(subject, pattern, [])`.
   """
   @spec match(binary, binary | [binary] | tuple) :: {non_neg_integer, pos_integer} | :nomatch
+  @spec match(any, any) :: no_return()
   def match(subject, pattern), do: match(subject, pattern, [])
 
   @doc """
@@ -96,6 +97,7 @@ defmodule :binary do
     end
   end
 
+  @spec match(any, any, any) :: no_return()
   def match(subject, pattern, _options), do: raise_match(subject, patterns(pattern), :invalid_options)
 
   @spec leftmost(binary, [binary], integer, integer) :: {non_neg_integer, pos_integer} | :nomatch
@@ -166,6 +168,7 @@ defmodule :binary do
 
   """
   @spec copy(binary) :: binary
+  @spec copy(any) :: no_return()
   def copy(subject), do: copy(subject, 1)
 
   @doc """
@@ -186,8 +189,10 @@ defmodule :binary do
   @spec copy(binary, integer) :: binary
   def copy(subject, n)
       when is_bitstring_subject(subject) and is_binary_subject(subject) and is_integer(n) and n >= 0,
-      raises: ArgumentError, reason: :badarg,
       do: fz_binary_copy(subject, n)
+
+  @spec copy(any(), any()) :: no_return()
+  def copy(_, _), raises: ArgumentError, reason: :badarg
 
   @doc """
   Returns the byte size of the buffer `binary` references.

@@ -152,7 +152,7 @@ defmodule Record do
     end
   end
 
-  @spec record_definition(atom, atom, atom, keyword) :: {atom, [{atom, any}]}
+  @spec record_definition(atom, atom, Macro.t(), keyword) :: {Macro.t(), [{atom, any}]}
   defp record_definition(kind, name, tag, kv) do
     tag = tag || name
     fields = fields(kind, kv)
