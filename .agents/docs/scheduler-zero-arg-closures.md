@@ -576,6 +576,11 @@ first chunk from the block pool at its first push. A frame wider than the first
 chunk's window takes an oversize chunk after the first chunk, which stays
 the first of the list. A chunk left behind
 by a release stays linked, so crossing the same boundary again allocates nothing.
+A push that does not fit `top`'s window starts the chunk `top` is in over when
+nothing in it is live and the frame fits it; otherwise the frame goes to the next
+chunk, which is replaced by a larger one when it is too short. A push never gives
+back the chunk `top` is in (`Region::chunk_for_frame`), so a frame released just
+before a push is whole until the push returns.
 When a process parks, is collected or exits, the region keeps the chunk its top
 is in and the next one and returns the rest (`Region::trim`); a quantum that ends
 in a plain yield leaves the region as it is, so a process that went deep once and
@@ -598,8 +603,11 @@ The runtime builds the frames it makes with `materialize_outcome_frame`. A
 receive's outcome takes the parked frame's place: the parked frame is the
 newest frame of its process's region, so the runtime releases it and pushes
 the outcome (the clause's arguments, then the frame's kept pairs, then its
-raws) at the same address, moving the raws first, then the kept pairs, then
-writing the arguments, so no word is read after it is overwritten. A raise's
+raws). When the outcome fits where the parked frame was, it lands at the same
+address, and the copy moves the raws first, then the kept pairs, then writes the
+arguments, so no word is read after it is overwritten. When it does not fit, it
+goes to the start of the next chunk and is copied from the parked frame, which
+that push did not give back. A raise's
 handler frame is built from the handler record's image: when the record's
 outer continuation is a frame of the region, the raise first releases everything
 above that frame, and the handler's frame is built there; otherwise nothing says
@@ -609,7 +617,9 @@ Every chunk but a process's first is a block of the heap's block pool and lies i
 the heap's range: a one-window chunk is of the pool's region class (batches of
 `REGION_BATCH_CHUNKS` chunks claimed aligned to `REGION_CHUNK_BYTES`, kept on the
 thread's free list and, at thread exit, the spill list), and an oversize chunk is
-an aligned exact span. A region that crosses a chunk boundary calls the system
+an aligned exact span. In debug builds a chunk given back to the pool is filled
+with `UNWRITTEN_BYTE` (`region_chunk_give`), so a frame read after its chunk was
+given back sees an implausible value. A region that crosses a chunk boundary calls the system
 allocator only when the free list's own storage grows. The age table marks the
 span of every chunk `REGION`. The bytes a batch's claim skips to reach its
 alignment are fresh and unmarked; when their length is the span of a pooled class

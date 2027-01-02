@@ -698,8 +698,11 @@ pub(crate) fn region_chunk_take(len: usize) -> *mut u8 {
 /// process on one scheduler thread (a process is not `Send`), so the chunk
 /// returns to the pool that handed it out, as a heap block does, and the
 /// unsigned counters never go below zero. As `pool_free`, a thread whose pool
-/// is already torn down hands it to the spill list or the span list.
+/// is already torn down hands it to the spill list or the span list. In debug
+/// builds the chunk is filled with `UNWRITTEN_BYTE` first, so a frame read
+/// after its chunk was given back sees an implausible value, not its old words.
 pub(crate) fn region_chunk_give(p: *mut u8, len: usize) {
+    let p = poisoned(p, len);
     let result = BLOCK_POOL.try_with(|pool| pool.borrow_mut().free_region_chunk(p, len));
     if result.is_err() {
         give_back_region_chunk(p, len);

@@ -1,6 +1,7 @@
 use super::*;
 use crate::any_value::{CLOSURE_CAPTURES_OFFSET, ContinuationShape, continuation_word_slot};
 use crate::heap::SchemaRegistry;
+use crate::region::{HEADER_BYTES, REGION_CHUNK_BYTES};
 use std::alloc::{Layout, alloc};
 use std::cell::RefCell;
 use std::mem::{align_of, size_of, size_of_val};
@@ -294,4 +295,44 @@ fn a_site_without_an_after_body_says_so() {
 #[test]
 fn a_park_record_is_six_words() {
     assert_eq!(size_of::<ParkRecord>(), 6 * size_of::<usize>());
+}
+
+/// A parked frame that opens a chunk of its own, resumed by a clause whose
+/// arguments make the outcome too large for that chunk: the outcome is built
+/// from the parked frame's words, so the push that makes room for it must not
+/// give that chunk back before they are copied.
+#[test]
+fn an_outcome_too_large_for_the_parked_frames_chunk_is_copied_from_a_live_frame() {
+    const RAW: u64 = 0x5eed_5eed_5eed_5eed;
+    let mut process = fresh_process();
+    let below = frame_of(&mut process.region, &[], &[], &[RAW; 20]);
+    let frame = frame_of(&mut process.region, &[AnyValueRef::atom(7)], &[], &[RAW; 50]);
+    let at = frame.closure_addr().expect("frame addr") as usize;
+    assert_ne!(
+        below.closure_addr().expect("frame addr") as usize / REGION_CHUNK_BYTES,
+        at / REGION_CHUNK_BYTES,
+        "the parked frame opens a chunk of its own"
+    );
+    assert_eq!(at % REGION_CHUNK_BYTES, HEADER_BYTES, "at that chunk's start");
+    let arguments: Vec<Stored> = (0..8).map(int_stored).collect();
+    let site = leaked_site(
+        pinned_eq_matcher,
+        None,
+        0,
+        pinned_offset(1, 0),
+        &[clause(0xbeef, arguments.len() as u32)],
+    );
+
+    let outcome = record(site, frame).outcome_closure(&mut process, 0, &arguments);
+
+    let shape = shape_of(outcome);
+    assert!(
+        shape.size() > REGION_CHUNK_BYTES - HEADER_BYTES,
+        "the outcome does not fit the parked frame's chunk"
+    );
+    assert_eq!(code_of(outcome), 0xbeef);
+    assert_eq!(atom_at(outcome, 1), 7, "captured ref");
+    for raw in shape.raw_start()..shape.words {
+        assert_eq!(word_at(outcome, raw), RAW, "raw word {raw}");
+    }
 }

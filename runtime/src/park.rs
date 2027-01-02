@@ -239,10 +239,12 @@ impl ParkRecord {
 /// and its last `pinned` pairs are left behind. Everything else is copied word
 /// for word, so no kind is read.
 ///
-/// The template may be the frame at the region's top, which the push then
-/// overwrites: the words that move are copied last-slot-first, the raws, then
-/// the pairs, then the arguments are written, so no word is read after it is
-/// overwritten. Slot words are all that is written; the caller writes the code.
+/// The template may be the frame at the region's top, released by the caller.
+/// A push never gives back the chunk `top` is in, so the template is whole when
+/// the push returns. When the new frame lands on it, the words that move are
+/// copied last-slot-first, the raws, then the pairs, then the arguments are
+/// written, so no word is read after it is overwritten. Slot words are all that
+/// is written; the caller writes the code.
 ///
 /// # Safety
 ///
