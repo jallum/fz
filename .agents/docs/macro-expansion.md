@@ -831,7 +831,7 @@ source_publish.rs) counts up from 0 and a function body's expander
 (`FunctionSourceExpander`, jobs/source.rs) counts down from -1. A function
 body can hold variables stamped by both, and the two ranges never meet.
 
-`var!(x)`, an ordinary macro in `lib/runtime.fz`, deletes a quoted variable's
+`var!(x)`, an ordinary macro in `Kernel` (`lib/kernel.fz`), deletes a quoted variable's
 counter and sets its context to `nil`, so it reads and binds exactly as if the
 caller had written it by hand. `Macro.var/2` and `Macro.unique_var/2`
 (`lib/macro.fz`) build variables as Elixir's do; `unique_var`'s counter comes

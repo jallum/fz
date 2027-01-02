@@ -95,7 +95,8 @@ import Kernel, only: [
   throw: 1,
   tl: 1,
   to_string: 1,
-  trunc: 1
+  trunc: 1,
+  var!: 1
 ]
 
 defmacro def(source), do: quote do: Fz.Compiler.define(unquote(source), unquote(__CALLER__))
@@ -118,13 +119,4 @@ end
 defmacro defimpl(protocol, kw) do
   source = {:defimpl, [], [protocol, kw]}
   quote do: Fz.Compiler.define(unquote(source), unquote(__CALLER__))
-end
-
-# `name` arrives unevaluated: the quoted variable a macro's `quote` wrote,
-# with the macro's module as its context and, once expanded, a counter.
-# Deleting the counter and setting the context to `nil` makes it the
-# variable the caller writes by that name, as Elixir's `var!/1` does.
-defmacro var!(name) do
-  {var_name, meta, _context} = name
-  {var_name, Keyword.delete(meta, :counter), nil}
 end

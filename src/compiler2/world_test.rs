@@ -3331,18 +3331,22 @@ fn imports_named_lists_bound_imports_and_the_kernel_forms_no_binding_names() {
 }
 
 #[test]
-fn imports_named_leaves_out_an_arity_a_local_definition_hides() {
+fn imports_named_lists_an_import_of_a_name_the_module_defines_too() {
     let mut world = World::new();
     let (kernel, scope) = scope_importing_kernel_max(&mut world);
     let module = module_named(&mut world, "M");
     let (_, scope) = define_local(&mut world, scope, module, "max", 2);
     let (_, scope) = define_local(&mut world, scope, module, "node", 1);
 
-    assert_eq!(world.imports_named(scope, "max"), vec![]);
+    assert_eq!(
+        world.imports_named(scope, "max"),
+        vec![(2, kernel)],
+        "a quote of max(1, 2) here means Kernel's, whatever the module defines"
+    );
     assert_eq!(
         world.imports_named(scope, "node"),
-        vec![(0, kernel)],
-        "the local node/1 hides only its own arity"
+        vec![(0, kernel), (1, kernel)],
+        "the same holds for a form only Kernel's table names"
     );
 }
 

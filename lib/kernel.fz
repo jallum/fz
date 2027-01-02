@@ -23,6 +23,7 @@ defmodule Kernel do
       `is_atom/1`, `is_boolean/1`, `is_pid/1`, `is_reference/1`, `is_function/1`, `is_function/2`, `is_nil/1`,
       `is_struct/1` and `is_struct/2`, all of which a guard may call
     * `match?/2`, a macro answering whether a value matches a pattern
+    * `var!/1`, which names a variable of the caller's inside a macro's `quote`
 
   Every arithmetic and comparison operator is a typed clause family: one
   clause per pair of operand types it supports. The `@spec` of an arithmetic
@@ -475,6 +476,28 @@ defmodule Kernel do
         _ -> false
       end
     end
+  end
+
+  @doc """
+  Names the caller's variable `name` from inside a macro's `quote`, where a
+  plain `name` would be a variable of the macro's own.
+
+  ## Examples
+
+      defmacro bump() do
+        quote do
+          var!(count) = var!(count) + 1
+        end
+      end
+
+  """
+  # `name` arrives unevaluated: the quoted variable a macro's `quote` wrote,
+  # with the macro's module as its context and, once expanded, a counter.
+  # Deleting the counter and setting the context to `nil` makes it the
+  # variable the caller writes by that name.
+  defmacro var!(name) do
+    {var_name, meta, _context} = name
+    {var_name, Keyword.delete(meta, :counter), nil}
   end
 
   @doc """

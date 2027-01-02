@@ -3711,14 +3711,16 @@ impl World {
 
     /// Every function and macro the scope at `head` imports under `name`, as
     /// Elixir's `elixir_dispatch:find_imports/3` lists them: `(arity, module)`
-    /// pairs in ascending arity. A definition of the module itself is no import
-    /// and hides an import of its arity.
+    /// pairs in ascending arity. A definition of the module itself takes
+    /// nothing away: the import of its name and arity is still listed.
     pub(crate) fn imports_named(&mut self, head: Namespace, name: &str) -> Vec<(usize, ModuleId)> {
         self.callable_origins(head, name)
             .into_iter()
-            .filter_map(|(arity, bindings)| match bindings.first()? {
-                CallableOrigin::Imported(module) => Some((arity, *module)),
-                CallableOrigin::Local(_) => None,
+            .filter_map(|(arity, bindings)| {
+                bindings.iter().find_map(|binding| match binding {
+                    CallableOrigin::Imported(module) => Some((arity, *module)),
+                    CallableOrigin::Local(_) => None,
+                })
             })
             .collect()
     }
