@@ -10,6 +10,7 @@
 
 #[path = "support/every_door.rs"]
 mod every_door;
+mod support;
 use every_door::on_every_door;
 
 const CALLS: &str = r#"

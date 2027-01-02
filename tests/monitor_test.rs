@@ -4,12 +4,14 @@
 //! the signals under them, on the two doors that write a telemetry log.
 
 use std::ffi::OsStr;
-use std::fs::{read_to_string, remove_file, write};
+use std::fs::{read_to_string, write};
 use std::process::Command;
 
 #[path = "support/every_door.rs"]
 mod every_door;
-use every_door::{FZ2_BIN, on_every_door, unique_temp_path};
+mod support;
+use every_door::{FZ2_BIN, on_every_door};
+use support::ScratchPath;
 
 /// One signal event: its kind, its phase, and who sent it to whom.
 #[derive(Debug, PartialEq, Eq)]
@@ -32,15 +34,15 @@ fn signal(kind: &str, phase: &str, from: u64, to: u64) -> Signal {
 /// The signal events `door` (`run` or `interp`) logs for `source`, with pids
 /// counted from the main process as 0.
 fn signals_of(door: &str, source: &str) -> Vec<Signal> {
-    let path = unique_temp_path("fz2_monitor", ".fz");
-    let log = unique_temp_path("fz2_monitor", ".jsonl");
+    let path = ScratchPath::new("fz2_monitor", ".fz");
+    let log = ScratchPath::new("fz2_monitor", ".jsonl");
     write(&path, source).expect("write program");
     let out = Command::new(FZ2_BIN)
         .args([
             OsStr::new("--log-telemetry"),
-            log.as_os_str(),
+            log.as_ref(),
             OsStr::new(door),
-            path.as_os_str(),
+            path.as_ref(),
         ])
         .output()
         .expect("invoke fz2");
@@ -51,8 +53,6 @@ fn signals_of(door: &str, source: &str) -> Vec<Signal> {
         .filter(|line| line.contains("\"signal\""))
         .map(|line| serde_json::from_str(line).expect("a telemetry line is JSON"))
         .collect();
-    let _ = remove_file(&path);
-    let _ = remove_file(&log);
     let main = events
         .iter()
         .map(|event| event["metadata"]["from"].as_u64().unwrap())

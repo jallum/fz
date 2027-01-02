@@ -5,12 +5,14 @@
 //! signals under them, on the two doors that write a telemetry log.
 
 use std::ffi::OsStr;
-use std::fs::{read_to_string, remove_file, write};
+use std::fs::{read_to_string, write};
 use std::process::Command;
 
 #[path = "support/every_door.rs"]
 mod every_door;
-use every_door::{FZ2_BIN, on_every_door, unique_temp_path};
+mod support;
+use every_door::{FZ2_BIN, on_every_door};
+use support::ScratchPath;
 
 /// One exit signal event: its phase, who sent it to whom, and what its target
 /// did with it, once it did.
@@ -42,22 +44,20 @@ fn handled(from: u64, to: u64, outcome: &'static str) -> Exit {
 
 /// The telemetry events `door` (`run` or `interp`) logs for `source`.
 fn events_of(door: &str, source: &str) -> Vec<serde_json::Value> {
-    let path = unique_temp_path("fz2_exit_signal", ".fz");
-    let log = unique_temp_path("fz2_exit_signal", ".jsonl");
+    let path = ScratchPath::new("fz2_exit_signal", ".fz");
+    let log = ScratchPath::new("fz2_exit_signal", ".jsonl");
     write(&path, source).expect("write program");
     let out = Command::new(FZ2_BIN)
         .args([
             OsStr::new("--log-telemetry"),
-            log.as_os_str(),
+            log.as_ref(),
             OsStr::new(door),
-            path.as_os_str(),
+            path.as_ref(),
         ])
         .output()
         .expect("invoke fz2");
     assert!(out.status.success(), "{door}: {}", String::from_utf8_lossy(&out.stderr));
     let text = read_to_string(&log).expect("the telemetry log");
-    let _ = remove_file(&path);
-    let _ = remove_file(&log);
     text.lines()
         .map(|line| serde_json::from_str(line).expect("a telemetry line is JSON"))
         .collect()

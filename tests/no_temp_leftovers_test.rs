@@ -52,6 +52,18 @@ fn scratch_paths_leave_the_directory_clean_however_they_are_used() {
     assert_eq!(check(&dir), (true, String::new()), "the child's scratch paths are gone");
 }
 
+/// A name made from the process id would be taken already when a process that
+/// was killed left its files behind and the system gave its id out again.
+#[test]
+fn a_scratch_path_is_alone_in_a_directory_of_its_own() {
+    let [one, other] = ["", ""].map(|suffix| ScratchPath::new("fz2_alone", suffix));
+    for path in [&one, &other] {
+        let directory = path.parent().expect("a scratch path has a parent");
+        assert_eq!(fs::read_dir(directory).expect("read it").count(), 0, "{directory:?}");
+    }
+    assert_ne!(one.parent(), other.parent());
+}
+
 #[test]
 fn scratch_paths_are_made_and_dropped() {
     let file = ScratchPath::new("fz2_made", ".jsonl");
