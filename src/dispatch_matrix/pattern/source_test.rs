@@ -244,14 +244,7 @@ fn a_repeated_clause_is_redundant_past_a_clause_between() {
             .map(|(pattern, body)| row(vec![pattern], body))
             .collect();
         let found = redundant_rows(&SourcePatternRows::lexical(1, rows));
-        assert_eq!(
-            found,
-            vec![RedundantRow {
-                row: 2,
-                always_matches: 0
-            }],
-            "{shown}"
-        );
+        assert_eq!(found, vec![RedundantRow { row: 2, covered_by: 0 }], "{shown}");
     }
 }
 
