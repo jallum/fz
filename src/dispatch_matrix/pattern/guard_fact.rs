@@ -17,7 +17,12 @@ use crate::ground_value::GroundValue;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum GuardKey {
     Const(GroundValue),
-    EmptyList,
+    Tuple(Vec<GuardKey>),
+    List {
+        items: Vec<GuardKey>,
+        tail: Option<Box<GuardKey>>,
+    },
+    Map(Vec<(GuardKey, GuardKey)>),
     Read(SubjectPath),
     Unary {
         op: PatternGuardUnaryOp,
@@ -61,7 +66,20 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
     fn key_of(&self, expr: &PatternGuardExpr<TypeHandle>) -> Option<GuardKey> {
         Some(match expr {
             PatternGuardExpr::Const(value) => GuardKey::Const(value.clone()),
-            PatternGuardExpr::EmptyList => GuardKey::EmptyList,
+            PatternGuardExpr::Tuple(items) => GuardKey::Tuple(self.keys_of(items)?),
+            PatternGuardExpr::List { items, tail } => GuardKey::List {
+                items: self.keys_of(items)?,
+                tail: match tail {
+                    Some(tail) => Some(Box::new(self.key_of(tail)?)),
+                    None => None,
+                },
+            },
+            PatternGuardExpr::Map(entries) => GuardKey::Map(
+                entries
+                    .iter()
+                    .map(|(key, value)| Some((self.key_of(key)?, self.key_of(value)?)))
+                    .collect::<Option<_>>()?,
+            ),
             PatternGuardExpr::Subject(subject) => GuardKey::Read(self.path_of(*subject)),
             PatternGuardExpr::Unary { op, expr } => GuardKey::Unary {
                 op: *op,
@@ -74,6 +92,10 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
             },
             _ => return None,
         })
+    }
+
+    fn keys_of(&self, exprs: &[PatternGuardExpr<TypeHandle>]) -> Option<Vec<GuardKey>> {
+        exprs.iter().map(|expr| self.key_of(expr)).collect()
     }
 
     fn path_of(&self, mut subject: SubjectId) -> SubjectPath {

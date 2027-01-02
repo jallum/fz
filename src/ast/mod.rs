@@ -401,6 +401,19 @@ pub enum Expr {
     Unquote(Box<Spanned<Expr>>),
 }
 
+impl Expr {
+    /// The expressions a tuple, list or map literal is built from, in the order
+    /// they are written. `None` for any other expression.
+    pub fn aggregate_parts(&self) -> Option<Vec<&Spanned<Expr>>> {
+        match self {
+            Expr::Tuple(items) => Some(items.iter().collect()),
+            Expr::List(items, tail) => Some(items.iter().chain(tail.as_deref()).collect()),
+            Expr::Map(entries) => Some(entries.iter().flat_map(|(key, value)| [key, value]).collect()),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinOp {
     Add,

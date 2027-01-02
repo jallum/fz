@@ -2009,21 +2009,17 @@ fn eval_steps(
                 in_key_order,
             } => {
                 let proc = runtime.cur_proc();
-                let mut dest = fz_map_dest_begin(proc, entries.len() as u32);
-                for (key, item) in entries {
-                    let key = env_get(transport, proc, env, *key)?;
-                    let item = env_get(transport, proc, env, *item)?;
-                    dest = interp_map_dest_put(proc, dest, key, item, "backend map")?;
-                }
-                let map = if *in_key_order {
-                    fz_map_dest_publish(proc, dest)
-                } else {
-                    fz_map_dest_freeze(proc, dest)
-                };
-                env.insert(
-                    *value,
-                    BackendBoundValue::Runtime(interp_value_from_ref_word(map, "backend map")?),
-                );
+                let entries = entries
+                    .iter()
+                    .map(|(key, item)| {
+                        Ok((
+                            env_get(transport, proc, env, *key)?,
+                            env_get(transport, proc, env, *item)?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                let map = make_map_on_proc(proc, &entries, *in_key_order)?;
+                env.insert(*value, BackendBoundValue::Runtime(map));
             }
             ProgramStep::MapUpdate {
                 value,
@@ -4099,23 +4095,12 @@ fn literal_term_value(runtime: &mut IrInterpRuntime, term: &LiteralTerm) -> Resu
         LiteralTerm::Map(entries) => {
             let in_key_order = LiteralTerm::entries_in_key_order(entries);
             let ordered = in_key_order.is_some();
-            let count = in_key_order.as_ref().map_or(entries.len(), Vec::len);
-            let mut dest = fz_map_dest_begin(proc, count as u32);
-            let mut put = |(key, value): &(LiteralTerm, LiteralTerm)| -> Result<(), String> {
-                let (key, value) = (literal_term_value(runtime, key)?, literal_term_value(runtime, value)?);
-                dest = interp_map_dest_put(proc, dest, key, value, CONTEXT)?;
-                Ok(())
-            };
-            match in_key_order {
-                Some(in_key_order) => in_key_order.into_iter().try_for_each(&mut put)?,
-                None => entries.iter().try_for_each(&mut put)?,
-            }
-            let map = if ordered {
-                fz_map_dest_publish(proc, dest)
-            } else {
-                fz_map_dest_freeze(proc, dest)
-            };
-            interp_value_from_ref_word(map, CONTEXT)
+            let written = in_key_order.unwrap_or_else(|| entries.iter().collect());
+            let entries = written
+                .into_iter()
+                .map(|(key, value)| Ok((literal_term_value(runtime, key)?, literal_term_value(runtime, value)?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            make_map_on_proc(proc, &entries, ordered)
         }
     }
 }
@@ -4283,7 +4268,27 @@ fn open_struct_step(
     Ok((AnyValue::Ref(HeapRef::new(object)?), destination))
 }
 
-fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyValue, String> {
+/// The map of `entries`. They are `in_key_order` when their keys are distinct
+/// and already sorted; otherwise the last entry of a key wins.
+pub(super) fn make_map_on_proc(
+    proc: *mut Process,
+    entries: &[(AnyValue, AnyValue)],
+    in_key_order: bool,
+) -> Result<AnyValue, String> {
+    const CONTEXT: &str = "backend map";
+    let mut dest = fz_map_dest_begin(proc, entries.len() as u32);
+    for (key, value) in entries {
+        dest = interp_map_dest_put(proc, dest, *key, *value, CONTEXT)?;
+    }
+    let map = if in_key_order {
+        fz_map_dest_publish(proc, dest)
+    } else {
+        fz_map_dest_freeze(proc, dest)
+    };
+    interp_value_from_ref_word(map, CONTEXT)
+}
+
+pub(super) fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyValue, String> {
     let process = unsafe { &mut *proc };
     let p = process.heap.alloc_zeroed_tuple(items.len());
     for (index, item) in items.iter().enumerate() {

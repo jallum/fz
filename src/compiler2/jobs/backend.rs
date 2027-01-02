@@ -1626,26 +1626,14 @@ fn collect_region_atoms(world: &mut World, region: &Region<Ty>, names: &mut Exec
 }
 
 fn collect_guard_atoms(world: &mut World, expr: &PatternGuardExpr<Ty>, names: &mut ExecutableNames) {
-    match expr {
-        PatternGuardExpr::Const(value) => collect_dispatch_const_atoms(value, names),
-        PatternGuardExpr::EmptyList => {}
-        PatternGuardExpr::Unary { expr, .. } => collect_guard_atoms(world, expr, names),
-        PatternGuardExpr::Binary { lhs, rhs, .. } => {
-            collect_guard_atoms(world, lhs, names);
-            collect_guard_atoms(world, rhs, names);
-        }
-        PatternGuardExpr::Dispatch { inputs, dispatch, .. } => {
-            for input in inputs {
-                collect_guard_atoms(world, input, names);
-            }
-            collect_guard_dispatch_atoms(world, dispatch, names);
-        }
-        PatternGuardExpr::Extern { args, .. } => {
-            for arg in args {
-                collect_guard_atoms(world, arg, names);
-            }
-        }
-        PatternGuardExpr::Subject(_) | PatternGuardExpr::Pinned(_) | PatternGuardExpr::Fails => {}
+    if let PatternGuardExpr::Const(value) = expr {
+        collect_dispatch_const_atoms(value, names);
+    }
+    for operand in expr.operands() {
+        collect_guard_atoms(world, operand, names);
+    }
+    if let PatternGuardExpr::Dispatch { dispatch, .. } = expr {
+        collect_guard_dispatch_atoms(world, dispatch, names);
     }
 }
 

@@ -787,7 +787,7 @@ fn the_empty_list_is_a_guard_operand_on_either_side_of_a_comparison() {
         assert_eq!(*op, PatternGuardBinOp::Eq);
         let empty = [lhs, rhs]
             .into_iter()
-            .filter(|operand| matches!(***operand, PatternGuardExpr::EmptyList))
+            .filter(|operand| matches!(&***operand, PatternGuardExpr::List { items, tail: None } if items.is_empty()))
             .count();
         assert_eq!(empty, 1, "exactly one operand is `[]`: {:?}", plan.guards);
     }
@@ -827,14 +827,42 @@ fn a_comparison_with_the_empty_list_may_be_one_alternative_of_an_or() {
     );
 }
 
-/// Intent: only `[]` is an operand. A list with elements would have to be
-/// built by each evaluator, which a guard does not do, so it stays refused.
+/// Intent: a tuple, list or map literal is an operand built from operands, each
+/// of which is evaluated, in the order written.
 #[test]
-fn a_list_with_elements_is_not_a_guard_operand() {
+fn a_tuple_list_or_map_literal_is_built_from_its_parts() {
+    let one = || sp(Expr::Int(1));
+    let two = || sp(Expr::Int(2));
     for literal in [
-        list_literal(vec![Expr::Int(1)]),
-        Expr::List(vec![sp(Expr::Int(1))], Some(Box::new(sp(var("x"))))),
-        Expr::List(Vec::new(), Some(Box::new(sp(var("x"))))),
+        Expr::Tuple(vec![one(), two()]),
+        Expr::List(vec![one(), two()], None),
+        Expr::List(vec![one()], Some(Box::new(two()))),
+        Expr::Map(vec![(one(), two())]),
+    ] {
+        let built = guard_of(&literal, failing_helper()).expect("a literal of integers is an operand");
+        assert!(
+            matches!(
+                built.operands().as_slice(),
+                [
+                    PatternGuardExpr::Const(GroundValue::Int(1)),
+                    PatternGuardExpr::Const(GroundValue::Int(2)),
+                ]
+            ),
+            "{built:?}"
+        );
+    }
+}
+
+/// Intent: a literal is no way round what a guard may hold, so a part that no
+/// guard can evaluate refuses the whole guard.
+#[test]
+fn a_literal_holding_what_a_guard_cannot_evaluate_is_refused() {
+    let refused = || sp(Expr::Block(Vec::new()));
+    for literal in [
+        Expr::Tuple(vec![refused()]),
+        Expr::List(vec![refused()], None),
+        Expr::List(vec![sp(Expr::Int(1))], Some(Box::new(refused()))),
+        Expr::Map(vec![(sp(Expr::Int(1)), refused())]),
     ] {
         let built = guard_of(&literal, failing_helper());
         assert!(

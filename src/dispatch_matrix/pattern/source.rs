@@ -282,7 +282,11 @@ pub(crate) fn collect_guard_capture_names(
                 collect_guard_capture_names(arg, bound, out);
             }
         }
-        _ => {}
+        aggregate => {
+            for part in aggregate.aggregate_parts().unwrap_or_default() {
+                collect_guard_capture_names(part, bound, out);
+            }
+        }
     }
 }
 

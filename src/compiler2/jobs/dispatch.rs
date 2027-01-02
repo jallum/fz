@@ -14,7 +14,7 @@ use super::super::identity::{FunctionId, FunctionOrigin, FunctionSource};
 use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::types::Ty;
 use super::super::world::{BareUser, World};
-use super::semantic::{ExternRow, extern_row};
+use super::semantic::{ExternRow, WrittenEntry, cells_ty, extern_row, written_map_ty};
 use super::type_predicate::{is_type_predicate, require_guard_callee};
 use crate::ast::{CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
 use crate::diag::Diagnostic;
@@ -624,7 +624,11 @@ fn walk_guard_calls<E>(
         | Expr::Bool(_)
         | Expr::Nil
         | Expr::Var(_) => Ok(()),
-        Expr::List(items, None) if items.is_empty() => Ok(()),
+        aggregate @ (Expr::Tuple(_) | Expr::List(..) | Expr::Map(_)) => aggregate
+            .aggregate_parts()
+            .expect("a tuple, list or map literal has parts")
+            .into_iter()
+            .try_for_each(|part| walk_guard_calls(part, visit)),
         Expr::Ascribe(inner, _) => walk_guard_calls(inner, visit),
         Expr::UnOp(op, inner) => {
             let callee = matches!(op, UnOp::Neg).then(CallableName::negation);
@@ -648,10 +652,7 @@ fn walk_guard_calls<E>(
         Expr::FnRef { .. }
         | Expr::Capture(_)
         | Expr::CaptureArg(_)
-        | Expr::List(_, _)
-        | Expr::Tuple(_)
         | Expr::Bitstring(_)
-        | Expr::Map(_)
         | Expr::MapUpdate(_, _)
         | Expr::Struct { .. }
         | Expr::Field(_, _)
@@ -967,7 +968,33 @@ pub(crate) fn guard_expr_ty(
 ) -> Result<Ty, UntypedGuardValue> {
     Ok(match expr {
         PatternGuardExpr::Const(value) => value.ty(world.types_mut()),
-        PatternGuardExpr::EmptyList => world.types_mut().empty_list(),
+        PatternGuardExpr::Tuple(items) => {
+            let items = guard_exprs_tys(world, plan, roots, scope_pins, items)?;
+            world.types_mut().tuple(&items)
+        }
+        PatternGuardExpr::List { items, tail } => {
+            let items = guard_exprs_tys(world, plan, roots, scope_pins, items)?;
+            let tail = match tail {
+                Some(tail) => guard_expr_ty(world, plan, roots, scope_pins, tail)?,
+                None => world.types_mut().empty_list(),
+            };
+            cells_ty(world, &items, tail)
+        }
+        PatternGuardExpr::Map(entries) => {
+            let mut written = Vec::with_capacity(entries.len());
+            for (key, value) in entries {
+                let literal = match key {
+                    PatternGuardExpr::Const(key) => key.as_map_key(),
+                    _ => None,
+                };
+                written.push(WrittenEntry {
+                    literal,
+                    key: guard_expr_ty(world, plan, roots, scope_pins, key)?,
+                    value: guard_expr_ty(world, plan, roots, scope_pins, value)?,
+                });
+            }
+            written_map_ty(world, &written)
+        }
         PatternGuardExpr::Subject(subject) => project_subject(world.types_mut(), plan, roots, scope_pins, *subject),
         PatternGuardExpr::Pinned(pin) => {
             pinned_ty(plan, roots, scope_pins, *pin).ok_or(UntypedGuardValue::Pin(*pin))?

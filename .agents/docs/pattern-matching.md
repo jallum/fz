@@ -1122,17 +1122,23 @@ argument to a non-empty list: the helpers are proven total behind it, and the
 `@spec`s of `hd/1` and `tl/1` (`nonempty_maybe_improper_list(a, any) :: a` and
 `nonempty_maybe_improper_list(a, b) :: [a] | b`) return the element and the tail
 types. A call proven to pass `[]` or a non-list is a compile-time `spec/violation`.
-A guard's literal operands are an integer, a float, a binary, an atom, a boolean,
-`nil`, a module alias and the empty list. The first seven are
-`PatternGuardExpr::Const(GroundValue)`. `[]` is `PatternGuardExpr::EmptyList`,
-because a `GroundValue` is a scalar or a binary and the empty list is a list; each
-evaluator builds it as a body's `[]` is built (the interpreter's
-`AnyValue::EmptyList`, a `MakeList` with no elements in native lowering) and
-compares it with the ordinary `==` and
-`===`, so `c === []`, `[] == c`, `c !== []` and `not (c === [])` answer as in
-Elixir for a value of any type. `collect_guard_calls_in_expr` and
-`guard_expr_from_ast` each name the operand forms, so a new one is added to both.
-Any other list literal, and a tuple or map literal, is refused as not
+A guard's operands include every literal a scalar or binary can be (an integer, a
+float, a binary, an atom, a boolean, `nil` and a module alias:
+`PatternGuardExpr::Const(GroundValue)`) and the tuple, list and map literals
+(`Tuple`, `List`, `Map`), whose parts are operands themselves, so
+`when {x, y} == {1, hd(list)}` and `when map_size(%{k => 1}) == 1` are guards. Each
+evaluator builds one as a body does, on the heap of the process that runs the guard:
+`make_tuple_on_proc`, `interp_list_cons` and `make_map_on_proc` in the interpreter,
+`MakeTuple`, `MakeList` and `MakeMap` in native lowering. A part that fails, as
+`hd([])` does, fails the guard. `[]` is a `List` with no items. The comparisons are
+the ordinary `==` and `===`, so `c === []` and `not (c === [])` answer as in Elixir
+for a value of any type.
+
+`PatternGuardExpr::operands` lists the expressions whose values a guard expression
+takes, and `Expr::aggregate_parts` the parts of a tuple, list or map literal in the
+source; the walks over guards read those. `walk_guard_calls` and
+`guard_expr_from_ast` each name the operand forms, so a new one is added to both. A
+bitstring, a struct, a map update and a field read (`x.a`) are refused as not
 dispatch-pure.
 
 A guard passes only when its answer is `true`, not on any truthy value:

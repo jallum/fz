@@ -172,7 +172,7 @@ the guard refuses goes to <code>else</code> like one the pattern refuses:</p>
 
 <p>Guards are restricted to things the matcher can safely evaluate
 itself: arithmetic, comparisons, boolean
-connectives, simple field access, calls to user-defined guard
+connectives, tuple, list and map literals, calls to user-defined guard
 helpers (<code>defguard</code> and <code>defguardp</code> define one), and the Kernel guard functions (<code>is_integer</code>,
 <code>is_binary</code>, <code>is_bitstring</code>, <code>is_list</code>, <code>is_map</code>,
 <code>is_atom</code>, <code>is_float</code>, <code>is_number</code>, <code>is_boolean</code>,
@@ -180,7 +180,9 @@ helpers (<code>defguard</code> and <code>defguardp</code> define one), and the K
 (with or without an arity), <code>map_size</code>,
 <code>tuple_size</code>, <code>bit_size</code>, <code>byte_size</code>, <code>length</code>,
 <code>elem</code>, <code>hd</code>, <code>tl</code>, <code>abs</code>,
-<code>round</code>, <code>trunc</code>, <code>floor</code>, <code>ceil</code>). No allocations, and no other function calls. A guard
+<code>round</code>, <code>trunc</code>, <code>floor</code>, <code>ceil</code>). No other function calls. So
+<code>when {x, y} == {0, 0}</code> is a guard: the matcher builds the pair and
+compares it. A guard
 function that is given a value outside its domain makes the guard false,
 where the same call in a body raises. The same holds for arithmetic:
 <code>n + 1 &gt; 0</code> at the largest integer, <code>rem(n, 0) == 1</code>

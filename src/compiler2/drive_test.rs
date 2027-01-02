@@ -23313,17 +23313,7 @@ fn guard_dispatch_has_nested_dispatch(dispatch: &PatternGuardDispatch<Ty>) -> bo
 }
 
 fn expr_has_nested_dispatch(expr: &PatternGuardExpr<Ty>) -> bool {
-    match expr {
-        PatternGuardExpr::Dispatch { .. } => true,
-        PatternGuardExpr::Unary { expr, .. } => expr_has_nested_dispatch(expr),
-        PatternGuardExpr::Binary { lhs, rhs, .. } => expr_has_nested_dispatch(lhs) || expr_has_nested_dispatch(rhs),
-        PatternGuardExpr::Extern { args, .. } => args.iter().any(expr_has_nested_dispatch),
-        PatternGuardExpr::Const(_)
-        | PatternGuardExpr::EmptyList
-        | PatternGuardExpr::Subject(_)
-        | PatternGuardExpr::Pinned(_)
-        | PatternGuardExpr::Fails => false,
-    }
+    matches!(expr, PatternGuardExpr::Dispatch { .. }) || expr.operands().into_iter().any(expr_has_nested_dispatch)
 }
 
 fn guard_dispatch_has_computed_nested_input(dispatch: &PatternGuardDispatch<Ty>) -> bool {
@@ -23333,27 +23323,11 @@ fn guard_dispatch_has_computed_nested_input(dispatch: &PatternGuardDispatch<Ty>)
 fn expr_has_computed_nested_input(expr: &PatternGuardExpr<Ty>) -> bool {
     match expr {
         PatternGuardExpr::Dispatch { inputs, dispatch, .. } => {
-            inputs.iter().any(|input| {
-                !matches!(
-                    input,
-                    PatternGuardExpr::Subject(_)
-                        | PatternGuardExpr::Const(_)
-                        | PatternGuardExpr::EmptyList
-                        | PatternGuardExpr::Pinned(_)
-                )
-            }) || dispatch.bodies.iter().any(expr_has_computed_nested_input)
+            inputs.iter().any(|input| !input.operands().is_empty())
+                || dispatch.bodies.iter().any(expr_has_computed_nested_input)
                 || dispatch.plan.guards.iter().any(expr_has_computed_nested_input)
         }
-        PatternGuardExpr::Unary { expr, .. } => expr_has_computed_nested_input(expr),
-        PatternGuardExpr::Binary { lhs, rhs, .. } => {
-            expr_has_computed_nested_input(lhs) || expr_has_computed_nested_input(rhs)
-        }
-        PatternGuardExpr::Extern { args, .. } => args.iter().any(expr_has_computed_nested_input),
-        PatternGuardExpr::Const(_)
-        | PatternGuardExpr::EmptyList
-        | PatternGuardExpr::Subject(_)
-        | PatternGuardExpr::Pinned(_)
-        | PatternGuardExpr::Fails => false,
+        _ => expr.operands().into_iter().any(expr_has_computed_nested_input),
     }
 }
 
