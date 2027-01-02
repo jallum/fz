@@ -1235,7 +1235,7 @@ then subscribes to its Current content, its exact caller-owned input cell, and
 the `RuntimeDemandInputs(target)` sub-facts named by direct or first-class
 callable edges. `CallableConstructionTargets(owner, value, surfaces)` supplies the
 exact first-class targets of every surface a callable is entered at, in one
-answer; a callable entered at one surface, named by a call, needs none. Newly exposed local callables extend that finite
+answer, however many surfaces there are. Newly exposed local callables extend that finite
 keyed read set until it stops growing; there is no function or executable scan.
 For a callable with a parameter no visible call typed, the formula also waits
 for `UnseenCaller(owner, value)`. `DeriveUnseenCaller` waits for the

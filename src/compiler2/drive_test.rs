@@ -16360,7 +16360,7 @@ fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
 /// that stopped exercising the property, and all three want the table edited
 /// deliberately.
 const SURFACE_MEMBERSHIP_CENSUS: [(&str, usize, usize); 9] = [
-    ("fixtures/01429_closure_capture_requirement_projection.fz", 33, 0),
+    ("fixtures/01429_closure_capture_requirement_projection.fz", 30, 0),
     ("fixtures/00613_enum_over_runtime_typed_values.fz", 5, 0),
     ("fixtures/01032_mapset_collects_and_answers_in.fz", 11, 0),
     (

@@ -238,8 +238,9 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // (`Job::missing_gates`). Each executable lays out its return and its
         // body, and each one that takes inputs its inputs. Each callable built
         // here and handed over is asked once whether an unseen caller may
-        // enter it.
-        (2775, 15, 31, 189),
+        // enter it, and asked once which bodies its surfaces enter, however
+        // many surfaces that is.
+        (2813, 15, 31, 189),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -261,7 +262,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     );
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        427,
+        465,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(
@@ -282,7 +283,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     );
     assert_eq!(
         demanded_formula_keys.len(),
-        189,
+        227,
         "the demand frontier retains every ordinary generic helper key",
     );
     assert_eq!(

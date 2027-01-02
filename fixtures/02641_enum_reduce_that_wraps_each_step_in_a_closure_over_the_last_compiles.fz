@@ -1,0 +1,12 @@
+#---
+# purpose: "Enum.reduce whose reducer wraps the accumulated closure in a new closure over it compiles and runs: the closure captures a closure of its own kind, and the body it enters settles"
+# oracle: self
+# oracle.stamp: b21a4f9461f00b40
+#---
+defmodule M do
+  def main() do
+    IO.inspect(Enum.reduce([1, 2], fn x -> x end, fn x, f -> fn y -> f.(y) + x end end).(5))
+  end
+end
+
+M.main()
