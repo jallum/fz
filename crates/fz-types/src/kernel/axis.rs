@@ -137,6 +137,7 @@ use std::collections::BTreeMap;
 
 use super::TyCtx;
 use super::cell::ConsSig;
+use super::children::ChildRole;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::dnf::is_dnf_top;
@@ -405,7 +406,9 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
 
 /// Whether a terminator type admits every value that can end a list.
 fn ends_anywhere(cx: TyCtx<'_>, last: Ty) -> bool {
-    Descr::any_terminator().diff(cx.descr(&last)).is_empty(cx)
+    let top = Descr::any_terminator();
+    let ending = cx.descr(&last);
+    *ending == top || ending.looks_full() || (!cx.attrs(&last).has_open_vars() && top.diff(ending).is_empty(cx))
 }
 
 /// One list clause written from what it DENOTES.
@@ -615,7 +618,8 @@ fn map_sig_within(a: &MapSig, b: &MapSig, sub: IsSubtype<'_>) -> bool {
 /// written some other way — which the callable axis, left unabsorbed here,
 /// makes reachable.
 fn is_full(cx: TyCtx<'_>, ty: Ty) -> bool {
-    cx.descr(&ty).is_full(cx)
+    let d = cx.descr(&ty);
+    d.looks_full() || (!cx.attrs(&ty).has_open_vars() && d.is_full(cx))
 }
 
 /// The callable axis, absorbed only where a RENDERING asks for it — where
@@ -763,7 +767,7 @@ pub(super) fn axis_is_top<T: Clone + 'static>(
     match structural {
         Coverage::Covered => true,
         Coverage::NotCovered => false,
-        Coverage::Unproven => axis_covers_its_top(covers, clauses, view.install),
+        Coverage::Unproven => axis_covers_its_top(cx, covers, clauses, view.install),
     }
 }
 
@@ -836,6 +840,14 @@ pub(super) fn clause_is_covered<T: Clone + 'static>(
     if borrowed.is_empty() {
         return false;
     }
+    let subtype = &|narrower: &Ty, wider: &Ty| {
+        narrower == wider
+            || if cx.attrs(narrower).has_open_vars() || cx.attrs(wider).has_open_vars() {
+                cx.descr(narrower).looks_empty() || cx.descr(wider).looks_full()
+            } else {
+                subtype(narrower, wider)
+            }
+    };
     if borrowed
         .iter()
         .any(|sibling| (view.clause_covers)(sibling, &clauses[index], subtype))
@@ -845,20 +857,38 @@ pub(super) fn clause_is_covered<T: Clone + 'static>(
     match (view.coverage)(cx, &clauses[index], &borrowed, subtype) {
         Coverage::Covered => true,
         Coverage::NotCovered => false,
-        Coverage::Unproven => covers(
-            &axis_of(borrowed.into_iter().cloned().collect(), view.install),
-            &axis_of(vec![clauses[index].clone()], view.install),
-        ),
+        Coverage::Unproven => {
+            let wider = axis_of(borrowed.into_iter().cloned().collect(), view.install);
+            let narrower = axis_of(vec![clauses[index].clone()], view.install);
+            covers_closed_descriptors(cx, &wider, &narrower, covers)
+        }
     }
 }
 
 /// Whether the clauses between them denote the whole axis, asked of the
 /// calculator: the exact question, for what no axis could read structurally.
-fn axis_covers_its_top<T: Clone>(covers: Covers<'_>, clauses: &[Conj<T>], install: InstallAxis<T>) -> bool {
-    covers(
+fn axis_covers_its_top<T: Clone>(
+    cx: TyCtx<'_>,
+    covers: Covers<'_>,
+    clauses: &[Conj<T>],
+    install: InstallAxis<T>,
+) -> bool {
+    covers_closed_descriptors(
+        cx,
         &axis_of(clauses.to_vec(), install),
         &axis_of(vec![Conj::top()], install),
+        covers,
     )
+}
+
+/// A set comparison treats a free variable as disjoint from concrete values.
+/// A simplification has to hold after substitution, too.
+fn covers_closed_descriptors(cx: TyCtx<'_>, wider: &Descr, narrower: &Descr, covers: Covers<'_>) -> bool {
+    wider
+        .children()
+        .chain(narrower.children())
+        .all(|(ty, role)| role == ChildRole::LiteralSurface || !cx.attrs(&ty).has_open_vars())
+        && covers(wider, narrower)
 }
 
 fn axis_of<T>(clauses: Vec<Conj<T>>, install: InstallAxis<T>) -> Descr {

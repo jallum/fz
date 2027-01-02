@@ -496,7 +496,12 @@ sibling holds it alone. Exact duplicates are its degenerate case — once the
 first is dropped it stops covering its twin, so one survives. The containment
 question goes to the shared calculator, by installing the clauses on an
 otherwise contentless descriptor and asking `is_subtype`; there is no per-axis
-subsumption rule left. Absorption has to run AFTER the sort: it visits in index
+subsumption rule left. Coverage measured with free variables can change after
+substitution, so absorption uses set comparisons on closed parts. Factor
+containment and structural equality still prove coverage for open clauses.
+Variables in a closure literal's own surface belong to that closure.
+Recursive union shortcuts that return an existing operand also require closed
+operands. Absorption has to run AFTER the sort: it visits in index
 order and drops the FIRST of a mutually-covering pair, so without a canonical
 order the schedule would still choose which clause lives.
 
