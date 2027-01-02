@@ -1,7 +1,7 @@
 #---
 # purpose: "a zero-arity clause may carry a guard, and the guard decides it"
 # oracle: self
-# oracle.stamp: 78e2ea9a5b7853ec
+# oracle.stamp: e4835bb99a3af44a
 #---
 #
 # # guard_zero_arity
@@ -17,11 +17,11 @@ defmodule Main do
     IO.inspect(fallback())
   end
 
-  defp pick() when 1 > 0, do: :guarded
+  defp pick() when self() == self(), do: :guarded
 
   defp pick(), do: :plain
 
-  defp fallback() when 1 > 2, do: :guarded
+  defp fallback() when self() != self(), do: :guarded
 
   defp fallback(), do: :plain
 end

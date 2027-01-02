@@ -485,17 +485,6 @@ enum Reading {
     Require,
 }
 
-/// Whether a conjunct made only of constants is decided on the spot. The
-/// conjuncts of a clause body are: `true` adds nothing and `false` answers
-/// false. A clause's own written guard is not: it stays the guard it was
-/// written as, and only a helper call's body, with its arguments substituted,
-/// is evaluated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Literals {
-    Decided,
-    Kept,
-}
-
 /// What a clause or a whole helper amounts to at one call.
 enum Resolved<TypeHandle> {
     /// No clause can answer true.
@@ -528,31 +517,21 @@ enum Evaluated {
 type Bound = HashMap<Var, SubjectId>;
 
 impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
-    /// The facts of a guard: each conjunct unfolded, asked,
-    /// or kept as a run-time expression.
+    /// The facts of a guard: each conjunct unfolded, asked, decided when it is
+    /// made of constants, or kept as a run-time expression.
     pub(super) fn admit_guard<F: PatternResolver<TypeHandle>>(
         &mut self,
         guard: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
     ) -> Result<Alternatives<TypeHandle>, SourcePatternError> {
-        self.admit(guard, bound, resolver, Literals::Kept)
-    }
-
-    fn admit<F: PatternResolver<TypeHandle>>(
-        &mut self,
-        guard: &Spanned<Expr>,
-        bound: &Bound,
-        resolver: &mut F,
-        literals: Literals,
-    ) -> Result<Alternatives<TypeHandle>, SourcePatternError> {
         let mut admitted = Alternatives::single(Conjunction::default());
         for conjunct in and_chain(guard) {
-            let ways = self.admit_conjunct(conjunct, bound, resolver, literals)?;
+            let ways = self.admit_conjunct(conjunct, bound, resolver)?;
             admitted = match admitted.and(&ways) {
                 Some(both) => both,
                 None => {
-                    let kept_whole = self.admit_opaque(conjunct, bound, resolver, literals)?;
+                    let kept_whole = self.admit_opaque(conjunct, bound, resolver)?;
                     admitted
                         .and(&kept_whole)
                         .expect("a conjunct kept whole is one way, which no product outgrows")
@@ -570,19 +549,16 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
-        literals: Literals,
     ) -> Result<Alternatives<TypeHandle>, SourcePatternError> {
-        if literals == Literals::Decided {
-            match &conjunct.node {
-                Expr::Bool(true) => return Ok(Alternatives::single(Conjunction::default())),
-                Expr::Bool(false) => return Ok(Alternatives::refused(Refusal::False)),
-                _ => {}
-            }
+        match &conjunct.node {
+            Expr::Bool(true) => return Ok(Alternatives::single(Conjunction::default())),
+            Expr::Bool(false) => return Ok(Alternatives::refused(Refusal::False)),
+            _ => {}
         }
-        if let Some(split) = self.admit_or(conjunct, bound, resolver, literals)? {
+        if let Some(split) = self.admit_or(conjunct, bound, resolver)? {
             return Ok(split);
         }
-        if let Some(negated) = self.admit_not(conjunct, bound, resolver, literals)? {
+        if let Some(negated) = self.admit_not(conjunct, bound, resolver)? {
             return Ok(negated);
         }
         if let Some(compared) = self.admit_comparison(conjunct, bound, resolver)? {
@@ -591,7 +567,7 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
         if let Some(unfolded) = self.unfold_call(conjunct, bound, resolver)? {
             return Ok(unfolded);
         }
-        self.admit_opaque(conjunct, bound, resolver, literals)
+        self.admit_opaque(conjunct, bound, resolver)
     }
 
     /// A conjunct that compares something with a constant, as the one question
@@ -721,12 +697,11 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
-        literals: Literals,
     ) -> Result<Option<Alternatives<TypeHandle>>, SourcePatternError> {
         let Expr::UnOp(UnOp::Not, operand) = &conjunct.node else {
             return Ok(None);
         };
-        let admitted = self.admit(operand, bound, resolver, literals)?;
+        let admitted = self.admit_guard(operand, bound, resolver)?;
         Ok(admitted.negated(&mut |regions| resolver.complement(regions)))
     }
 
@@ -741,7 +716,6 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
-        literals: Literals,
     ) -> Result<Option<Alternatives<TypeHandle>>, SourcePatternError> {
         if !matches!(conjunct.node, Expr::BinOp(BinOp::Or, _, _)) {
             return Ok(None);
@@ -749,7 +723,7 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
         let sides = or_chain(conjunct);
         let mut admitted = Vec::with_capacity(sides.len());
         for (index, side) in sides.iter().enumerate() {
-            let ways = self.admit(side, bound, resolver, literals)?;
+            let ways = self.admit_guard(side, bound, resolver)?;
             let is_last = index + 1 == sides.len();
             if !is_last && !ways.cannot_raise() {
                 return Ok(None);
@@ -767,7 +741,6 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
-        literals: Literals,
     ) -> Result<Alternatives<TypeHandle>, SourcePatternError> {
         let mut admitted = Conjunction::default();
         self.ask_what_its_calls_need(conjunct, bound, resolver, &mut admitted)?;
@@ -778,10 +751,6 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
             &mut self.prepared_keys,
             resolver,
         )?;
-        if literals == Literals::Kept {
-            admitted.residual.push(expr);
-            return Ok(Alternatives::single(admitted));
-        }
         match self.evaluate(&expr, resolver) {
             Some(Evaluated::Value(GroundValue::Bool(true))) => {}
             Some(Evaluated::Value(_)) => admitted.refuse(Refusal::False),
@@ -798,7 +767,7 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
         bound: &Bound,
         resolver: &mut F,
     ) -> Result<Answer<TypeHandle>, SourcePatternError> {
-        let admitted = self.admit(body, bound, resolver, Literals::Decided)?;
+        let admitted = self.admit_guard(body, bound, resolver)?;
         Ok(match admitted.refusal() {
             Some(why) => Answer::Refused(why),
             None => Answer::Holds(admitted),

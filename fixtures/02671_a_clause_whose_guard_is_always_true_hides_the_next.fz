@@ -1,0 +1,23 @@
+#---
+# purpose: "a guard made of constants that answers true asks nothing, so the clause behind it is named as unable to match"
+# oracle: self
+# oracle.stamp: 81240bc04d808920
+#---
+defmodule M do
+  def plain(x) when true, do: {:first, x}
+  def plain(1), do: :second
+
+  def compared(x) when 1 == 1, do: {:first, x}
+  def compared(1), do: :second
+
+  def in_a_case(x) do
+    case x do
+      _ when not false -> :first
+      1 -> :second
+    end
+  end
+end
+
+IO.inspect({M.plain(1), M.plain(2)})
+IO.inspect({M.compared(1), M.compared(2)})
+IO.inspect({M.in_a_case(1), M.in_a_case(2)})

@@ -1218,7 +1218,7 @@ coverage is the same entailment real plan trimming uses: after `is_integer(x)`
 misses, the literal `1` cannot match, and a clause `def g(1)` behind
 `def g(x) when is_integer(x)` is unreachable. A row whose body id is missing
 from the answer is unreachable; its `RedundantRow` names it by position
-(`row`) and also names the earliest earlier row (`always_matches`, also a
+(`row`) and also names the earliest earlier row (`covered_by`, also a
 position) whose own coverage, once you replay just that prefix plus the
 redundant row, already renders it unreachable on its own. A row that leads to
 the miss has no body to lose and is never reported, but it can be the row that
@@ -1237,6 +1237,14 @@ cannot: the type of `1` is every integer, so failing `1` narrows no type
 runs. Two guards kept as expressions are two questions even when written
 alike.
 
+A guard made of constants is decided where it is written, as a helper's body
+is (`admit_opaque`, `src/dispatch_matrix/pattern/unfold.rs`): `when true` and
+`when 1 == 1` ask nothing, so the clause covers what its patterns match, and
+`when false` and `when :yes` leave the clause no way to match, since a guard
+passes only on `true` (fixtures 02671, 02672). A clause that cannot match even
+alone is not redundant: no earlier clause took its values, and the search for
+one starts from no clause at all.
+
 Because the check runs on the real compiled plan, a guard that is more than a
 type test is never mistaken for covering: `x > 0` stays a `Region::Guard`,
 which the calculator never decides, so both of its outcomes stay reachable
@@ -1250,7 +1258,8 @@ type question is what the plan branches on.
 and `with` arms) each run this check once, right after their own plan
 compiles, skipping it when there is only one row. The warning is
 `type/redundant-clause`, in Elixir's words. When the earlier clause matches
-whatever it is given (`PatternRow::always_matches`): "this clause for g/1 cannot
+whatever it is given, so that compiled alone it asks nothing
+(`RedundantRow::cover_always_matches`): "this clause for g/1 cannot
 match because a previous clause at line N always matches", where a `case`, a
 `fn` and every other form without a name leaves out "for g/1". When it asks
 something of its input: "this clause cannot match because a previous clause at

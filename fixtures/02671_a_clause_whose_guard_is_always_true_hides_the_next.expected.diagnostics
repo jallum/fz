@@ -1,0 +1,21 @@
+warning[type/redundant-clause]: this clause for plain/1 cannot match because a previous clause at line 7 always matches
+  --> fixtures/02671_a_clause_whose_guard_is_always_true_hides_the_next.fz:3:3
+   |
+3 |   def plain(1), do: :second
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^ unreachable
+   |
+
+warning[type/redundant-clause]: this clause for compared/1 cannot match because a previous clause at line 10 always matches
+  --> fixtures/02671_a_clause_whose_guard_is_always_true_hides_the_next.fz:6:3
+   |
+6 |   def compared(1), do: :second
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unreachable
+   |
+
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 15 always matches
+  --> fixtures/02671_a_clause_whose_guard_is_always_true_hides_the_next.fz:11:7
+   |
+11 |       1 -> :second
+   |       ^^^^^^^^^^^^ unreachable
+   |
+

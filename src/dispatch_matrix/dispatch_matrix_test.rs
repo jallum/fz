@@ -1535,7 +1535,7 @@ fn pattern_dispatch_plan_carries_executable_payloads_directly() {
             pattern_row_with_guard_preconditions(
                 vec![Pattern::Pinned(Var::user("want"))],
                 2,
-                Expr::Bool(true),
+                Expr::Var(Var::user("flag")),
                 Vec::new(),
             ),
         ],
@@ -1586,7 +1586,7 @@ fn pattern_dispatch_matrix_preserves_pins_guards_and_preconditions_as_questions(
             pattern_row_with_guard_preconditions(
                 vec![Pattern::Pinned(Var::user("want"))],
                 0,
-                Expr::Bool(true),
+                Expr::Var(Var::user("flag")),
                 vec![(PatternSubjectRef::Input(0), int)],
             ),
             pattern_row(vec![Pattern::Wildcard], 1),
@@ -1598,7 +1598,7 @@ fn pattern_dispatch_matrix_preserves_pins_guards_and_preconditions_as_questions(
     assert_eq!(plan.pinned[0].name.name, "want");
     assert_eq!(
         plan.guards.as_ref(),
-        &[pattern::PatternGuardExpr::Const(GroundValue::Bool(true))]
+        &[pattern::PatternGuardExpr::Pinned(PinnedValueId(1))]
     );
     assert!(has_region(&plan, |region| {
         matches!(region, Region::Equal(ComparisonValue::Pinned(PinnedValueId(0))))

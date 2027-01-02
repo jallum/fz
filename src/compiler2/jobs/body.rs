@@ -3658,7 +3658,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 let covering = &source.rows[redundant.covered_by];
                 let covering = super::super::source_diagnostics::CoveringClause {
                     line: self.world.source_map().borrow().locate(covering.patterns[0].span).line,
-                    always_matches: covering.always_matches(),
+                    always_matches: redundant.cover_always_matches,
                 };
                 let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
                     source.rows[redundant.row].patterns[0].span,
