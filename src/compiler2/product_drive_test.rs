@@ -263,6 +263,16 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
         &["fz", "compiler2", "pull", "product", "evaluated"],
         move |_, _, _, key, _, outcome| observed_evaluations.borrow_mut().push((key.clone(), outcome.clone())),
     );
+    let materialized_roots = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let observed = std::rc::Rc::clone(&materialized_roots);
+    tel.attach_raw_event2::<World, super::super::JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, done| {
+            if let Job::DeriveMaterializedExecutable(key) = &done.job {
+                observed.borrow_mut().push(key.activation.root);
+            }
+        },
+    );
     let cache_hits = std::rc::Rc::new(std::cell::RefCell::new(Vec::<ProductKey>::new()));
     let observed_cache_hits = std::rc::Rc::clone(&cache_hits);
     tel.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
@@ -326,12 +336,16 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
             // `main/0` and its definition macro each lay out a return and a
             // body; the macro, which takes an input, its inputs too. The
             // macro's body waits behind its own inputs and wakes when they land.
-            (WorkStart::ChangedRevisionWake, 14),
+            // Each is materialized once, woken when its last layout lands.
+            (WorkStart::ChangedRevisionWake, 16),
             // The product waits until the source's own declarations are
             // checked; `main/0` declares nothing, so that check is one
             // `CheckDeclarations` run, woken once the source is indexed.
-            (WorkStartReason::GateExpansion.into(), 8),
-            (WorkStartReason::BlockedWaiterExpansion.into(), 5),
+            // A materialization names the layouts it needs as gates, so two
+            // of them start as gate expansions rather than as the product's
+            // blocked waits.
+            (WorkStartReason::GateExpansion.into(), 10),
+            (WorkStartReason::BlockedWaiterExpansion.into(), 3),
         ]),
         "cold native production must preserve its exact sanctioned work-start census without an artifact bridge job",
     );
@@ -343,19 +357,10 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
     assert_eq!(lowerings.get(), 1);
     assert_eq!(
         evaluations.borrow().len(),
-        28,
-        "main and its definition macro consume backend products directly, and the macro's quote is constants, and transport layouts are read from facts, so only 28 products are evaluated",
+        20,
+        "main and its definition macro consume backend products directly, and the macro's quote is constants, and body materialization and transport layouts are facts, so only 20 products are evaluated",
     );
-    let materialized_roots = evaluations
-        .borrow()
-        .iter()
-        .filter_map(|(key, outcome)| match (key, outcome) {
-            (ProductKey::MaterializedExecutable(executable), PullOutcome::Produced(_)) => {
-                Some(executable.activation.root)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
+    let materialized_roots = materialized_roots.take();
     assert_eq!(materialized_roots.len(), 2);
     assert!(materialized_roots.contains(&root));
     assert_ne!(materialized_roots[0], materialized_roots[1]);
@@ -434,7 +439,7 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
             // pays for the same eventual run twice. `main/0` is self-keyed
             // (R1), so this re-run never wakes its `StaticCallees`,
             // `Recursive` or `InputDemand` either.
-            (WorkStart::ChangedRevisionWake, 12),
+            (WorkStart::ChangedRevisionWake, 13),
             // The re-evaluated product waits until every submitted source's
             // declarations are checked: the edited source's, and the
             // unreachable source's, which nothing asked for while the retained
@@ -489,10 +494,22 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
     drop(moved);
     drop(cold);
     evaluations.borrow_mut().clear();
+    let entry = compiler.retained_backend_program(root).entry().clone();
+    let materialized = std::rc::Rc::downgrade(compiler.world().materialized(&entry).unwrap());
     assert!(compiler.retire_root_products(root));
     assert!(
         weak.upgrade().is_none(),
         "retiring the root must release its native product"
+    );
+    assert!(
+        materialized.upgrade().is_none(),
+        "retiring a root releases its materialized body"
+    );
+    assert!(compiler.world().materialized(&entry).is_none());
+    assert!(compiler.run_root_interp(root).is_ok());
+    assert!(
+        compiler.world().materialized(&entry).is_some(),
+        "fresh demand reconstructs the body"
     );
 }
 
@@ -787,7 +804,6 @@ fn compiler_retains_exact_root_products_across_requests_and_releases_them_on_ret
             .expect("moved leaf backend executable");
         assert_eq!(executable.abi.param_reprs, vec![super::super::AbiValueRepr::RawInt]);
         for expected in [
-            ProductKey::MaterializedExecutable(leaf.clone()),
             ProductKey::AbiExecutable(leaf.clone()),
             ProductKey::BackendExecutable(leaf.clone()),
         ] {
@@ -2732,22 +2748,29 @@ fn executable_scoped_products_record_the_shared_executable_fact_as_an_ordinary_d
 
     let mut observed = std::collections::BTreeSet::new();
     for key in memo.produced_keys() {
-        if !matches!(key.kind(), "materialized_executable" | "callable_construction") {
+        if !matches!(key, ProductKey::CallableConstruction(_) | ProductKey::AbiExecutable(_)) {
             continue;
         }
         observed.insert(key.kind());
         let dependencies = memo
             .fact_dependencies(key)
             .unwrap_or_else(|| panic!("settled product should expose dependencies: {key:?}"));
-        assert!(
-            dependencies
+        let reads_body = match key {
+            ProductKey::AbiExecutable(executable) => {
+                dependencies.contains_key(&FactUse::settled(FactKey::MaterializedExecutable(executable.clone())))
+            }
+            ProductKey::CallableConstruction(_) => dependencies
                 .keys()
                 .any(|fact| matches!(fact, FactUse::Settled(FactKey::ExecutableFacts(_)))),
-            "{} must record its ExecutableFacts read directly: {dependencies:?}",
+            _ => unreachable!(),
+        };
+        assert!(
+            reads_body,
+            "{} must record its settled body input directly: {dependencies:?}",
             key.kind(),
         );
     }
-    for expected in ["materialized_executable", "callable_construction"] {
+    for expected in ["abi_executable", "callable_construction"] {
         assert!(
             observed.contains(expected),
             "fixture did not exercise {expected}; observed {observed:?}"
@@ -2798,9 +2821,7 @@ fn a_settled_prerequisites_readiness_flip_settles_its_dependent_fact_without_run
     let executable = generations
         .keys()
         .find_map(|key| match key {
-            ProductKey::MaterializedExecutable(executable)
-                if executable.activation.function == world.root_function(root) =>
-            {
+            ProductKey::AbiExecutable(executable) if executable.activation.function == world.root_function(root) => {
                 Some(executable.clone())
             }
             _ => None,
@@ -3044,7 +3065,7 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
             .memo()
             .produced_keys()
             .filter_map(|key| match key {
-                ProductKey::MaterializedExecutable(executable) => Some(executable.clone()),
+                ProductKey::AbiExecutable(executable) => Some(executable.clone()),
                 _ => None,
             })
             .collect()

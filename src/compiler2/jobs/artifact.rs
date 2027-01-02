@@ -50,65 +50,99 @@ use fz_engine::FactUse;
 use fz_engine::FatalError;
 use fz_engine::SemanticOrd;
 
-pub(crate) fn produce_materialized_executable_product(
+fn materialization_positions(executable: &ExecutableKey, facts: &ExecutableFacts) -> Vec<TransportPosition> {
+    let mut positions = vec![TransportPosition::ExecutableReturn {
+        executable: ExecutableSymbol::new(executable),
+    }];
+    positions.extend(required_call_edge_transport_positions(
+        executable,
+        facts,
+        facts.pruned_body(),
+    ));
+    positions
+}
+
+fn materialization_prefix(executable: &ExecutableKey) -> [FactKey; 2] {
+    [
+        FactKey::ExecutableFacts(executable.clone()),
+        FactKey::RuntimeDemand(executable.clone()),
+    ]
+}
+
+/// What a materialization reads before it can run: its executable's facts and
+/// runtime demand, then the layout of every position it transports.
+pub(super) fn materialization_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
+    let mut gates: Vec<_> = materialization_prefix(executable)
+        .into_iter()
+        .filter(|key| !world.fact_is_settled(key))
+        .collect();
+    if !gates.is_empty() {
+        return gates;
+    }
+    let facts = world.executable_facts(executable).expect("settled executable facts");
+    for position in materialization_positions(executable, facts) {
+        let owner = super::transport::executable_key_for_transport_position(executable.activation.root, &position);
+        let key = super::transport_layouts::layout_fact(&owner, &position);
+        if !world.fact_is_settled(&key) {
+            gates.push(key);
+        }
+    }
+    gates.sort_by(|a, b| a.semantic_cmp(b, world.types()));
+    gates.dedup();
+    gates
+}
+
+/// Materializes one executable's body and publishes it as the executable's
+/// `MaterializedExecutable` fact.
+pub(super) fn derive_materialized(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
-    context: &mut ProductReadContext<'_>,
     executable: &ExecutableKey,
-) -> PullOutcome {
-    let mut waits = Vec::new();
-    let executable_facts = context.read_executable_facts(world, executable);
-    if executable_facts.is_none() {
-        waits.push(PullWait::Fact(FactUse::settled(FactKey::ExecutableFacts(
-            executable.clone(),
-        ))));
-    }
-    let runtime_demand = context.read_runtime_demand_fact(world, executable);
-    if runtime_demand.is_none() {
-        waits.push(PullWait::Fact(FactUse::settled(FactKey::RuntimeDemand(
-            executable.clone(),
-        ))));
-    }
-    if !waits.is_empty() {
-        return PullOutcome::Waiting(waits);
-    }
-
-    let executable_facts = executable_facts.expect("executable-facts wait should have been satisfied");
+) -> Result<super::JobEffects, FatalError> {
+    let mut reads = super::settled_uses(materialization_prefix(executable));
+    let executable_facts = Rc::clone(world.executable_facts(executable).expect("settled executable facts"));
+    let runtime_demand = Rc::clone(world.runtime_demand(executable).expect("settled runtime demand"));
     let analysis = executable_facts.analysis();
     let extern_wire = executable_facts.extern_wire().cloned();
     let body = executable_facts.pruned_body();
-    let mut transport_positions = vec![TransportPosition::ExecutableReturn {
-        executable: ExecutableSymbol::new(executable),
-    }];
-    transport_positions.extend(required_call_edge_transport_positions(
-        executable,
-        &executable_facts,
-        body,
-    ));
-    let position_layouts =
-        match read_transport_layouts(world, context, &TransportLayouts::default(), transport_positions) {
-            Ok(layouts) => layouts,
-            Err(waits) => return PullOutcome::Waiting(waits),
-        };
+    let positions = materialization_positions(executable, &executable_facts);
+    let position_layouts = match read_transport_layouts(
+        world,
+        executable.activation.root,
+        &TransportLayouts::default(),
+        positions,
+        |fact| {
+            let ready = world.fact_is_settled(fact.fact());
+            reads.push(fact);
+            ready
+        },
+    ) {
+        Ok(layouts) => layouts,
+        Err(waits) => {
+            return Ok(super::JobEffects {
+                reads,
+                waits,
+                ..Default::default()
+            });
+        }
+    };
     let concluded = executable_facts.concluded_return();
     let return_ty = concluded.value().unwrap_or_else(|| world.types_mut().none());
 
     // A call this program cannot lower has already said why through a
     // diagnostic; the root stops on that diagnostic rather than unwinding here.
-    let Ok(call_edges) = materialize_call_edges(
+    let call_edges = materialize_call_edges(
         world,
         tel,
-        context.session().root().expect("executable products are root-scoped"),
+        executable.activation.root,
         &position_layouts,
         executable,
         analysis,
         executable_facts.callsites(),
         executable_facts.callsite_needs(),
         body,
-    ) else {
-        return PullOutcome::Failed;
-    };
-    let call_edges = call_edges.expect("product materialization should have complete call edges after waits");
+    )?
+    .expect("materialization has complete call edges once its gates are settled");
     let retained_values = body.values();
     let value_types: ValueMap<Ty> = analysis
         .value_types
@@ -118,7 +152,7 @@ pub(crate) fn produce_materialized_executable_product(
     let materialized = Rc::new(MaterializedExecutable {
         entry_dispatch: executable_facts.entry_dispatch().cloned(),
         return_ty,
-        runtime_demand: runtime_demand.expect("runtime-demand fact wait should have been satisfied"),
+        runtime_demand,
         position_layouts,
         value_types,
         effects,
@@ -128,7 +162,14 @@ pub(crate) fn produce_materialized_executable_product(
         call_edges,
     });
     tel.raw_event2(&["fz", "compiler2", "return_type", "concluded"], executable, &concluded);
-    PullOutcome::Produced(ProductValue::MaterializedExecutable(materialized))
+    let changed = world.define_materialized(executable.clone(), materialized);
+    let fact = FactKey::MaterializedExecutable(executable.clone());
+    Ok(super::JobEffects {
+        reads,
+        outputs: vec![fact.clone()],
+        changed: changed.then_some(fact).into_iter().collect(),
+        ..Default::default()
+    })
 }
 
 fn reachable_struct_modules(
@@ -162,17 +203,31 @@ fn reachable_struct_modules(
     types.struct_modules(type_roots).into_iter().collect()
 }
 
+fn read_materialized(
+    world: &World,
+    context: &mut ProductReadContext<'_>,
+    executable: &ExecutableKey,
+) -> Result<Rc<MaterializedExecutable>, PullWait> {
+    let usage = FactUse::settled(FactKey::MaterializedExecutable(executable.clone()));
+    if context.read_fact(world, usage.clone()) {
+        Ok(Rc::clone(
+            world.materialized(executable).expect("settled materialized body"),
+        ))
+    } else {
+        Err(PullWait::Fact(usage))
+    }
+}
+
 pub(crate) fn produce_executable_effects_product<T: crate::telemetry::Telemetry>(
     tel: &T,
     context: &mut ProductReadContext<'_>,
     executable: &ExecutableKey,
-    types: &Types,
+    world: &World,
 ) -> PullOutcome {
-    let materialized_key = ProductKey::MaterializedExecutable(executable.clone());
-    let materialized = match context.read_product(tel, &materialized_key, types) {
-        Some(ProductValue::MaterializedExecutable(materialized)) => Rc::clone(materialized),
-        Some(other) => panic!("materialized executable product produced unexpected value {other:?}"),
-        None => return PullOutcome::wait_on_product(materialized_key),
+    let types = world.types();
+    let materialized = match read_materialized(world, context, executable) {
+        Ok(body) => body,
+        Err(wait) => return PullOutcome::Waiting(vec![wait]),
     };
     let current = ProductKey::ExecutableEffects(executable.clone());
     let mut effects = materialized.effects;
@@ -219,40 +274,41 @@ pub(crate) fn produce_executable_effects_product<T: crate::telemetry::Telemetry>
         return PullOutcome::Produced(ProductValue::ExecutableEffects(ExecutableSummary { effects, borrowed }));
     };
     let mut external_waits = Vec::new();
-    let mut member_bodies: HashMap<ExecutableKey, Rc<MaterializedExecutable>> = HashMap::default();
+    let mut member_bodies = Vec::with_capacity(members.len());
+    for member in &members {
+        let ProductKey::ExecutableEffects(member) = member else {
+            unreachable!("effects group member")
+        };
+        // Each pending member already recorded its own settled body before
+        // following its recursive edges. Keep that observation on its owner.
+        let fact = FactKey::MaterializedExecutable(member.clone());
+        if world.fact_is_settled(&fact) {
+            let body = world.materialized(member).expect("settled materialized body");
+            effects.union_with(body.effects);
+            member_bodies.push((member, body));
+        } else {
+            let usage = FactUse::settled(fact);
+            context.read_fact(world, usage.clone());
+            external_waits.push(PullWait::Fact(usage));
+        }
+    }
     for (key, value) in context.recorded_recursive_group_inputs(&current, &members, types) {
         match (key.clone(), value) {
-            (ProductKey::MaterializedExecutable(member), Some(ProductValue::MaterializedExecutable(materialized))) => {
-                effects.union_with(materialized.effects);
-                member_bodies.insert(member, materialized);
-            }
             (ProductKey::ExecutableEffects(callee), Some(ProductValue::ExecutableEffects(callee_summary))) => {
                 effects.union_with(callee_summary.effects);
                 settled.insert(callee, callee_summary);
             }
             (ProductKey::ExecutableEffects(_), None) => external_waits.push(PullWait::Product(key)),
-            (ProductKey::MaterializedExecutable(_), None) => {
-                panic!("a recursive effect member must have its local materialized product")
-            }
             (key, value) => panic!("an executable-effects group recorded unexpected input {key:?}: {value:?}"),
         }
     }
     if !external_waits.is_empty() {
         return PullOutcome::Waiting(external_waits);
     }
-    let group: Vec<&ExecutableKey> = members
+    let group = member_bodies.iter().map(|(member, _)| *member).collect::<Vec<_>>();
+    let values = member_bodies
         .iter()
-        .filter_map(|member| match member {
-            ProductKey::ExecutableEffects(executable) => Some(executable),
-            _ => None,
-        })
-        .collect();
-    let values = group
-        .iter()
-        .map(|member| {
-            let body = member_bodies
-                .get(*member)
-                .expect("a recursive effect member must have its local materialized product");
+        .map(|(_, body)| {
             let borrowed = borrowed_outside_group(body, &group, &settled);
             ProductValue::ExecutableEffects(ExecutableSummary { effects, borrowed })
         })
@@ -281,12 +337,10 @@ pub(crate) fn produce_abi_executable_product(
     executable: &ExecutableKey,
 ) -> PullOutcome {
     let mut waits = Vec::new();
-    let materialized_key = ProductKey::MaterializedExecutable(executable.clone());
-    let materialized = match context.read_product(tel, &materialized_key, world.types()) {
-        Some(ProductValue::MaterializedExecutable(materialized)) => Some(Rc::clone(materialized)),
-        Some(other) => panic!("materialized executable product produced unexpected value {other:?}"),
-        None => {
-            waits.push(PullWait::Product(materialized_key));
+    let materialized = match read_materialized(world, context, executable) {
+        Ok(body) => Some(body),
+        Err(wait) => {
+            waits.push(wait);
             None
         }
     };
@@ -303,13 +357,14 @@ pub(crate) fn produce_abi_executable_product(
         return PullOutcome::Waiting(waits);
     }
 
-    let materialized = materialized.expect("materialized executable product wait should have been satisfied");
+    let materialized = materialized.expect("the materialized fact wait is satisfied");
     let effects = effects.expect("executable effects product wait should have been satisfied");
     let position_layouts = read_transport_layouts(
         world,
-        context,
+        executable.activation.root,
         &materialized.position_layouts,
         required_executable_transport_positions(executable, &materialized),
+        |fact| context.read_fact(world, fact),
     );
     let mut callable_owners = Vec::new();
     let owner_layouts = position_layouts.as_ref().unwrap_or(&materialized.position_layouts);
@@ -341,7 +396,8 @@ pub(crate) fn produce_abi_executable_product(
     let layouts = match position_layouts {
         Ok(layouts) if waits.is_empty() => layouts,
         Ok(_) => return PullOutcome::Waiting(waits),
-        Err(mut transport_waits) => {
+        Err(transport_waits) => {
+            let mut transport_waits = transport_waits.into_iter().map(PullWait::Fact).collect::<Vec<_>>();
             transport_waits.extend(waits);
             return PullOutcome::Waiting(transport_waits);
         }
@@ -607,11 +663,11 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
 /// Each missing layout comes from its settled transport fact.
 fn read_transport_layouts(
     world: &World,
-    context: &mut ProductReadContext<'_>,
+    root: RootId,
     carried: &TransportLayouts,
     required: impl IntoIterator<Item = TransportPosition>,
-) -> Result<TransportLayouts, Vec<PullWait>> {
-    let root = context.session().root().expect("transport reads are root-scoped");
+    mut read: impl FnMut(FactUse<FactKey>) -> bool,
+) -> Result<TransportLayouts, Vec<FactUse<FactKey>>> {
     let mut positions: IndexMap<_, _> = carried
         .iter()
         .map(|(position, layout)| (position.clone(), Some(layout)))
@@ -621,7 +677,7 @@ fn read_transport_layouts(
     }
     positions.sort_unstable_by(|left, _, right, _| left.semantic_cmp(right, world.types()));
     let mut layouts = Vec::with_capacity(positions.len());
-    let mut waits: Vec<PullWait> = Vec::new();
+    let mut waits = Vec::new();
     let mut settled: HashMap<FactKey, bool> = HashMap::default();
     for (position, carried_layout) in positions {
         if let Some(layout) = carried_layout {
@@ -632,9 +688,9 @@ fn read_transport_layouts(
         let fact = super::transport_layouts::layout_fact(&owner, &position);
         let ready = *settled.entry(fact.clone()).or_insert_with_key(|fact| {
             let fact = FactUse::settled(fact.clone());
-            let ready = context.read_fact(world, fact.clone());
+            let ready = read(fact.clone());
             if !ready {
-                waits.push(PullWait::Fact(fact));
+                waits.push(fact);
             }
             ready
         });

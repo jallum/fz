@@ -2689,9 +2689,10 @@ fn write_job_identity(out: &mut String, job: &crate::compiler2::Job) {
         Job::DeriveTypeDef(type_name) => write_type_name(out, type_name),
         Job::SeedRoot(root) => write_root_id(out, *root),
         Job::SeedActivation(key) | Job::AnalyzeActivation(key) => write_activation_key(out, key),
-        Job::DeriveExecutableFacts(key) | Job::DeriveRuntimeDemand(key) | Job::DeriveTransportLayout(key, _) => {
-            write_executable_key(out, key)
-        }
+        Job::DeriveExecutableFacts(key)
+        | Job::DeriveRuntimeDemand(key)
+        | Job::DeriveTransportLayout(key, _)
+        | Job::DeriveMaterializedExecutable(key) => write_executable_key(out, key),
         Job::DeriveExecutableReach(seed) => write_executable_reach_identity(out, seed),
         Job::DeriveCallableConstructionTargets(key) => write_callable_construction_targets_key(out, key),
         Job::DeriveUnseenCaller(key) => write_callable_construction_key(out, key),
@@ -2752,6 +2753,7 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::TransportReturn(key)
         | FactKey::TransportBody(key)
         | FactKey::RuntimeDemandInputs(key)
+        | FactKey::MaterializedExecutable(key)
         | FactKey::ReturnReceivers(key) => write_executable_key(out, key),
         FactKey::ExecutableReach(seed) => write_executable_reach_identity(out, seed),
         FactKey::IncomingInputSlot(slot) => {
@@ -2959,7 +2961,6 @@ fn write_product_key_identity(out: &mut String, key: &crate::compiler2::ProductK
         ProductKey::RootBackendProduct(root) | ProductKey::NativeProgram(root) => write_root_id(out, *root),
         ProductKey::BackendExecutable(executable)
         | ProductKey::AbiExecutable(executable)
-        | ProductKey::MaterializedExecutable(executable)
         | ProductKey::ExecutableEffects(executable) => write_executable_key(out, executable),
         ProductKey::CallableConstruction(position) => {
             write_transport_position_field(out, position);
@@ -3001,6 +3002,7 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::TransportInputs(_) => "TransportInputs",
         FactKey::TransportReturn(_) => "TransportReturn",
         FactKey::TransportBody(_) => "TransportBody",
+        FactKey::MaterializedExecutable(_) => "MaterializedExecutable",
         FactKey::InputDemand(_) => "InputDemand",
         FactKey::RootEntry(_) => "RootEntry",
         FactKey::Activation(_) => "Activation",
@@ -3046,6 +3048,7 @@ pub(crate) fn job_kind(job: &crate::compiler2::Job) -> &'static str {
             TransportLayoutPart::Return => "DeriveTransportReturn",
             TransportLayoutPart::Body => "DeriveTransportBody",
         },
+        Job::DeriveMaterializedExecutable(_) => "DeriveMaterializedExecutable",
         Job::DeriveInputDemand(_) => "DeriveInputDemand",
         Job::SeedRoot(_) => "SeedRoot",
         Job::SeedActivation(_) => "SeedActivation",

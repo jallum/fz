@@ -239,8 +239,9 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // body, and each one that takes inputs its inputs. Each callable built
         // here and handed over is asked once whether an unseen caller may
         // enter it, and asked once which bodies its surfaces enter, however
-        // many surfaces that is.
-        (2813, 15, 31, 189),
+        // many surfaces that is. Each of the 189 executables is materialized
+        // once.
+        (3002, 15, 31, 189),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -254,15 +255,20 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     );
     // split_pair_finish reads the callee's analysis to decide where to
     // write the field. Its executable facts need no wake from the callee's.
-    // The entry's facts wake once when its own analysis settles.
+    // The entry's facts wake once when its own analysis settles. 164
+    // materializations wake when their last layout lands, and the layouts a
+    // materialization gates on start as gate expansions or wakes rather than
+    // as a product's blocked waits.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1220,
+        1391,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
+    // 25 materializations start here; 106 layouts a product's blocked waits
+    // used to expand are a materialization's gates instead.
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        465,
+        384,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(

@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::telemetry::{Telemetry, TelemetryExt as _};
 
-use super::artifact::{AbiReadyExecutable, BackendExecutable, BackendProgram, MaterializedExecutable, NativeProgram};
+use super::artifact::{AbiReadyExecutable, BackendExecutable, BackendProgram, NativeProgram};
 use super::drive::{DependencyKey, FactKey, ProductAddress};
 use super::executable_facts::ExecutableFacts;
 use super::identity::{ExecutableKey, ModuleId, RootId};
@@ -108,7 +108,6 @@ pub enum ProductKey {
     NativeProgram(RootId),
     BackendExecutable(ExecutableKey),
     AbiExecutable(ExecutableKey),
-    MaterializedExecutable(ExecutableKey),
     ExecutableEffects(ExecutableKey),
     CallableConstruction(TransportPosition),
     StructSchema(ModuleId),
@@ -121,7 +120,6 @@ impl SemanticOrd<super::types::Types> for ProductKey {
             .then_with(|| match (self, other) {
                 (Self::AbiExecutable(left), Self::AbiExecutable(right))
                 | (Self::BackendExecutable(left), Self::BackendExecutable(right))
-                | (Self::MaterializedExecutable(left), Self::MaterializedExecutable(right))
                 | (Self::ExecutableEffects(left), Self::ExecutableEffects(right)) => left.semantic_cmp(right, types),
                 (Self::RootBackendProduct(left), Self::RootBackendProduct(right))
                 | (Self::NativeProgram(left), Self::NativeProgram(right)) => left.cmp(right),
@@ -140,7 +138,6 @@ fn product_rank(product: &ProductKey) -> u8 {
         ProductKey::BackendExecutable(_) => 1,
         ProductKey::CallableConstruction(_) => 2,
         ProductKey::ExecutableEffects(_) => 3,
-        ProductKey::MaterializedExecutable(_) => 6,
         ProductKey::RootBackendProduct(_) => 9,
         ProductKey::NativeProgram(_) => 11,
         ProductKey::StructSchema(_) => 13,
@@ -196,7 +193,6 @@ impl ProductKey {
             Self::NativeProgram(_) => "native_program",
             Self::BackendExecutable(_) => "backend_executable",
             Self::AbiExecutable(_) => "abi_executable",
-            Self::MaterializedExecutable(_) => "materialized_executable",
             Self::ExecutableEffects(_) => "executable_effects",
             Self::CallableConstruction(_) => "callable_construction",
             Self::StructSchema(_) => "struct_schema",
@@ -207,7 +203,6 @@ impl ProductKey {
         match self {
             Self::BackendExecutable(executable)
             | Self::AbiExecutable(executable)
-            | Self::MaterializedExecutable(executable)
             | Self::ExecutableEffects(executable) => Some(executable),
             Self::RootBackendProduct(_) | Self::NativeProgram(_) | Self::CallableConstruction(_) => None,
             Self::StructSchema(_) => None,
@@ -223,7 +218,6 @@ pub enum ProductValue {
     NativeProgram(Rc<NativeProgram>),
     BackendExecutable(Rc<BackendExecutable>),
     AbiExecutable(Rc<AbiReadyExecutable>),
-    MaterializedExecutable(Rc<MaterializedExecutable>),
     ExecutableEffects(super::artifact::ExecutableSummary),
     CallableConstruction(Rc<CallableConstructionOwner>),
     StructSchema(Rc<super::backend_program::BackendSchema>),
@@ -241,9 +235,6 @@ fn same_product_value(left: &ProductValue, right: &ProductValue) -> bool {
             Rc::ptr_eq(left, right) || left == right
         }
         (ProductValue::AbiExecutable(left), ProductValue::AbiExecutable(right)) => {
-            Rc::ptr_eq(left, right) || left == right
-        }
-        (ProductValue::MaterializedExecutable(left), ProductValue::MaterializedExecutable(right)) => {
             Rc::ptr_eq(left, right) || left == right
         }
         (ProductValue::CallableConstruction(left), ProductValue::CallableConstruction(right)) => {
@@ -765,27 +756,6 @@ impl ProductMemo {
 
     pub fn generation(&self, key: &ProductKey) -> Option<u64> {
         self.produced.get(key).map(|entry| entry.generation)
-    }
-
-    #[cfg(test)]
-    pub fn materialized_executables(&self) -> impl Iterator<Item = (&ExecutableKey, &Rc<MaterializedExecutable>)> {
-        self.produced
-            .iter()
-            .filter_map(|(key, entry)| match (key, &entry.value) {
-                (
-                    ProductKey::MaterializedExecutable(executable),
-                    ProductValue::MaterializedExecutable(materialized),
-                ) => Some((executable, materialized)),
-                _ => None,
-            })
-    }
-
-    #[cfg(test)]
-    pub fn materialized_executable(&self, executable: &ExecutableKey) -> Option<&Rc<MaterializedExecutable>> {
-        match self.get(&ProductKey::MaterializedExecutable(executable.clone())) {
-            Some(ProductValue::MaterializedExecutable(materialized)) => Some(materialized),
-            _ => None,
-        }
     }
 
     #[cfg(test)]
@@ -2392,19 +2362,11 @@ impl<T: crate::telemetry::Telemetry> ProductProducers for WorldProductProducers<
             ProductKey::AbiExecutable(executable) => {
                 super::jobs::artifact::produce_abi_executable_product(self.world, self.telemetry, context, executable)
             }
-            ProductKey::MaterializedExecutable(executable) => {
-                super::jobs::artifact::produce_materialized_executable_product(
-                    self.world,
-                    self.telemetry,
-                    context,
-                    executable,
-                )
-            }
             ProductKey::ExecutableEffects(executable) => super::jobs::artifact::produce_executable_effects_product(
                 self.telemetry,
                 context,
                 executable,
-                self.world.types(),
+                self.world,
             ),
             ProductKey::CallableConstruction(position) => {
                 super::jobs::transport::produce_callable_construction_product(

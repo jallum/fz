@@ -431,12 +431,12 @@ first user ScopeCode(source)
           </tr>
           <tr>
             <td>Executable</td>
-            <td><code>ExecutableFacts</code>, <code>RuntimeDemand</code>, <code>TransportInterface</code>, <code>TransportBody</code>, <code>RuntimeDemandInput</code>, <code>RuntimeDemandInputs</code>, <code>IncomingInputSlot</code>, <code>CallableConstructionTarget</code></td>
+            <td><code>ExecutableFacts</code>, <code>MaterializedExecutable</code>, <code>RuntimeDemand</code>, <code>TransportInterface</code>, <code>TransportBody</code>, <code>RuntimeDemandInput</code>, <code>RuntimeDemandInputs</code>, <code>IncomingInputSlot</code>, <code>CallableConstructionTarget</code></td>
             <td>Per-executable facts derived from settled analysis. Runtime demand is one replacing fact per executable; its input vector and incoming slots are exact sub-facts that callers contribute to. Transport layouts are two facts per executable: the interface (inputs and return, which other executables read) and the body (every other position).</td>
           </tr>
           <tr>
             <td>Products</td>
-            <td><code>RootBackendProduct</code>, <code>NativeProgram</code>, <code>BackendExecutable</code>, <code>AbiExecutable</code>, <code>MaterializedExecutable</code>, <code>ExecutableEffects</code>, <code>CallableConstruction</code>, <code>StructSchema</code></td>
+            <td><code>RootBackendProduct</code>, <code>NativeProgram</code>, <code>BackendExecutable</code>, <code>AbiExecutable</code>, <code>ExecutableEffects</code>, <code>CallableConstruction</code>, <code>StructSchema</code></td>
             <td>Pulled by key, not scheduled. Each producer waits on exact local facts or product keys and never schedules unrelated work. Recursive products publish cyclic groups atomically, so no mid-ascent value is observable.</td>
           </tr>
         </tbody>
@@ -597,13 +597,14 @@ BackendExecutable(E)
   pulls AbiExecutable(E) and the AbiExecutables its call edges reach
 
 AbiExecutable(E)
-  pulls MaterializedExecutable(E)
+  reads settled MaterializedExecutable(E)
   pulls ExecutableEffects(E)
   reads TransportInterface(E) and TransportBody(E) for every position it lays out
   pulls CallableConstruction(callable positions)
 
 MaterializedExecutable(E)
-  waits on settled ExecutableFacts(E), ReturnType(E.activation), RuntimeDemand(E), TransportInterface(E)</code></pre>
+  waits on settled ExecutableFacts(E), RuntimeDemand(E)
+  waits on the settled transport fact owning each selected position</code></pre>
       <p>
         Materialization takes the shared lowered body, enters a sole reachable clause directly
         only when failure is unreachable, prunes unreachable clauses, rewrites semantically cold
@@ -999,7 +1000,7 @@ ReturnType(root, main/0#lambda@0/2, [int, int]) = int</code></pre>
         <li><strong>Unknown, none, and any stay apart:</strong> unknown is never bottom, never top, never the empty type and never any, in every fact and every presentation.</li>
         <li><strong>Lazy runtime bootstrap:</strong> the prelude and the runtime library warm only when demanded.</li>
         <li><strong>Product-keyed artifacts:</strong> artifact producers return exact fact and product waits; nothing self-schedules follow-up work.</li>
-        <li><strong>Artifact isolation:</strong> materialization consumes settled local facts and named products, then final root packaging follows and shares only exact reachable backend product values.</li>
+        <li><strong>Artifact isolation:</strong> materialization reads settled semantic facts and the transport facts owning its selected positions. Root packaging shares the reachable backend products.</li>
         <li><strong>Blast radius by revision:</strong> redefinition propagates only as far as fact revisions actually change.</li>
         <li><strong>Work proportional to input:</strong> the trace says why every job started; excess work is a defect, not a cost.</li>
       </ul>

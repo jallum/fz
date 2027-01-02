@@ -258,6 +258,15 @@ where
             .any(|wait| self.waiters.get(wait).is_some_and(|jobs| jobs.contains(job)))
     }
 
+    pub(crate) fn recorded_runs(&self) -> impl Iterator<Item = &P::Run> {
+        self.waits.keys()
+    }
+
+    pub(crate) fn forget_concluded_run(&mut self, job: &P::Run) {
+        debug_assert!(self.waits_for(job).is_empty());
+        self.waits.remove(job);
+    }
+
     /// Every completion records its wait set, including an empty conclusion.
     pub fn has_run(&self, job: &P::Run) -> bool {
         self.waits.contains_key(job)

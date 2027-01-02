@@ -89,7 +89,7 @@ impl Settled {
             .expect("the root built its products");
         session
             .memo()
-            .materialized_executables()
+            .abi_executables()
             .map(|(executable, _)| executable.clone())
             .collect()
     }

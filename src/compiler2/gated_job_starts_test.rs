@@ -78,6 +78,7 @@ const GATED_KINDS: &[&str] = &[
     "DeriveTransportInputs",
     "DeriveTransportReturn",
     "DeriveTransportBody",
+    "DeriveMaterializedExecutable",
 ];
 
 struct RunRecord {
@@ -134,8 +135,8 @@ fn def_main_do_1_starts_each_job_once_per_subject() {
     };
     assert_eq!(
         runs.len(),
-        28,
-        "expected 28 job starts, saw {}:\n{:#?}",
+        30,
+        "expected 30 job starts, saw {}:\n{:#?}",
         runs.len(),
         subjects_and_kinds(),
     );
@@ -146,8 +147,8 @@ fn def_main_do_1_starts_each_job_once_per_subject() {
     }
     assert_eq!(
         per_subject.len(),
-        26,
-        "expected 26 distinct (kind, subject) pairs, saw {}",
+        28,
+        "expected 28 distinct (kind, subject) pairs, saw {}",
         per_subject.len(),
     );
 

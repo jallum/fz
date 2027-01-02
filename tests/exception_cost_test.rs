@@ -126,8 +126,8 @@ fn a_function_that_neither_raises_nor_handles_pays_nothing_for_exceptions() {
 
 #[test]
 fn each_raise_site_and_handler_costs_a_fixed_number_of_jobs() {
-    assert_eq!(jobs_per_unit("site", raise_sites, [1, 5, 20]), 16, "per raise site");
-    assert_eq!(jobs_per_unit("handler", handlers, [1, 4, 16]), 17, "per handler");
+    assert_eq!(jobs_per_unit("site", raise_sites, [1, 5, 20]), 17, "per raise site");
+    assert_eq!(jobs_per_unit("handler", handlers, [1, 4, 16]), 18, "per handler");
 }
 
 /// The slope above says what each handler adds; this says what the first one
@@ -138,13 +138,14 @@ fn each_raise_site_and_handler_costs_a_fixed_number_of_jobs() {
 /// those wakes every handler again: the per-handler slope stays put while the
 /// base moves, so only the absolute count sees it.
 #[test]
-fn one_handler_reading_the_message_of_the_exception_it_raised_costs_four_hundred_and_ninety_six_jobs() {
-    assert_eq!(jobs("one_handler", handlers(1)), 496);
+fn one_handler_reading_the_message_of_the_exception_it_raised_costs_five_hundred_and_twenty_eight_jobs() {
+    assert_eq!(jobs("one_handler", handlers(1)), 528);
 }
 
-/// An exception type costs 42 jobs: 15 for the function that raises it, 7 for
-/// its `exception/1`, 11 for its `message/1`, one to define its module, and
-/// eight transport-layout jobs. All types share the entry call graph. The
+/// An exception type costs 45 jobs: 15 for the function that raises it, 7 for
+/// its `exception/1`, 11 for its `message/1`, one to define its module, eight
+/// transport-layout jobs, and one materialized body for each of its three
+/// executables. All types share the entry call graph. The
 /// type adds three executables (the raiser, `exception/1` and `message/1`),
 /// and each owns one `TransportReturn` and one `TransportBody` job.
 /// `exception/1` and `message/1` read their inputs and own a `TransportInputs`
@@ -156,13 +157,13 @@ fn one_handler_reading_the_message_of_the_exception_it_raised_costs_four_hundred
 /// seeded wide, and `Exception.message/1` is analysed once, not again for
 /// each type.
 #[test]
-fn each_exception_type_costs_forty_two_jobs() {
+fn each_exception_type_costs_forty_five_jobs() {
     let one = jobs("few_types1", exception_types(1));
     let six = jobs("few_types6", exception_types(6));
-    assert_eq!(six - one, 5 * 42, "five further exception types");
+    assert_eq!(six - one, 5 * 45, "five further exception types");
 }
 
-/// However many types follow, the program pays forty-two jobs for each and
+/// However many types follow, the program pays forty-five jobs for each and
 /// nothing beyond them. `Kernel.panic/1` keeps one row of inputs for each
 /// exception raised into it, and `Kernel.__construction_failed__/1` raises its
 /// `ArgumentError` with `__raise__`, not into `panic/1`, so it adds no row of
@@ -171,7 +172,7 @@ fn each_exception_type_costs_forty_two_jobs() {
 #[test]
 fn many_exception_types_cost_no_job_more_for_the_union_raised() {
     let one = jobs("many_types1", exception_types(1));
-    let extra = |count: usize| jobs(&format!("many_types{count}"), exception_types(count)) - one - (count - 1) * 42;
-    assert_eq!(extra(16), 0, "sixteen types cost forty-two each and no job beyond");
-    assert_eq!(extra(26), 0, "twenty-six types cost forty-two each and no job beyond");
+    let extra = |count: usize| jobs(&format!("many_types{count}"), exception_types(count)) - one - (count - 1) * 45;
+    assert_eq!(extra(16), 0, "sixteen types cost forty-five each and no job beyond");
+    assert_eq!(extra(26), 0, "twenty-six types cost forty-five each and no job beyond");
 }
