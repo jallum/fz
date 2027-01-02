@@ -9,7 +9,7 @@ pub(crate) enum Signs {
     Positive,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct Conj<T> {
     pub(crate) pos: Vec<T>,
