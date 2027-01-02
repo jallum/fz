@@ -630,6 +630,7 @@ fn collect_local_dispatch_requirements(
             }
         }
         Expr::If(cond, then_expr, else_expr) => {
+            collect_condition_requirements(world, tel, namespace, user, cond, reads, waits)?;
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, cond, reads, waits)?;
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, then_expr, reads, waits)?;
             if let Some(else_expr) = else_expr {
@@ -638,6 +639,7 @@ fn collect_local_dispatch_requirements(
         }
         Expr::Cond(arms) => {
             for (cond, body) in arms {
+                collect_condition_requirements(world, tel, namespace, user, cond, reads, waits)?;
                 collect_local_dispatch_requirements(world, tel, namespace, user, owner, cond, reads, waits)?;
                 collect_local_dispatch_requirements(world, tel, namespace, user, owner, body, reads, waits)?;
             }
@@ -706,6 +708,9 @@ fn collect_local_dispatch_requirements(
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, rhs, reads, waits)?;
         }
         Expr::Ascribe(rhs, _) | Expr::UnOp(_, rhs) | Expr::Capture(rhs) | Expr::Unquote(rhs) => {
+            if matches!(expr.node, Expr::UnOp(UnOp::Not, _)) {
+                collect_condition_requirements(world, tel, namespace, user, rhs, reads, waits)?;
+            }
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, rhs, reads, waits)?;
         }
         Expr::Quote(_, _, splices) => {
@@ -721,6 +726,10 @@ fn collect_local_dispatch_requirements(
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, base, reads, waits)?;
         }
         Expr::BinOp(_, left, right) | Expr::Index(left, right) => {
+            if matches!(expr.node, Expr::BinOp(BinOp::And | BinOp::Or, _, _)) {
+                collect_condition_requirements(world, tel, namespace, user, left, reads, waits)?;
+                collect_condition_requirements(world, tel, namespace, user, right, reads, waits)?;
+            }
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, left, reads, waits)?;
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, right, reads, waits)?;
         }
@@ -930,6 +939,23 @@ pub(super) fn record_struct_reference<'a>(
     }
     waits.extend(unsettled);
     Ok(())
+}
+
+/// A condition that is a question is decided as a guard, and needs what a
+/// guard does.
+fn collect_condition_requirements(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    namespace: Namespace,
+    user: BareUser,
+    cond: &Spanned<Expr>,
+    reads: &mut Vec<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
+) -> Result<(), FatalError> {
+    if !super::condition::require_question(world, namespace, cond, reads, waits) {
+        return Ok(());
+    }
+    collect_local_guard_requirements(world, tel, namespace, user, cond, reads, waits)
 }
 
 fn collect_local_guard_requirements(
@@ -2519,12 +2545,33 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
         let decides_on = matches!(op, BinOp::Or);
+        let right = self.answered_by_decision(right);
+        if let Some(question) = self.lower_question(left, None, env, steps)? {
+            let decided = self.literal_block(span, GroundValue::Bool(decides_on));
+            let right = self.lower_expr_as_block(&right, env.clone())?;
+            let (holds, fails) = if decides_on { (decided, right) } else { (right, decided) };
+            return Ok(self.push_decision(question, holds, Some(fails), steps));
+        }
         let arms = [
             (decides_on, Spanned::new(Expr::Bool(decides_on), span)),
-            (!decides_on, right.clone()),
+            (!decides_on, right),
         ];
         let operator = if decides_on { "or" } else { "and" };
         self.lower_boolean_case(span, left, arms, LastResort::bad_boolean(operator), env, steps)
+    }
+
+    /// A question as `if question, do: true, else: false`, so each answer
+    /// carries what it proves to whatever is decided on it. Any other operand
+    /// is itself.
+    fn answered_by_decision(&mut self, operand: &Spanned<Expr>) -> Spanned<Expr> {
+        if !super::condition::is_question(self.world, self.namespace, operand, &mut Vec::new()) {
+            return operand.clone();
+        }
+        let answer = |holds| Box::new(Spanned::new(Expr::Bool(holds), operand.span));
+        Spanned::new(
+            Expr::If(Box::new(operand.clone()), answer(true), Some(answer(false))),
+            operand.span,
+        )
     }
 
     /// `not input` is a `case` on `input` that swaps the two booleans and
@@ -2536,6 +2583,11 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         env: &mut HashMap<Var, ValueId>,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
+        if let Some(question) = self.lower_question(input, None, env, steps)? {
+            let holds = self.literal_block(span, GroundValue::Bool(false));
+            let fails = self.literal_block(span, GroundValue::Bool(true));
+            return Ok(self.push_decision(question, holds, Some(fails), steps));
+        }
         let arms = [
             (true, Spanned::new(Expr::Bool(false), span)),
             (false, Spanned::new(Expr::Bool(true), span)),
@@ -2598,7 +2650,8 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         Ok(value)
     }
 
-    /// A condition is decided on the value it runs to.
+    /// How a condition is decided: as the question it asks of the names it
+    /// reads, or else on the value it runs to.
     fn lower_condition(
         &mut self,
         cond: &Spanned<Expr>,
@@ -2606,8 +2659,47 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         env: &mut HashMap<Var, ValueId>,
         steps: &mut Vec<ExprStep>,
     ) -> Result<Decider, FatalError> {
+        if let Some(question) = self.lower_question(cond, last_resort.clone(), env, steps)? {
+            return Ok(question);
+        }
         let value = self.lower_expr(cond, env, steps)?;
         self.decide_on_value(cond.span, value, last_resort)
+    }
+
+    /// A condition that is a question, as the one-row dispatch `names when
+    /// cond` over the values of the names it reads. `None` when it is no
+    /// question, or reads a name nothing binds, which lowering it reports.
+    fn lower_question(
+        &mut self,
+        cond: &Spanned<Expr>,
+        last_resort: Option<LastResort>,
+        env: &HashMap<Var, ValueId>,
+        steps: &mut Vec<ExprStep>,
+    ) -> Result<Option<Decider>, FatalError> {
+        if !super::condition::is_question(self.world, self.namespace, cond, &mut Vec::new()) {
+            return Ok(None);
+        }
+        let Some(mut names) = super::scope::free_names(cond)
+            .into_iter()
+            .map(|name| env.get(&name).map(|value| (*value, name)))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(None);
+        };
+        names.sort_by_key(|(value, _)| value.as_u32());
+        let inputs: Vec<ValueId> = names.iter().map(|(value, _)| *value).collect();
+        let row = PatternRow {
+            patterns: names
+                .into_iter()
+                .map(|(_, name)| Spanned::new(Pattern::Var(name), cond.span))
+                .collect(),
+            preconditions: Vec::new(),
+            guard: Some(cond.clone()),
+            target: RowTarget::Body(0),
+        };
+        let plan = self.compile_match_dispatch("condition", cond.span, inputs.len(), vec![row], last_resort)?;
+        let bindings = self.lower_dispatch_bindings(&plan, env, steps)?;
+        Ok(Some(Decider { inputs, bindings, plan }))
     }
 
     /// `nil` and `false` fail a condition; every other value holds.

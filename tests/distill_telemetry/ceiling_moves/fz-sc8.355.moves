@@ -1,0 +1,6 @@
+# A comparison in a condition is asked as a guard, so it calls no operator.
+# Less what the branches' narrower types add: after `is_nil(value)`,
+# `OptionParser.next_tagged/5` is compiled for `nil` and for a binary apart.
+total requests -3
+derivations -8
+reads handed -325

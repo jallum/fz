@@ -241,8 +241,9 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // enter it, and asked once which bodies its surfaces enter, however
         // many surfaces that is. Each of the 191 executables is materialized
         // once.
-        // An `if` waits for the answer it tests, as a `case` does, before it enters either branch.
-        (3011, 15, 31, 191),
+        // A condition that compares names with literals is asked as a guard, so it
+        // names no operator; any other waits for its answer before a branch is entered.
+        (3003, 15, 31, 191),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -262,14 +263,14 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // as a product's blocked waits.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1394,
+        1392,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
     // 26 materializations start here; 106 layouts a product's blocked waits
     // used to expand are a materialization's gates instead.
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        383,
+        382,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(
@@ -285,7 +286,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // A job still standing on an unmet wait is started by the waiter path
         // once its last wait is met, so that wake carries the cause that met
         // it: the whole-input-vector wake after fn 206 concludes.
-        (429, 431, [0, 191, 19, 197, 0, 24]),
+        (424, 426, [0, 191, 19, 192, 0, 24]),
         "every demand completion and ordinary helper wake retains its precise cause",
     );
     assert_eq!(
@@ -311,7 +312,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // way there.
     assert_eq!(
         analyzed_activations.len(),
-        621,
+        615,
         "the fixture's total AnalyzeActivation completions, repeats included",
     );
     let frontier_analyses = analyzed_activations.iter().cloned().collect::<HashSet<_>>();

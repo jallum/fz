@@ -1214,14 +1214,14 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     assert_eq!(
         entries.len(),
         // Each construct lowers to its arms and the join they deliver to, and each
-        // `or` to a decision whose miss raises in place: one clause entry, 18 arm
-        // entries and 15 delivered resumes, one of them after the `1 < 2` the `if`
-        // tests. An `if` and a `cond` clause decide their condition's truthiness in
-        // the same decision that enters the branch: `nil` and `false` lead to its
-        // miss, the `else`, the next clause or `CondClauseError` raised in place
-        // after the last, so truthiness adds no entry.
-        34,
-        "if/case/cond/with chained once each, a check after each, lower main/0 to 34 resume entries"
+        // `or` to a decision whose miss raises in place. The right side of two of
+        // the `or`s is a question, `b == :other` and `c == :b`, and answers through
+        // a `true` arm and a `false` arm. A condition is decided in the same
+        // decision that enters its branch: what fails it leads to its miss, the
+        // `else`, the next clause, or `CondClauseError` raised in place after the
+        // last, so its truth adds no entry.
+        35,
+        "if/case/cond/with chained once each, a check after each, lower main/0 to 35 resume entries"
     );
 
     // Type analysis re-runs main/0's activation as callee facts settle (`check`
@@ -1231,24 +1231,26 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     // this test pins. Each activation's plans are trimmed to what its types
     // leave, so an arm the types rule out is not an entry the walk reaches, and
     // a join reached with more than one delivered value is walked once per
-    // value: 41 visits.
+    // value: 33 visits. Nothing walks the failure of the `cond`, whose last clause is
+    // `true`. `b == :one` and `c == :a` are questions their subjects'
+    // types settle, so only the side that holds is walked.
     assert_eq!(
         last_walk(&capture, main, "semantic"),
-        Some(41),
+        Some(33),
         "type analysis walks only the entries its trimmed plans reach"
     );
     // Runtime demand and executable facts walk backwards from a constant
     // outgoing demand/need, so every entry answers from one scope: one walk
-    // apiece, over the 32 of the 34 entries the trimmed plans reach.
+    // apiece, over the 30 of the 35 entries the trimmed plans reach.
     assert_eq!(
         last_walk(&capture, main, "runtime_demand"),
-        Some(32),
-        "runtime demand walks the 32 entries the trimmed plans reach, once each"
+        Some(30),
+        "runtime demand walks the 30 entries the trimmed plans reach, once each"
     );
     assert_eq!(
         last_walk(&capture, main, "executable_facts"),
-        Some(32),
-        "executable facts walks the 32 entries the trimmed plans reach, once each"
+        Some(30),
+        "executable facts walks the 30 entries the trimmed plans reach, once each"
     );
 }
 
@@ -11606,7 +11608,7 @@ fn a_pair_that_is_not_two_atoms_still_asks_the_runtime() {
             "[String.length(\"a\")], [String.length(\"abc\")]",
         )
     };
-    for (condition, import) in [("a == b", "fz_op_eq"), ("a < b", "fz_value_cmp_ref")] {
+    for (condition, import) in [("a == b", "fz_value_eq_widening_ref"), ("a < b", "fz_value_cmp_cold")] {
         let clif = lowered_clif_text(&program(condition));
         assert!(
             declares_import(&clif, import),
@@ -15991,7 +15993,7 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// walk only reports the kinds it saw; a row appearing or leaving is the
 /// census fixtures changing shape, which wants looking at either way.
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
-    &[("case", 158, 39), ("entry", 130, 118), ("receive", 2, 0)];
+    &[("case", 162, 62), ("entry", 130, 118), ("receive", 2, 0)];
 
 /// The subjects at which testing `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
@@ -18343,8 +18345,9 @@ fn compiler2_static_callee_facts_are_extracted_once_per_body_and_answer_recursio
 
     // (a) the edges themselves. Named rather than id-compared, because the
     // graph is the WHOLE static graph: an operator call is a call, so `+` and
-    // `<=` are edges into the runtime module exactly like `a` and `ping` are
-    // edges into this source.
+    // `-` are edges into the runtime module exactly like `a` and `ping` are
+    // edges into this source. The `<=` that `ping` tests is no call: a condition
+    // that compares a name with a number is asked as a guard.
     let callees = |function: FunctionId| compiler.world().static_callees(function).to_vec();
     let edge_names = |function: FunctionId| {
         callees(function)
@@ -18367,7 +18370,7 @@ fn compiler2_static_callee_facts_are_extracted_once_per_body_and_answer_recursio
     );
     assert_eq!(
         edge_names(ping),
-        names(["<=", "pong"]),
+        ["pong"].map(str::to_string).into_iter().collect(),
         "the mutual pair points at pong"
     );
     assert_eq!(edge_names(pong), names(["-", "ping"]), "the mutual pair points back");
@@ -24863,6 +24866,47 @@ def main(), do: loop(<<0>>, [], 1)
             inferred, expected,
             "{sites} recursive call sites with object payload {object_payload}"
         );
+    }
+}
+
+/// What a condition proves of a name holds wherever that branch leads, however
+/// the condition is put together: a part that is no guard, such as a `rem` that
+/// may raise, loses nothing its other parts proved. `value` is an integer or
+/// `:bad`, and `seen/1` is reached only where it is an integer, so `seen/1` is
+/// compiled for an integer alone.
+#[test]
+fn a_branch_knows_what_every_part_of_its_condition_proved() {
+    for body in [
+        "if is_integer(value), do: seen(value), else: value",
+        "if not is_integer(value), do: value, else: seen(value)",
+        "if value == :bad, do: value, else: seen(value)",
+        "if is_integer(value) and value < n, do: seen(value), else: value",
+        "if is_integer(value) and rem(value, 2) == 0, do: seen(value), else: value",
+        "if rem(n, 2) == 0 and is_integer(value), do: seen(value), else: value",
+        "if rem(n, 2) == 0 and is_integer(value) and rem(value, 2) == 0, do: seen(value), else: value",
+        "if rem(n, 2) == 1 or is_atom(value), do: value, else: seen(value)",
+        "if is_atom(value) or rem(value, 2) == 1, do: value, else: seen(value)",
+        "is_integer(value) and seen(value) == {:seen, 2}",
+        "is_atom(value) or seen(value) == {:seen, 2}",
+        "ok = is_integer(value) and rem(n, 2) == 0\n    if ok, do: seen(value), else: value",
+        "cond do\n      rem(n, 2) == 1 -> value\n      value == :bad -> value\n      true -> seen(value)\n    end",
+    ] {
+        let source = format!(
+            concat!(
+                "defmodule Main do\n",
+                "  def seen(value), do: {{:seen, value}}\n",
+                "  def pick([]), do: 2\n",
+                "  def pick([_ | _]), do: :bad\n",
+                "  def go(value, n) do\n    {body}\n  end\n",
+                "  def main(), do: go(pick(System.argv()), length(System.argv()))\n",
+                "end\n",
+            ),
+            body = body
+        );
+        crate::compiler2::drive_harness::Drive::source("conditions.fz", &source)
+            .open_root(Some("Main"), "main", 0)
+            .settle()
+            .assert_keyed_only_at(&["seen"], "int", body);
     }
 }
 

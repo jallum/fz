@@ -127,7 +127,7 @@ fn a_function_that_neither_raises_nor_handles_pays_nothing_for_exceptions() {
 #[test]
 fn each_raise_site_and_handler_costs_a_fixed_number_of_jobs() {
     assert_eq!(jobs_per_unit("site", raise_sites, [1, 5, 20]), 17, "per raise site");
-    assert_eq!(jobs_per_unit("handler", handlers, [1, 4, 16]), 19, "per handler");
+    assert_eq!(jobs_per_unit("handler", handlers, [1, 4, 16]), 18, "per handler");
 }
 
 /// The slope above says what each handler adds; this says what the first one
@@ -138,8 +138,8 @@ fn each_raise_site_and_handler_costs_a_fixed_number_of_jobs() {
 /// those wakes every handler again: the per-handler slope stays put while the
 /// base moves, so only the absolute count sees it.
 #[test]
-fn one_handler_reading_the_message_of_the_exception_it_raised_costs_five_hundred_and_twenty_nine_jobs() {
-    assert_eq!(jobs("one_handler", handlers(1)), 529);
+fn one_handler_reading_the_message_of_the_exception_it_raised_costs_five_hundred_and_three_jobs() {
+    assert_eq!(jobs("one_handler", handlers(1)), 503);
 }
 
 /// An exception type costs 45 jobs: 15 for the function that raises it, 7 for

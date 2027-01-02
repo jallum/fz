@@ -18,6 +18,7 @@ mod body_test;
 mod borrows;
 mod callable_target;
 mod capture_owners;
+mod condition;
 mod contract;
 mod declarations;
 mod dispatch;

@@ -637,7 +637,8 @@ fn driven_cases(source: &str) -> (World, JobStarts) {
     (world, starts)
 }
 
-/// `and`, `or` and `not` lower to a `case` on a boolean, and the hand-written
+/// `and`, `or` and `not` of operands that have to run lower to a `case` on a
+/// boolean, and the hand-written
 /// exhaustive `case` is the same shape. A boolean-typed subject leaves one
 /// question for runtime -- is it `true` -- and answers the other, so the plan
 /// it runs asks one question and cannot fail. A subject that might be anything
@@ -646,11 +647,11 @@ fn driven_cases(source: &str) -> (World, JobStarts) {
 fn a_boolean_subject_leaves_one_question_and_no_miss() {
     let (mut world, starts) = driven_cases(
         r#"
-def either(a), do: a == 1 or a == 2
-def both(a), do: a == 1 and a == 2
-def negated(a), do: not (a == 1)
+def either(a), do: rem(a, 2) == 1 or rem(a, 2) == 0
+def both(a), do: rem(a, 2) == 1 and rem(a, 2) == 0
+def negated(a), do: not (rem(a, 2) == 1)
 def exhaustive(a) do
-  case a == 1 do
+  case rem(a, 2) == 1 do
     true -> false
     false -> true
   end
@@ -2564,8 +2565,8 @@ fn the_inputs_of_an_entry_nothing_reaches_are_none() {
 fn successive_walks_keep_every_site_they_reached_on_these_programs() {
     for (fixture, expected) in [
         ("fixtures/00567_fz_f98_range_map_converges.fz", 60),
-        ("fixtures/00571_enum_predicate_search.fz", 248),
-        ("fixtures/00420_enum_take_drop_split.fz", 380),
+        ("fixtures/00571_enum_predicate_search.fz", 243),
+        ("fixtures/00420_enum_take_drop_split.fz", 363),
     ] {
         let tel = ConfiguredTelemetry::new();
         let reached = Rc::new(RefCell::new(HashMap::<ActivationKey, HashSet<CallSiteId>>::default()));
