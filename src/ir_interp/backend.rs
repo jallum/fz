@@ -4375,7 +4375,7 @@ fn backend_bit_size_value(
             let size = env_get(transport, proc, env, *value)?
                 .as_i64()
                 .ok_or_else(|| "bit size value must be an integer".to_string())?;
-            (1, size as u32 as u64)
+            (1, size.cast_unsigned())
         }
     })
 }
