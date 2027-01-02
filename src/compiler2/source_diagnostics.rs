@@ -81,22 +81,23 @@ pub(crate) fn undefined_attribute_diagnostic(span: Span, name: &str) -> Diagnost
     )
 }
 
-/// A `@doc` the module ends without a definition to take it, or code that
-/// read it. Elixir warns in these words.
-pub(crate) fn unattached_doc_diagnostic(span: Span) -> Diagnostic {
+/// A `@doc` the module ends without a definition to take it, or a `@typedoc`
+/// without a type, and that no code read. `taker` is what was missing. Elixir
+/// warns in these words.
+pub(crate) fn unattached_doc_diagnostic(span: Span, attribute: &str, taker: &str) -> Diagnostic {
     Diagnostic::warning(
         codes::LOWER_UNATTACHED_DOC,
-        "module attribute @doc was set but no definition follows it",
+        format!("module attribute @{attribute} was set but no {taker} follows it"),
         span,
     )
 }
 
-/// A `@doc` written over one that nothing took or read. Elixir warns in these
-/// words.
-pub(crate) fn redefined_doc_diagnostic(span: Span, first_line: u32) -> Diagnostic {
+/// A `@doc`, `@moduledoc` or `@typedoc` written over one that nothing took or
+/// read. Elixir warns in these words.
+pub(crate) fn redefined_doc_diagnostic(span: Span, attribute: &str, first_line: u32) -> Diagnostic {
     Diagnostic::warning(
         codes::LOWER_REDEFINED_DOC,
-        format!("redefining @doc attribute previously set at line {first_line}"),
+        format!("redefining @{attribute} attribute previously set at line {first_line}"),
         span,
     )
 }
@@ -109,6 +110,15 @@ pub(crate) fn private_doc_diagnostic(span: Span, kind: &str, name: &str, arity: 
         format!(
             "{kind} {name}/{arity} is private, @doc attribute is always discarded for private functions/macros/types"
         ),
+        span,
+    )
+}
+
+/// A `@typedoc` whose text a private type takes. Elixir warns in these words.
+pub(crate) fn private_typedoc_diagnostic(span: Span, name: &str, arity: usize) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_PRIVATE_DOC,
+        format!("type {name}/{arity} is private, @typedoc's are always discarded for private types"),
         span,
     )
 }

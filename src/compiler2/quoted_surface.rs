@@ -4,7 +4,7 @@ use std::collections::hash_map::Entry;
 use fz_runtime::any_value::Stored;
 use fz_runtime::process::AtomName;
 
-use crate::ast::{Attribute, DefinitionForm, TypeAliasDecl, TypeExprBody};
+use crate::ast::{DefinitionForm, SpecDecl, TypeAliasDecl, TypeExprBody};
 use crate::modules::identity::ModuleName;
 use crate::parser::lexer::Tok;
 use crate::source::{SourceMap, Span};
@@ -20,7 +20,6 @@ use crate::literal_term::LiteralTerm;
 
 #[derive(Debug, Clone)]
 pub struct ScopeSurface {
-    pub attrs: Vec<Attribute>,
     pub forms: Vec<ScopeForm>,
     /// The clauses written apart from the clauses of their own name and arity.
     pub ungrouped: Vec<UngroupedClause>,
@@ -73,6 +72,12 @@ pub enum ScopeForm {
     Statement(StatementForm),
     Bare(BareForm),
     Attribute(AttributeForm),
+    /// `@type`, `@typep` or `@opaque`.
+    Type(TypeAliasDecl),
+    /// `@callback name(T1) :: R` and `@macrocallback`: a signature the module
+    /// declares for its implementers, written as a `@spec` is and attached to
+    /// no function.
+    CallbackSpec(SpecDecl),
 }
 
 /// `@name value`: a module attribute. Every definition after it in the module
@@ -391,11 +396,7 @@ fn canonicalize_definitions(
     function_context: FunctionFormContext,
     sources: &SourceMap,
 ) -> Result<ScopeSurface, QuotedSourceError> {
-    let ScopeSurface {
-        attrs,
-        forms,
-        ungrouped,
-    } = surface;
+    let ScopeSurface { forms, ungrouped } = surface;
     let mut canonical = Vec::with_capacity(forms.len());
     for form in forms {
         match form {
@@ -409,7 +410,6 @@ fn canonicalize_definitions(
         }
     }
     Ok(ScopeSurface {
-        attrs,
         forms: canonical,
         ungrouped,
     })
@@ -422,7 +422,6 @@ fn read_surface(
     around: Span,
     sources: &SourceMap,
 ) -> Result<ScopeSurface, QuotedSourceError> {
-    let mut attrs = Vec::new();
     let mut forms = Vec::new();
     let mut group_order: Vec<FunctionGroupKey> = Vec::new();
     let mut groups: HashMap<FunctionGroupKey, PendingFunctionGroup> = HashMap::default();
@@ -471,7 +470,8 @@ fn read_surface(
             match head_name.as_str() {
                 "@spec" => pending_specs.push(quoted_item.root()),
                 "@type" | "@typep" | "@opaque" | "@callback" | "@macrocallback" => {
-                    attrs.push(parse_scope_attr(&quoted_item, sources)?)
+                    flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
+                    forms.push(parse_declaration(&quoted_item, sources)?);
                 }
                 _ => {
                     flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
@@ -553,7 +553,6 @@ fn read_surface(
     flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
     reject_dangling_specs(source, &pending_specs, sources)?;
     Ok(ScopeSurface {
-        attrs,
         forms,
         ungrouped: clause_order.ungrouped,
     })
@@ -1077,9 +1076,29 @@ fn mentions_code_alias(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Resu
     })
 }
 
-/// Whether `name` is an attribute that documents.
-pub(crate) fn is_documentation_attribute(name: &str) -> bool {
-    matches!(name, "doc" | "moduledoc" | "typedoc")
+/// An attribute that documents: a definition, the module itself, or a type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Documentation {
+    Doc,
+    Moduledoc,
+    Typedoc,
+}
+
+impl Documentation {
+    /// The one the attribute `name` is, or `None` for any other attribute.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        [Self::Doc, Self::Moduledoc, Self::Typedoc]
+            .into_iter()
+            .find(|documentation| documentation.name() == name)
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Doc => "doc",
+            Self::Moduledoc => "moduledoc",
+            Self::Typedoc => "typedoc",
+        }
+    }
 }
 
 /// Whether running `code` reads the attribute `name`.
@@ -1105,7 +1124,7 @@ pub(crate) fn is_documentation_value(value: &QuotedSourceCursor) -> Result<bool,
     })
 }
 
-fn parse_scope_attr(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Attribute, QuotedSourceError> {
+fn parse_declaration(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<ScopeForm, QuotedSourceError> {
     let node = expect_ast_cursor_node(cursor, "scope attribute", sources)?;
     let head = node.head.atom_name()?;
     let Some(value) = node.tail.list_iter().next().transpose()? else {
@@ -1115,19 +1134,22 @@ fn parse_scope_attr(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
     };
     let span = node.span.unwrap_or(Span::DUMMY);
     match head.as_str() {
-        "@type" | "@typep" | "@opaque" => decode_type_alias_attr(&value, span, sources),
-        "@callback" | "@macrocallback" => decode_spec_decl(&value, sources).map(Attribute::Callback),
+        "@type" | "@typep" | "@opaque" => {
+            decode_type_alias(&value, head.as_str() == "@typep", span, sources).map(ScopeForm::Type)
+        }
+        "@callback" | "@macrocallback" => decode_spec_decl(&value, sources).map(ScopeForm::CallbackSpec),
         other => Err(QuotedSourceError::new(format!(
             "unsupported quoted scope attribute `{other}`"
         ))),
     }
 }
 
-fn decode_type_alias_attr(
+fn decode_type_alias(
     payload: &QuotedSourceCursor,
+    is_private: bool,
     span: Span,
     sources: &SourceMap,
-) -> Result<Attribute, QuotedSourceError> {
+) -> Result<TypeAliasDecl, QuotedSourceError> {
     let mut tokens = token_payload::decode_tokens(payload, sources)?.into_iter().peekable();
 
     let name = match tokens.next().map(|token| token.tok) {
@@ -1192,13 +1214,14 @@ fn decode_type_alias_attr(
         ));
     }
 
-    Ok(Attribute::TypeAlias(TypeAliasDecl {
+    Ok(TypeAliasDecl {
         name,
         name_span: span,
+        is_private,
         params,
         body_tokens: TypeExprBody(body_tokens),
         span,
-    }))
+    })
 }
 
 /// The `alias`, `import` or `require` a quoted node is, or `None` for any

@@ -1,4 +1,4 @@
-use crate::ast::{Attribute, FnClause, SpecDecl, TypeExprBody};
+use crate::ast::{FnClause, SpecDecl, TypeExprBody};
 use crate::diag::codes::DiagCode;
 use crate::source::Span;
 use fz_types::MAX_ARITY;
@@ -71,7 +71,8 @@ pub struct FunctionSurface {
     /// What an extern's `reads:` tail declares its result is, as a function of
     /// its argument types.
     pub(crate) extern_reads: Option<ExternReads>,
-    pub attrs: Vec<Attribute>,
+    /// Every `@spec` written for the function.
+    pub specs: Vec<SpecDecl>,
     pub span: Span,
 }
 

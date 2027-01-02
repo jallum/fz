@@ -3,7 +3,6 @@ use super::quoted_surface::{
     read_protocol_impl_body_surface, read_scope_surface,
 };
 use super::{CodeMap, parse_quoted_program};
-use crate::ast::Attribute;
 use crate::compiler2::quoted_function::derive_function_surface;
 use crate::telemetry::ConfiguredTelemetry;
 
@@ -69,7 +68,7 @@ fn compiler2_quoted_surface_groups_def_and_derives_defp_privacy_and_bare_arity()
     let alpha = derive_function_surface(&functions[0].source, &sources).expect("alpha surface");
     assert_eq!(alpha.clauses.len(), 2);
     assert_eq!(
-        alpha.attrs.len(),
+        alpha.specs.len(),
         1,
         "the spec stays attached to the grouped def surface; a doc is evaluated by the publisher, not carried"
     );
@@ -593,18 +592,14 @@ fn compiler2_quoted_surface_reads_a_callback_as_a_type_position_attached_to_no_f
 
     let surface = read_scope_surface(&root, &code.source_map().borrow()).expect("callbacks are readable");
     let callbacks: Vec<(&str, usize)> = surface
-        .attrs
+        .forms
         .iter()
-        .map(|attr| match attr {
-            Attribute::Callback(spec) => (spec.name.as_str(), spec.param_body_tokens.len()),
+        .map(|form| match form {
+            ScopeForm::CallbackSpec(spec) => (spec.name.as_str(), spec.param_body_tokens.len()),
             other => panic!("expected a callback, got {other:?}"),
         })
         .collect();
     assert_eq!(callbacks, vec![("run", 2), ("expand", 1)]);
-    assert!(
-        surface.forms.is_empty(),
-        "a callback is not evaluated as a value attribute"
-    );
 }
 
 fn ungrouped_of(source: &str) -> Vec<(String, String, usize, bool)> {

@@ -6,7 +6,6 @@
 
 use crate::fast_hash::HashSet;
 
-use crate::ast::Attribute;
 use crate::diag::Diagnostic;
 use crate::diag::codes;
 use crate::diag::driver::emit_through;
@@ -45,16 +44,8 @@ pub(super) fn derive_function_contract(
 
     let (source, surface) = world.function_definition(function);
     let (source, surface) = (source.clone(), surface.clone());
-    let declared_specs = surface
-        .attrs
-        .iter()
-        .filter_map(|attr| match attr {
-            Attribute::Spec(spec) => Some(spec.clone()),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    let specs = if !declared_specs.is_empty() {
-        declared_specs
+    let specs = if !surface.specs.is_empty() {
+        surface.specs.clone()
     } else {
         match extern_semantic_contract(surface.as_ref()) {
             Ok(spec) => vec![spec],

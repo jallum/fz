@@ -1,0 +1,50 @@
+#---
+# purpose: "a @moduledoc or @typedoc written over one nothing read is a warning in Elixir's words, as is a @typedoc above a private type and one no type follows; reading it first, a keyword list, a type and a @callback that takes the @doc above it leave nothing to warn about"
+# oracle: self
+# oracle.stamp: 594535d77d0a6b36
+#---
+defmodule Twice do
+  @moduledoc "lost"
+  @moduledoc "kept"
+  def moduledoc(), do: @moduledoc
+
+  @typedoc "lost"
+  @typedoc false
+  @type t :: integer
+  @typedoc "nobody sees it"
+  @typep hidden :: t
+  @spec add(t, hidden) :: t
+  def add(a, b), do: a + b
+
+  @typedoc "nothing follows"
+end
+
+defmodule Quiet do
+  @moduledoc "first"
+  @moduledoc since: "1.0"
+  def first(), do: @moduledoc
+  @moduledoc "second"
+  @moduledoc @moduledoc <> ", longer"
+  def second(), do: @moduledoc
+
+  @typedoc "a"
+  def typedoc(), do: @typedoc
+  @typedoc "b"
+  @type a :: integer
+  @typedoc "c"
+  @type b :: a
+
+  @doc "what the callback does"
+  @callback run(a) :: b
+  @doc "what the function does"
+  def doc(), do: @doc
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect({Twice.moduledoc(), Twice.add(1, 2)})
+    IO.inspect({Quiet.first(), Quiet.second(), Quiet.typedoc(), Quiet.doc()})
+  end
+end
+
+Main.main()
