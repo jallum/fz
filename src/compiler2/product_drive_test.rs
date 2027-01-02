@@ -4945,3 +4945,116 @@ mod failed_requests {
         );
     }
 }
+
+#[test]
+fn only_a_proven_failure_warns_at_the_call_that_supplied_the_bad_argument() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "diag"]);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("forward.fz".into()),
+        text: r#"
+defmodule Forward do
+  def copy(subject), do: copy(subject, 1)
+  @spec copy(binary(), integer()) :: binary()
+  def copy(subject, n) when is_binary(subject) and is_integer(n) and n >= 0, do: subject
+  @spec copy(any(), any()) :: no_return()
+  def copy(_, _), raises: ArgumentError, reason: :badarg
+end
+"#
+        .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    for (argument, warns) in [(":oops", true), ("value", false), ("\"ok\"", false), (":oops", true)] {
+        capture.clear();
+        let source = format!(
+            r#"
+def main() do
+  send(self(), :oops)
+  value = receive do x -> x end
+  try do
+    Forward.copy({argument})
+    8
+  rescue
+    ArgumentError -> 7
+  end
+end
+"#
+        );
+        let start = source.find("Forward.copy(").unwrap() + "Forward.copy(".len();
+        compiler.submit_code(CodeSubmission {
+            name: Some("caller.fz".into()),
+            text: source,
+        });
+        assert_eq!(
+            compiler.run_root_interp(root),
+            Ok(if argument == "\"ok\"" { 8 } else { 7 })
+        );
+        let warnings = capture.find(&["fz", "diag", "warning"]);
+        let mut failures = warnings
+            .iter()
+            .filter(|event| diagnostic_code(event) == "type/always-raises");
+        if warns {
+            let warning = failures.next().expect("a literal atom cannot reach the binary clause");
+            let diagnostic = warning.diagnostic.as_ref().unwrap();
+            assert_eq!(diagnostic.primary.span.start as usize, start);
+            assert!(diagnostic.message.contains("ArgumentError"));
+            assert!(
+                diagnostic
+                    .notes
+                    .iter()
+                    .any(|note| note.contains("copy/1") && note.contains("copy/2"))
+            );
+        }
+        assert!(failures.next().is_none(), "only the current proven failure should warn");
+    }
+}
+
+#[test]
+fn neither_a_recursive_call_nor_an_intentional_raise_is_an_argument_failure() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "diag"]);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("intentional.fz".into()),
+        text: r#"
+defmodule Stop do
+  @spec stop(any()) :: no_return()
+  def stop(x), do: raise ArgumentError, message: x
+  def loop(x), do: loop(x)
+end
+def main() do
+  send(self(), :stop)
+  try do
+    receive do
+      :stop -> Stop.stop("done")
+      x -> Stop.loop(x)
+    end
+  rescue
+    ArgumentError -> 7
+  end
+end
+"#
+        .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(7));
+    assert!(
+        !capture
+            .find(&["fz", "diag", "warning"])
+            .iter()
+            .any(|event| diagnostic_code(event) == "type/always-raises")
+    );
+}

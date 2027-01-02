@@ -1200,3 +1200,17 @@ types).
 - `fixtures/00890` through `fixtures/00892` — a program that only throws, an
   uncaught library exception worded by its module, and one handler receiving
   each kind.
+
+### A call that can only reach a declared argument failure
+
+`type/always-raises` is a warning. For example, a call to the two-clause
+`copy/2` above through `def copy(b), do: copy(b, 1)` with the argument
+`:oops` points at that atom. It shows the successful guard, the fallback
+and the forwarding step. The exception remains rescuable.
+
+`world/failure_warnings.rs` checks the executable activations of each source
+call. They must agree on a single reachable declared failure and an argument
+disjoint from the successful domain. An unanswered call, a recursive cycle,
+a `no_return()` annotation or an ordinary raise supplies no such proof.
+A wrapper can pass blame back to its caller when it forwards a parameter
+unchanged in a direct tail call with only constants and parameters.

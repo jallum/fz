@@ -6,6 +6,7 @@
 //! legitimate state absence like "this known function is still a placeholder"
 //! or "this known code has not been indexed yet".
 
+mod failure_warnings;
 mod map_warnings;
 mod refusal_proof;
 mod return_proof;
@@ -5232,6 +5233,9 @@ impl World {
         program: Option<&super::backend_program::BackendProgram>,
     ) -> Vec<Diagnostic> {
         let mut warnings = std::mem::take(&mut self.warning_diagnostics);
+        if let Some(program) = program {
+            self.collect_failure_warnings(program, &mut warnings);
+        }
         if !self.map_warnings.is_empty() {
             self.collect_map_warnings(scope, program, &mut warnings);
         }
