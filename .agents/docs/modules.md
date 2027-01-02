@@ -154,8 +154,9 @@ travels as the function itself.
 
 `World::resolve_module_name(head, path)` is the one answer, for every position
 a module name is written in: a value, a struct, a call's qualifier, a capture,
-the macro expander's remote-call check, a `defimpl`'s protocol and target, and
-the prefix of a dotted type (`Geo.Pt.t`). The rule is Elixir's:
+the macro expander's remote-call check, a `defimpl`'s protocol and target, the
+path an `alias`, `import` or `require` gives, and the prefix of a dotted type
+(`Geo.Pt.t`). The rule is Elixir's:
 
 - the first segment is looked up in scope `head`, and the remaining segments
   are walked from the module it binds (`alias Foo.Bar` makes `Bar.Baz` mean
@@ -171,6 +172,10 @@ the prefix of a dotted type (`Geo.Pt.t`). The rule is Elixir's:
   `defmodule Elixir.Top` inside `M` defines `Top`, not `M.Top`, and binds
   nothing in `M`. No `alias` or `as:` can take the name `Elixir`
   (`resolve/alias-name`). Fixtures `02655` and `02656` pin these.
+
+An `alias` is read in the scope above it, so after `alias Inner, as: I`,
+`alias I.Deep` names `Inner.Deep`, and every member of `alias Foo.{Foo, Bar}`
+is read before any is bound (fixture `02630`).
 
 `__MODULE__` is the one exception to "adds nothing", and it is a binding like
 any other: `World::scope_module` scopes a module (a `defmodule`, a

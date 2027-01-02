@@ -1,0 +1,68 @@
+#---
+# purpose: "the path an alias gives is read in the scope it is written in, so it can name a nested module or go through an earlier alias"
+# oracle: self
+# oracle.stamp: 6dde276ae63961ba
+#---
+defmodule Geo do
+  defmodule Unit do
+    defstruct name: "cm"
+    @type t :: %Unit{}
+
+    def scale(x), do: x * 10
+
+    defmodule Deep do
+      def scale(x), do: x * 100
+    end
+  end
+
+  alias Unit, as: U
+  alias U.Deep, as: D
+  alias Unit.{Deep}
+
+  @spec unit() :: U.t()
+  def unit(), do: %U{}
+  def names(), do: {U, D, Deep}
+  def scales(x), do: {U.scale(x), D.scale(x), Deep.scale(x)}
+
+  def in_a_body(x) do
+    alias Unit, as: Local
+    alias Local.Deep, as: Inner
+    {Local.scale(x), Inner.scale(x)}
+  end
+
+  def value_of_an_alias() do
+    alias Unit, as: Local
+  end
+
+  defmodule Sibling do
+    alias Unit, as: Outer
+    def scale(x), do: Outer.scale(x)
+  end
+end
+
+defmodule Same do
+  defmodule Same do
+    def who(), do: :nested
+  end
+
+  defmodule Other do
+    def who(), do: :other
+  end
+end
+
+defmodule User do
+  alias Same.{Same, Other}
+  def who(), do: {Same.who(), Other.who()}
+end
+
+IO.inspect(Geo.unit().name)
+IO.inspect(Geo.names())
+IO.inspect(Geo.scales(2))
+IO.inspect(Geo.in_a_body(3))
+IO.inspect(Geo.value_of_an_alias())
+IO.inspect(Geo.Sibling.scale(4))
+IO.inspect(User.who())
+
+alias String, as: S
+alias S.Chars, as: C
+IO.inspect({S.upcase("a"), C})

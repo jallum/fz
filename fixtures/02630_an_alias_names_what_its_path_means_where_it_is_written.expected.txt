@@ -1,0 +1,8 @@
+"cm"
+{Geo.Unit, Geo.Unit.Deep, Geo.Unit.Deep}
+{20, 200, 200}
+{30, 300}
+Geo.Unit
+40
+{:nested, :other}
+{"A", String.Chars}

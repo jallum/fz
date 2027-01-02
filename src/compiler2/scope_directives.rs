@@ -95,10 +95,16 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         Ok(())
     }
 
+    /// Every path of a group is resolved before any is bound: the group is
+    /// written in the scope above it.
     fn apply_alias(&mut self, alias: &AliasForm) -> Result<(), FatalError> {
-        for binding in &alias.bindings {
+        let modules = alias
+            .bindings
+            .iter()
+            .map(|binding| aliased_module(self.world, self.namespace, binding))
+            .collect::<Vec<_>>();
+        for (binding, module) in alias.bindings.iter().zip(modules) {
             self.refuse_renaming_the_root(&binding.as_name, alias.span)?;
-            let module = aliased_module(self.world, binding);
             self.bind_module_name(&binding.as_name, module);
         }
         Ok(())
@@ -434,11 +440,8 @@ fn is_of_kind(callable: &ModuleInterfaceCallable, kind: CallableKind) -> bool {
     }
 }
 
-/// The module an `alias` gives a name: the one its path spells from the root,
-/// with `Elixir` written or not.
-fn aliased_module(world: &mut World, binding: &AliasBinding) -> ModuleId {
-    let path = ModuleName::from_segments(binding.path.clone());
-    world.reference_module(path.written_from_root().unwrap_or(path))
+fn aliased_module(world: &mut World, namespace: Namespace, binding: &AliasBinding) -> ModuleId {
+    world.resolve_module_name(namespace, &ModuleName::from_segments(binding.path.clone()))
 }
 
 /// The module an `alias`, `import` or `require` names: the one a body's
@@ -447,7 +450,7 @@ pub(crate) fn directive_module(world: &mut World, namespace: Namespace, form: &S
     match form {
         ScopeForm::Alias(alias) => {
             let binding = alias.bindings.last().expect("an alias binds at least one name");
-            aliased_module(world, binding)
+            aliased_module(world, namespace, binding)
         }
         ScopeForm::Import(import) | ScopeForm::Require(import) => {
             world.resolve_module_name(namespace, &ModuleName::from_segments(import.path.clone()))
