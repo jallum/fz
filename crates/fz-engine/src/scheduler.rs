@@ -859,6 +859,48 @@ where
             .any(|publisher| self.rebased.contains(publisher))
     }
 
+    /// Withdraws the selected producers and their subscriptions. A subsequent
+    /// demand can start each as a fresh producer, including one parked before
+    /// its first publication.
+    pub fn retire_jobs<Ctx>(
+        &mut self,
+        select: impl Fn(&P::Run) -> bool,
+        external: &impl ExternalDependencyStates<F>,
+        ctx: &Ctx,
+    ) -> Vec<FactMovement<F>>
+    where
+        P: SemanticOrd<Ctx>,
+        P::Run: SemanticOrd<Ctx>,
+        F: SemanticOrd<Ctx>,
+    {
+        let mut jobs = self
+            .deps
+            .recorded_runs()
+            .chain(self.agenda.queued_jobs())
+            .filter(|job| select(job))
+            .cloned()
+            .collect::<Vec<_>>();
+        jobs.sort_by(|left, right| left.semantic_cmp(right, ctx));
+        jobs.dedup();
+        let mut movements = Vec::new();
+        for job in jobs {
+            if let Some(cause) = self.agenda.remove(&job) {
+                self.ledger.retracted[cause.reason()] += 1;
+            }
+            let effects = CompletionEffects {
+                derivations: Vec::new(),
+                waits: Default::default(),
+                retired: false,
+            };
+            movements.extend(
+                self.complete_ordered_with_external(&job, effects, external, ctx)
+                    .movements,
+            );
+            self.deps.forget_concluded_run(&job);
+        }
+        movements
+    }
+
     pub fn pending_jobs(&self) -> usize {
         self.agenda.len()
     }

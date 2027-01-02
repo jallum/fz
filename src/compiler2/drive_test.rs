@@ -2226,6 +2226,15 @@ fn retained_closure_source_replacement_does_not_request_obsolete_products() {
             _ => None,
         })
         .expect("lowering publishes the generated closure definition");
+    let closure_body = compiler
+        .retained_backend_program(root)
+        .executables()
+        .iter()
+        .find(|body| body.key.activation.function == generated)
+        .unwrap()
+        .key
+        .clone();
+    assert!(compiler.world().materialized(&closure_body).is_some());
     requests.borrow_mut().clear();
     watch.restart();
     compiler.submit_code(CodeSubmission {
@@ -2236,8 +2245,7 @@ fn retained_closure_source_replacement_does_not_request_obsolete_products() {
     assert_orphans_retired_not_rebuilt(compiler.world(), &watch, &[generated], owner);
     assert!(
         !requests.borrow().iter().any(|product| match product {
-            ProductKey::MaterializedExecutable(executable)
-            | ProductKey::ExecutableEffects(executable)
+            ProductKey::ExecutableEffects(executable)
             | ProductKey::AbiExecutable(executable)
             | ProductKey::BackendExecutable(executable) => executable.activation.function == generated,
             ProductKey::CallableConstruction(position) => position.executable().activation.function == generated,

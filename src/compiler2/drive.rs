@@ -133,6 +133,23 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
         }
     }
 
+    /// Releases `root`'s materialized bodies and withdraws their producers, so
+    /// a later demand derives each body afresh.
+    pub(crate) fn retire_materializations(&mut self, root: RootId) {
+        let sessions = self
+            .product_sessions
+            .as_deref()
+            .expect("root retirement requires retained sessions");
+        self.world.remove_materialized_for_root(root);
+        let (graph, types) = self.world.work_graph_and_types();
+        let movements = graph.retire_jobs(
+            |job| matches!(job, Job::DeriveMaterializedExecutable(key) if key.activation.root == root),
+            sessions,
+            types,
+        );
+        self.publish_dependency_movements(&movements);
+    }
+
     pub(crate) fn apply_product_changes(&mut self, changes: Vec<fz_engine::FactChange<DependencyKey>>) {
         if changes.is_empty() {
             return;
@@ -255,6 +272,7 @@ pub enum Job {
     DeriveUnseenCaller(CallableConstructionKey),
     DeriveRuntimeDemand(ExecutableKey),
     DeriveTransportLayout(ExecutableKey, TransportLayoutPart),
+    DeriveMaterializedExecutable(ExecutableKey),
 }
 
 impl SemanticOrd<Types> for Job {
@@ -285,7 +303,10 @@ impl SemanticOrd<Types> for Job {
                 (Job::SeedActivation(left), Job::SeedActivation(right))
                 | (Job::AnalyzeActivation(left), Job::AnalyzeActivation(right)) => left.semantic_cmp(right, types),
                 (Job::DeriveExecutableFacts(left), Job::DeriveExecutableFacts(right))
-                | (Job::DeriveRuntimeDemand(left), Job::DeriveRuntimeDemand(right)) => left.semantic_cmp(right, types),
+                | (Job::DeriveRuntimeDemand(left), Job::DeriveRuntimeDemand(right))
+                | (Job::DeriveMaterializedExecutable(left), Job::DeriveMaterializedExecutable(right)) => {
+                    left.semantic_cmp(right, types)
+                }
                 (Job::DeriveTransportLayout(left, left_part), Job::DeriveTransportLayout(right, right_part)) => {
                     left_part.cmp(right_part).then_with(|| left.semantic_cmp(right, types))
                 }
@@ -325,6 +346,7 @@ fn job_order_rank(job: &Job) -> u8 {
         Job::CheckDeclarations(_) => 25,
         Job::DeriveTransportLayout(..) => 26,
         Job::DeriveUnseenCaller(_) => 27,
+        Job::DeriveMaterializedExecutable(_) => 28,
     }
 }
 
@@ -388,6 +410,7 @@ pub enum FactKey {
     /// The layouts of every other position an executable owns, which nothing
     /// outside it reads.
     TransportBody(ExecutableKey),
+    MaterializedExecutable(ExecutableKey),
     IncomingInputSlot(super::incoming_inputs::InputSlot),
     /// Everyone who gets what an executable returns.
     ReturnReceivers(ExecutableKey),
@@ -448,6 +471,7 @@ impl FactKey {
             FactKey::TransportInputs(_) => "an executable's input layouts",
             FactKey::TransportReturn(_) => "an executable's return layout",
             FactKey::TransportBody(_) => "an executable's transport body",
+            FactKey::MaterializedExecutable(_) => "an executable's materialized body",
             FactKey::IncomingInputSlot(_) => "an incoming input slot",
             FactKey::ReturnReceivers(_) => "who receives an executable's return",
         }
@@ -498,6 +522,7 @@ impl FactKey {
             | (FactKey::TransportInputs(left), FactKey::TransportInputs(right))
             | (FactKey::TransportReturn(left), FactKey::TransportReturn(right))
             | (FactKey::TransportBody(left), FactKey::TransportBody(right))
+            | (FactKey::MaterializedExecutable(left), FactKey::MaterializedExecutable(right))
             | (FactKey::ReturnReceivers(left), FactKey::ReturnReceivers(right)) => left.semantic_cmp(right, types),
             _ => std::cmp::Ordering::Equal,
         }
@@ -548,6 +573,7 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::ReturnForInputs(..) => 45,
         FactKey::ReturnReceivers(_) => 46,
         FactKey::UnseenCaller(_) => 47,
+        FactKey::MaterializedExecutable(_) => 48,
     }
 }
 
@@ -1207,6 +1233,7 @@ impl World {
                 executable.clone(),
                 TransportLayoutPart::Body,
             )),
+            FactKey::MaterializedExecutable(executable) => Some(Job::DeriveMaterializedExecutable(executable.clone())),
             FactKey::InputDemand(function) => Some(Job::DeriveInputDemand(*function)),
             FactKey::EntryDispatch(function) => Some(Job::PlanEntryDispatch(*function)),
             FactKey::ExpandedFunctionSource(function) => match self.generated_owner(*function) {

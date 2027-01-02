@@ -125,6 +125,11 @@ test measures these events and the derivations and reads that job completions
 report. Its ceilings combine the checked-in bases with each ticket's measured
 delta in `tests/distill_telemetry/ceiling_moves`.
 
+Materialization is counted in `work_graph.applied` under
+`DeriveMaterializedExecutable`. Compare completions with distinct executable
+keys (root, function, arrow, cycle entry, and need) to distinguish additional
+bodies from repeated derivations of the same body.
+
 Fixture `01868_a_cycle_of_functions_entered_with_many_argument_shapes_compiles_in_budget`
 pins the request count of a 33-function cycle entered from 33 call sites with
 `# assert.metric.pull.product.requested`, so a rise in the cost per

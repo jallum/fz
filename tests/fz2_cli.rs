@@ -2399,11 +2399,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             Some("settled"),
             "the direct producer must wait for settled semantic facts: {wake:?}"
         );
-        assert_eq!(
-            job.get("kind").and_then(serde_json::Value::as_str),
-            Some("DeriveExecutableFacts"),
-            "only the direct executable-fact producer wakes here: {wake:?}"
-        );
+        let producer = match cause_kind {
+            "ActivationAnalyzed" => "DeriveExecutableFacts",
+            "RuntimeDemand" => "DeriveMaterializedExecutable",
+            other => panic!("unexpected quiescence cause {other}"),
+        };
+        assert_eq!(job["kind"], producer, "the settled input wakes its exact producer");
         assert_eq!(
             job.get("need").and_then(serde_json::Value::as_str),
             Some("value"),
@@ -2429,11 +2430,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             .keys()
             .map(String::as_str)
             .collect::<BTreeSet<_>>();
-        assert_eq!(
-            cause_fields,
-            BTreeSet::from(["arrow", "function_id", "kind", "root_id", "use"]),
-            "each prerequisite kind must carry exactly its semantic identity: {wake:?}"
-        );
+        let mut fields = BTreeSet::from(["arrow", "function_id", "kind", "root_id", "use"]);
+        if cause_kind == "RuntimeDemand" {
+            fields.insert("need");
+            assert_eq!(cause["need"], job["need"]);
+        }
+        assert_eq!(cause_fields, fields, "each fact carries its full identity: {wake:?}");
         assert_eq!(
             job.as_object()
                 .expect("a readiness job is an object")
@@ -2441,7 +2443,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
                 .map(String::as_str)
                 .collect::<BTreeSet<_>>(),
             BTreeSet::from(["arrow", "function_id", "kind", "need", "root_id"]),
-            "DeriveExecutableFacts must carry exactly one executable identity: {wake:?}"
+            "the woken producer carries its full executable identity: {wake:?}"
         );
         assert_eq!(
             wake.get("shift").and_then(serde_json::Value::as_bool),
@@ -2457,14 +2459,17 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     }
     assert_eq!(
         wake_causes,
-        BTreeSet::from(["ActivationAnalyzed"]),
+        // Settled analysis wakes executable-fact producers. Settled runtime
+        // demand wakes materialization for the same executable.
+        BTreeSet::from(["ActivationAnalyzed", "RuntimeDemand"]),
         "{fixture}: callsite co-outputs must settle with their analysis, without another producer wake"
     );
     assert_eq!(
         wake_admissions,
         // The recursive helper declares_message?/1 and the entry function
-        // both have a facts producer waiting when their analysis settles.
-        BTreeMap::from([("started", 2)]),
+        // both have a facts producer waiting when their analysis settles, and
+        // a materialization waiting when their runtime demand settles.
+        BTreeMap::from([("started", 4)]),
         "{fixture}: direct-fact readiness wake accounting includes ordinary helpers"
     );
 
@@ -2486,17 +2491,19 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     );
     // main can decide how to build the tuple from reduce's analysis.
     // It never blocks on reduce's executable facts or wakes to read them.
+    // Each of the 32 executables is materialized once, a first evaluation that
+    // changes its output.
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 625,
+            evaluations: 657,
             runtime_demand_evaluations: 59,
-            initial: 494,
+            initial: 526,
             content_caused: 129,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 575,
+            changed_outputs: 607,
             unchanged_outputs: 50,
             already_pending: 3,
             blocked_completions: 121,
@@ -2520,9 +2527,9 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 76),
-            ("changed_revision_wake", 373),
-            ("gate_expansion", 175),
+            ("blocked_waiter_expansion", 75),
+            ("changed_revision_wake", 397),
+            ("gate_expansion", 184),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2533,7 +2540,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             ("activation_published", 23),
             ("blocked_waiter_expansion", 21),
             ("changed_revision_wake", 3),
-            ("gate_expansion", 4),
+            ("gate_expansion", 9),
         ]),
         "{fixture}: requests that found their job already queued"
     );
@@ -2542,7 +2549,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     // It never runs.
     assert_eq!(
         by_reason(ledger.reparked),
-        BTreeMap::from([("changed_revision_wake", 38)]),
+        BTreeMap::from([("changed_revision_wake", 43)]),
         "{fixture}: started jobs the pop gate parked again without running"
     );
     let parked_by_cause = fz_engine::ParkCause::TELEMETRY_ORDER
@@ -2552,7 +2559,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
         parked_by_cause,
-        BTreeMap::from([("gate", 36), ("standing_wait", 2)]),
+        BTreeMap::from([("gate", 41), ("standing_wait", 2)]),
         "{fixture}: the same parked jobs, by why the pop gate parked each"
     );
     for reason in fz::compiler2::WorkStartReason::TELEMETRY_ORDER {
@@ -2576,12 +2583,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (409, 4),
+        (436, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        415,
+        444,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();
@@ -2629,7 +2636,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         // No settled product is displaced; each retraction is a pending
         // formula the memo dropped when something it waited on or read moved.
         // No pending product is run again to the waits it already recorded.
-        (160, 160, 160, 0, 0, 0, 140, 0),
+        (128, 128, 128, 0, 0, 0, 108, 0),
         "{fixture}: reactive product settlement work includes ordinary helper products"
     );
     assert!(

@@ -951,7 +951,9 @@ can keep that observation until the product settles. A change to an observed
 revision invalidates the reader and its pending dependents. When a reader
 has both kinds of observation, invalidation takes precedence.
 
-When jobs and product requests run dry, the drive asks the work graph about
+When jobs and product requests run dry, the drive demands the primary
+traversal’s prerequisites before arbitrating. A demand may park a producer
+on a settled question without queuing any job. The drive asks the graph about
 the jobs' standing waits and the settled facts awaited by its traversals.
 Readiness movement is published on `work_graph.quiesced`. A terminal stall
 uses the traversals' fact waits to connect a waiting module definition through
@@ -1211,7 +1213,6 @@ ProductKey =
   NativeProgram(root)
   BackendExecutable(E)
   AbiExecutable(E)
-  MaterializedExecutable(E)
   ExecutableEffects(E)
   CallableConstruction(position)
   StructSchema(module)
@@ -1469,7 +1470,7 @@ Causality is never inferred from an aggregate or merely adjacent log lines.
 Some products depend on themselves through a call cycle, and the pull driver
 resolves that the same way for every producer that asks. Cyclic products use
 one shared pending-product graph. `ExecutableEffects(E)` is
-one ordinary formula over `MaterializedExecutable(E)` and the exact
+one ordinary formula over the settled World fact `MaterializedExecutable(E)` and the exact
 `ExecutableEffects(callee)` products named by its local call edges. A pending
 back-edge lets the generic group query identify the members; idempotent effect
 union gives every member the join of the group's local and settled external
@@ -1586,7 +1587,7 @@ structural fallback, so ordinary memo handoffs do not rescan payloads.
 When a producer reconstructs equal content, settlement retains the memo's
 existing allocation, so the direct pull result cannot replace it with an
 equal-but-distinct handle. `ProductMemo` is also the typed settled inventory:
-its materialized, ABI, and backend point queries and iterators project
+its ABI and backend point queries and iterators project
 the stored key/value pairs directly. `PullSession` carries no parallel artifact
 maps.
 
@@ -1630,7 +1631,14 @@ relations. Most sessions are root sessions, living for that root's lifetime
 in `Compiler2`; `ProductSessions` additionally keeps one program session,
 whose `PullSession` has no root and lives for the compiler's lifetime. The
 transport facts `TransportInputs(E)`, `TransportReturn(E)` and `TransportBody(E)` live in the
-World, not the memo. `MaterializedExecutable` embeds the
+World, not the memo. ABI and effects readers read the World fact
+`MaterializedExecutable(E)`. Its producer, `DeriveMaterializedExecutable(E)`,
+gates on settled `ExecutableFacts(E)` and `RuntimeDemand(E)`, then on the
+transport fact owning each position it selects. An equal publication keeps the
+existing body allocation. When nothing claims `E`'s activation, or its function
+is a lambda its owner no longer mints, the producer retires and releases the
+body. Each body embeds the
+
 positioned layout answers it consumed. A closure callee's carrier selects its
 physical invocation: `ValueRef` uses the public wrapper, while `Absent` permits
 one exact semantic target to refine directly. `AbiReadyExecutable` refines that

@@ -476,6 +476,46 @@ fn a_cycle_key_nothing_claims_retires_its_runtime_demand_and_is_never_seeded() {
     assert_eq!(*seated_seeds.borrow(), 0, "no seed job runs for a key a cycle supplies");
 }
 
+/// A materialized body belongs to an executable something reaches. When an
+/// edit stops the cycle's call into `c`, nothing claims the key `c` held
+/// seated in the cycle, so the materialization of that key retires with its
+/// siblings and the body it published goes with it.
+#[test]
+fn a_cycle_key_nothing_claims_retires_its_materialized_body() {
+    let (mut compiler, root) = compiler_for_edits();
+    let retired = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&retired);
+    compiler.telemetry().attach_raw_event2::<World, JobRetirement, _>(
+        &["fz", "compiler2", "job", "retired"],
+        move |_, _, _, _, retirement| {
+            if let Job::DeriveMaterializedExecutable(executable) = &retirement.job
+                && matches!(retirement.ground, RetirementGround::UnclaimedActivation)
+            {
+                sink.borrow_mut().push(executable.clone());
+            }
+        },
+    );
+    let program = |c: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{B_SENDS_WHOLE_AND_CALLS_C}{c}");
+    for text in [program(C_CALLS_A), program(C_STOPS)] {
+        compiler.submit_code(CodeSubmission {
+            name: Some("program.fz".into()),
+            text,
+        });
+        assert_eq!(compiler.run_root_interp(root), Ok(3));
+    }
+    let retired = retired.borrow();
+    assert!(
+        retired.iter().any(|executable| executable.activation.seat.is_some()),
+        "the seated key's materialization retires once nothing claims it: {retired:?}"
+    );
+    for executable in retired.iter() {
+        assert!(
+            compiler.world().materialized(executable).is_none(),
+            "a retired materialization releases its body: {executable:?}"
+        );
+    }
+}
+
 #[test]
 fn an_edit_that_breaks_a_three_function_cycle_twice_ends_on_a_fresh_compilers_answer() {
     let program = |c: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{B_SENDS_WHOLE_AND_CALLS_C}{c}");

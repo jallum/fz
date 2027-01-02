@@ -84,6 +84,10 @@ where
         }
     }
 
+    pub(crate) fn queued_jobs(&self) -> impl Iterator<Item = &J> {
+        self.queued.keys()
+    }
+
     pub fn contains(&self, job: &J) -> bool {
         self.queued.contains_key(job)
     }

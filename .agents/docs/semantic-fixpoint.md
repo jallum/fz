@@ -700,9 +700,9 @@ An activation can prove that no input reaches a direct tail call even if its sha
 ## Artifact products wait on exact facts
 
 The product path consumes settled facts directly. For one executable `E`,
-`MaterializedExecutable(E)` waits on settled `ExecutableFacts(E)`, settled
-`ReturnType(E.activation)`, `RuntimeDemand(E)`, the
-transport positions required by the local body. The shared fact already carries
+`DeriveMaterializedExecutable(E)` gates on settled `ExecutableFacts(E)`,
+`RuntimeDemand(E)`, and the transport facts owning the positions its local body
+requires. The shared fact already carries
 the analysis, the concluded return, lowered body, entry dispatch, and exact
 callsite summaries, so materialization neither rereads nor reconstructs that
 projection. It takes nothing from `ReturnType`: asking for it makes a drain
@@ -818,8 +818,8 @@ Examples:
 ```text
 AnalyzeActivation(a)      reads Current(ReturnType(callee))      when callee is a partner
                            or   waits on Concluded(ReturnType(callee))  otherwise
-MaterializedExecutable(E) waits on Settled(ReturnType(a))
-AbiExecutable(E)          waits on Product(MaterializedExecutable(E))
+MaterializedExecutable(E) gates on Settled(ExecutableFacts(E))
+AbiExecutable(E)          waits on Settled(MaterializedExecutable(E))
 BackendExecutable(E)      waits on Product(AbiExecutable(E))
 ```
 

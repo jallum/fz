@@ -226,6 +226,7 @@ pub struct World {
     executable_reach: HashMap<ReachSeed, std::rc::Rc<ExecutableGraph>>,
     transport_inputs: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     transport_returns: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
+    materialized: HashMap<ExecutableKey, std::rc::Rc<super::MaterializedExecutable>>,
     transport_bodies: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     protocol_callbacks: ProtocolCallbackMap,
     protocol_impls: ProtocolImplMap,
@@ -487,6 +488,7 @@ impl World {
             executable_reach: HashMap::default(),
             transport_inputs: HashMap::default(),
             transport_returns: HashMap::default(),
+            materialized: HashMap::default(),
             transport_bodies: HashMap::default(),
             protocol_callbacks: ProtocolCallbackMap::new(),
             protocol_impls: ProtocolImplMap::new(),
@@ -2634,8 +2636,31 @@ impl World {
         self.transport_returns.get(executable)
     }
 
-    /// Publishes an executable's body layouts; true when they differ from what
+    /// Publishes an executable's materialized body; true when it differs from what
     /// was published before.
+    pub(crate) fn define_materialized(
+        &mut self,
+        executable: ExecutableKey,
+        body: std::rc::Rc<super::MaterializedExecutable>,
+    ) -> bool {
+        define_changed(&mut self.materialized, executable, body)
+    }
+
+    pub(crate) fn clear_materialized(&mut self, executable: &ExecutableKey) {
+        self.materialized.remove(executable);
+    }
+
+    pub(crate) fn remove_materialized_for_root(&mut self, root: RootId) {
+        self.materialized.retain(|key, _| key.activation.root != root);
+    }
+
+    pub(crate) fn materialized(
+        &self,
+        executable: &ExecutableKey,
+    ) -> Option<&std::rc::Rc<super::MaterializedExecutable>> {
+        self.materialized.get(executable)
+    }
+
     pub(crate) fn define_transport_body(
         &mut self,
         executable: ExecutableKey,
@@ -4361,6 +4386,7 @@ impl World {
             | FactKey::TransportReturn(_)
             | FactKey::TransportBody(_)
             | FactKey::IncomingInputSlot(_)
+            | FactKey::MaterializedExecutable(_)
             | FactKey::ReturnReceivers(_) => Some(Self::unresolved_internal_issue(fact)),
         }
     }

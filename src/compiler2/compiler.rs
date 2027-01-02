@@ -389,9 +389,11 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     pub fn retire_root_products(&mut self, root: RootId) -> bool {
         let changes = self.product_sessions.retirement_changes(root);
         let retired = self.product_sessions.retire(root, self.world.types());
-        ExecutionContext::with_product_sessions(&mut self.world, &self.telemetry, &mut self.product_sessions)
-            .apply_product_changes(changes);
+        let mut context =
+            ExecutionContext::with_product_sessions(&mut self.world, &self.telemetry, &mut self.product_sessions);
+        context.apply_product_changes(changes);
         if retired {
+            context.retire_materializations(root);
             self.world.retire_macro_memos_for_root(root);
         }
         retired

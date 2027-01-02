@@ -145,7 +145,9 @@ SURFACE   CodeScoped, ModuleDefined, FunctionSource, FunctionDefined,
           EntryDispatch, …
 	SEMANTIC  Activation, Executable, ReturnType,
 	          ActivationAnalyzed
-	PRODUCT   MaterializedExecutable(E) → AbiExecutable(E) → BackendExecutable(E),
+	EXECUTABLE ExecutableFacts(E), RuntimeDemand(E), TransportInputs(E),
+	          TransportReturn(E), TransportBody(E), MaterializedExecutable(E)
+	PRODUCT   AbiExecutable(E) → BackendExecutable(E),
 	          RootBackendProduct(root)
 ```
 

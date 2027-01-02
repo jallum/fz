@@ -71,18 +71,18 @@ product   RootBackendProduct(root)
           AbiExecutable(E)
             ABI lanes, return delivery, entry captures, resumes, and callable entries
             for one executable
-          MaterializedExecutable(E)
-            one pruned body, selected call edges, local return/value types, and local
-            transport positions
           ExecutableEffects(E)
             local materialized effects joined with exact callee effect products
           CallableConstruction(position)
             position-owned callable construction facts
 ```
 
-Transport layouts are facts, not products: `TransportInputs(E)` holds the
+Both ABI and effects read the settled World fact `MaterializedExecutable(E)`.
+It holds the pruned body, selected call edges, return and value types, and
+the local transport positions. Transport layouts are facts too: `TransportInputs(E)` holds the
 layout of each of `E`'s inputs, `TransportReturn(E)` the layout of its return,
 and `TransportBody(E)` the layout of every other position `E` owns.
+
 
 The product inventory is not a root projection stack. A demanded executable forms
 the product chain below, and each product can name only its exact product/fact
@@ -91,7 +91,7 @@ prerequisites:
 ```text
 BackendExecutable(E)
   <- AbiExecutable(E)
-     <- MaterializedExecutable(E)
+     <- Settled(MaterializedExecutable(E))
      <- ExecutableEffects(E)
      <- Settled(TransportInputs(E)) when E has inputs, Settled(TransportReturn(E)), Settled(TransportBody(E)), TransportInputs and TransportReturn of each callee named by E
      <- CallableConstruction positions named by E
@@ -281,9 +281,10 @@ submit_root(main/0)
     Recursive(main), InputDemand(main)
     pulls BackendExecutable(entry E)
       pulls AbiExecutable(E)
-        pulls MaterializedExecutable(E)
-          waits on settled ExecutableFacts(E) and ReturnType(E.activation)
-          waits on settled RuntimeDemand(E), TransportInputs(E) (when E has inputs), TransportReturn(E) and TransportBody(E)
+        reads settled MaterializedExecutable(E)
+          gates on settled ExecutableFacts(E) and RuntimeDemand(E)
+          gates on TransportInputs(E) (when E has inputs), TransportReturn(E), TransportBody(E), and the transport fact owning each selected call-edge position
+
         pulls ExecutableEffects(E)
         pulls EntryCapture (one per owned capture), resume, input, return, and callable-boundary transport products
       reads exact ABI prerequisites for return endpoints and construction members/captures
@@ -716,11 +717,12 @@ resumes cannot silently reclassify the join seam.
 
 ## The artifact boundary is product-keyed
 
-`MaterializedExecutable(E)` is the first backend-owned product. It waits on
-settled `ExecutableFacts(E)`, `RuntimeDemand(E)`, and the transport layouts
-required by that local body. `DeriveExecutableFacts` obtains the settled
-return for the activation. Materialization reads that return from
-`ExecutableFacts(E)`, so it needs no separate subscription to `ReturnType`.
+`MaterializedExecutable(E)` is a World fact, the first one the backend reads.
+Its producer gates on settled `ExecutableFacts(E)`, `RuntimeDemand(E)`, and
+the transport layouts required by that local body. `DeriveExecutableFacts`
+obtains the settled return for the activation. Materialization reads that
+return from `ExecutableFacts(E)`, so it needs no separate gate on `ReturnType`.
+
 It clones and prunes one body, freezes that executable's live callsites to
 selected call edges, and records symbolic callee edges for later product pulls.
 It cannot ask a new type question or discover a callee except through the
@@ -734,8 +736,7 @@ receive boundary is the one intentional conversion: it maps the typed plan once
 to runtime predicates and retains that runtime plan in the cross-thread receive
 term.
 
-- If a local prerequisite is missing, it returns a `PullWait` for that exact fact
-  or product.
+- A missing local prerequisite parks the producer on the exact fact.
 - If a settled callsite is genuinely unresolvable, it is a fatal
   `incomplete-semantic-plan` diagnostic.
 
@@ -1422,7 +1423,7 @@ continuation arriving with zero lanes.
 
 ## Product inventory and fact taxonomy
 
-`MaterializedExecutable(E)` is the first backend-owned executable product. It is
+`MaterializedExecutable(E)` is a World-owned executable fact. It is
 allowed to carry only local facts already proven by semantics:
 
 - one pruned lowered body
@@ -1463,7 +1464,7 @@ The next products narrow the contract:
   boundaries. Only the entry that owns a capture has an `EntryCapture` product
   for it; every entry holding that value reads the owner's layout, so a body of
   N sequential calls whose results stay live requests 2N+6 entry captures,
-  not N^2/2. It retains the materialized product explicitly: local effects
+  not N^2/2. It retains the published materialized body: local effects
   and the pre-ABI transport view remain on that materialized input, while the
   ABI product owns settled/transitive effects, completed ABI transport,
   layouts, and edges. It does not derive movement from root-wide demand state.
@@ -1499,8 +1500,7 @@ including hidden macro roots. Active sessions remain addressable through short
 checked borrows that end before scheduler jobs run. Every failure restores the
 same session, and failed native lowering installs no cached native answer.
 
-`ProductMemo` is the only settled inventory for materialized, ABI, and
-backend executables. Typed iterators project those entries without collecting
+`ProductMemo` owns the settled ABI and backend executable products. Typed iterators project those entries without collecting
 or cloning them; `PullSession` has no artifact mirrors or mirror invalidation.
 `BackendProgram` owns a private entry key and persistent ordered inventories of
 shared members. Semantic key comparison supplies lookup and order; subtree
@@ -1586,7 +1586,7 @@ Backend-facing product work has one hard rule after
 requested product.
 
 - `MaterializedExecutable(E)` may consume only settled local semantic facts for
-  `E`, `RuntimeDemand(E)`, and the transport facts of `E`.
+  `E`, `RuntimeDemand(E)`, and the transport facts owning each selected position.
 - `ExecutableEffects(E)` may consume only `MaterializedExecutable(E)` and the
   exact `ExecutableEffects(callee)` products its local symbolic call edges name.
 - `AbiExecutable(E)` may consume only `MaterializedExecutable(E)`,
