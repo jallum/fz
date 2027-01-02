@@ -2301,18 +2301,18 @@ impl Types {
     /// equation graph can lead back to itself, and the walk visits each tail
     /// once.
     fn fold_tail(&mut self, elem: Ty, tail: Ty) -> (Ty, Ty) {
-        self.fold_tail_read_by(elem, tail, None, &mut |_, tail| tail)
+        self.fold_tail_read_by(elem, tail, None, &mut |_, _| None)
     }
 
     /// [`Self::fold_tail`] where each tail is read through `read`: the type
     /// whose lists and terminator stand for it. A binder that is still a
-    /// variable is read as the type its equation gives it.
+    /// variable can be read directly from its equation descriptor.
     fn fold_tail_read_by(
         &mut self,
         elem: Ty,
         tail: Ty,
         prior: Option<(Ty, Ty)>,
-        read: &mut dyn FnMut(&mut Self, Ty) -> Ty,
+        read: &mut dyn FnMut(&Self, Ty) -> Option<Descr>,
     ) -> (Ty, Ty) {
         let mut elems = vec![elem];
         let mut ends = Vec::new();
@@ -2323,18 +2323,20 @@ impl Types {
                 continue;
             }
             seen.push(t);
-            let t = read(self, t);
-            let (tail_elem, tail_last) = {
-                let cx = self.ctx();
-                let d = cx.descr(&t);
-                if d.lists.is_empty() {
-                    ends.push(t);
-                    continue;
-                }
-                (list_element_type(cx, d), split::list_endings(cx, d))
-            };
+            let equation = read(self, t);
+            let cx = self.ctx();
+            let d = equation.as_ref().unwrap_or_else(|| cx.descr(&t));
+            if d.lists.is_empty() {
+                ends.push(equation.map_or(t, |d| self.intern(d)));
+                continue;
+            }
+            let tail_elem = list_element_type(cx, d);
+            let tail_last = split::list_endings(cx, d);
             elems.push(self.intern(tail_elem));
-            ends.push(self.terminator(t));
+            ends.push(match equation {
+                Some(d) => self.intern(Self::terminator_descr(d)),
+                None => self.terminator(t),
+            });
             todo.push(self.intern(tail_last));
         }
         let join = |types: &mut Self, mut tys: Vec<Ty>, prior: Option<Ty>| {
@@ -2388,14 +2390,17 @@ impl Types {
         if lists_end {
             return ty;
         }
+        self.intern(Self::terminator_descr(d.clone()))
+    }
+
+    fn terminator_descr(mut d: Descr) -> Descr {
         let holds_empty = d.lists.iter().any(emptiness::clause_holds_empty);
-        let mut d = d.clone();
         d.lists = if holds_empty {
             vec![Conj::pos_of(ListSig::empty())]
         } else {
             Vec::new()
         };
-        self.intern(d)
+        d
     }
 
     pub fn map(&mut self, fields: &[(MapKey, Ty)]) -> Ty {
@@ -7220,3 +7225,6 @@ pub struct LaneUnion {
     pub variants: Rc<[LaneVariant]>,
     pub fields: Box<[Ty]>,
 }
+
+#[cfg(test)]
+mod recursive_closure_test;
