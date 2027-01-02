@@ -1,0 +1,55 @@
+#---
+# purpose: "code a module body runs calls what the module imports, and never the module's own definition of the same name and arity, written above it or below: in an attribute, a statement, a capture, an interpolation, a struct default, an unquote, a macro call among the items, and an implementation"
+# oracle: self
+# oracle.stamp: 0834f85d3013f6f3
+#---
+defmodule Tools do
+  defmacro twice(x), do: quote(do: unquote(x) * 2)
+
+  defmacro make(name) do
+    quote do
+      def unquote(name)(), do: :made
+    end
+  end
+end
+
+defmodule Counter do
+  import Tools
+
+  def length(_), do: :mine
+  defmacro twice(x), do: {:mine, x}
+  defmacro make(name), do: {:mine, name}
+  def if(a, b), do: {a, b}
+
+  @above length([1, 2])
+  @below to_string(1)
+  @captured Enum.map([1, 2], &to_string/1)
+  @closed Enum.map([3], fn n -> to_string(n) end)
+  @joined "n#{4}"
+  @macro twice(4)
+  @form if(true, do: :kernel)
+  IO.inspect(length([1, 2, 3]))
+  make(:made)
+  defstruct size: length([1])
+
+  def to_string(_), do: :mine
+  def unquote(:"size_#{length([1])}")(), do: unquote(length([1, 2]))
+
+  def all(), do: {@above, @below, @captured, @closed, @joined, @macro, @form}
+end
+
+defimpl String.Chars, for: Map do
+  @one to_string(1)
+  def to_string(_), do: "map " <> @one
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(Counter.all())
+    IO.inspect({Counter.made(), Counter.size_1(), %Counter{}})
+    IO.inspect({Counter.length([]), Counter.to_string(1)})
+    IO.puts(to_string(%{}))
+  end
+end
+
+Main.main()

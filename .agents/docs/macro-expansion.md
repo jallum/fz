@@ -40,7 +40,8 @@ yet, and `item_macro_invocation` refuses the call with
 `macro/own-module-item-call` at the call's span. Elixir draws the same line and
 reports the call as an undefined function. The macro belongs in another module
 the body imports; a function body of the defining module may call it, because
-by then the module is compiled.
+by then the module is compiled. When the body imports a macro of the same name
+and arity, the call is the import's ([modules.md](modules.md)).
 
 **Ordinary function-body macros expand only when the function is demanded.**
 `ScopeCode` publishes raw `FunctionSource(function)` facts without walking

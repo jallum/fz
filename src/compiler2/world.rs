@@ -55,7 +55,7 @@ use super::module_interface::{
     ModuleReferenceExpectationMap, ReferencingCall,
 };
 use super::namespace::{
-    BareCallable, CallableOrigin, ENCLOSING_MODULE, ImportOf, Namespace, NamespaceStore, NamespaceSymbol, Rival,
+    BareCallable, CallableOrigin, ENCLOSING_MODULE, ImportOf, Met, Namespace, NamespaceStore, NamespaceSymbol, Rival,
 };
 use super::protocol::{
     ProtocolCallback, ProtocolCallbackImpl, ProtocolCallbackMap, ProtocolDispatch, ProtocolDispatchArm,
@@ -2834,6 +2834,15 @@ impl World {
         self.namespaces.bind_required_module(head, module)
     }
 
+    /// The scope of code the body of `module` runs at `head`. Code outside any
+    /// module runs in order, so what is defined above it exists.
+    pub(crate) fn module_body_scope(&mut self, head: Namespace, module: ModuleId) -> Namespace {
+        if module.is_global() {
+            return head;
+        }
+        self.namespaces.in_body_of(head, module)
+    }
+
     pub(crate) fn bind_quoted_alias(
         &mut self,
         head: Namespace,
@@ -3501,27 +3510,32 @@ impl World {
     /// `Kernel`'s own forms have no function for a binding to name, so a
     /// module's function the scope reaches is set against `Kernel`'s table
     /// when no binding is an import of it.
+    ///
+    /// Code a module body runs calls what the module imports: the module's own
+    /// definitions do not exist yet, so one is reached only for the caller to
+    /// refuse, when no import has the name.
     pub(crate) fn lookup_bare_callable(&mut self, head: Namespace, name: &str, arity: usize) -> Option<BareCallable> {
         let kernel = self.kernel_module();
         let mut exact = ExactBindings::default();
-        let (best, kernel_import) = self
-            .namespaces
-            .lookup_best_matching(head, name, kernel, |symbol, from| {
-                let (NamespaceSymbol::Function(function)
-                | NamespaceSymbol::Macro(function)
-                | NamespaceSymbol::Callable(function)) = symbol
-                else {
-                    return None;
-                };
-                let score =
-                    callable_match_score(self.function_arity(*function), self.function_variadic(*function), arity)?;
-                if score == CallableMatchScore::Exact {
-                    exact.note(symbol, from);
-                }
-                Some(score)
-            });
-        let (reached, imported_from) = best?;
-        let reached = reached.clone();
+        let (best, kernel_import) = self.namespaces.lookup_best_matching(head, name, kernel, |met| {
+            let (NamespaceSymbol::Function(function)
+            | NamespaceSymbol::Macro(function)
+            | NamespaceSymbol::Callable(function)) = met.symbol
+            else {
+                return None;
+            };
+            let exists = !self.is_yet_to_be_defined(met);
+            let score = callable_match_score(self.function_arity(*function), self.function_variadic(*function), arity)?;
+            if exists && score == CallableMatchScore::Exact {
+                exact.note(met.symbol, met.imported_from);
+            }
+            Some((exists, score))
+        });
+        let met = best?;
+        if self.is_yet_to_be_defined(met) && kernel_form_importer(kernel, name, arity, &kernel_import).is_some() {
+            return None;
+        }
+        let (reached, imported_from) = (met.symbol.clone(), met.imported_from);
         let rival = match imported_from {
             Some(_) => exact.function.map(Rival::LocalDefinition),
             None => self.import_naming_too(&reached, &exact, || {
@@ -3533,6 +3547,21 @@ impl World {
             imported_from,
             rival,
         })
+    }
+
+    /// Whether `met` binds a definition of the module whose body is running the
+    /// code that looks it up.
+    fn is_yet_to_be_defined(&self, met: Met) -> bool {
+        match (met.symbol, met.imported_from, met.in_body_of) {
+            (
+                NamespaceSymbol::Function(function)
+                | NamespaceSymbol::Macro(function)
+                | NamespaceSymbol::Callable(function),
+                None,
+                Some(module),
+            ) => self.function_module(*function) == module,
+            _ => false,
+        }
     }
 
     /// The module whose import names the bare name too, when `reached` is a
@@ -3655,12 +3684,15 @@ impl World {
     pub(crate) fn callable_origins(&mut self, head: Namespace, name: &str) -> BTreeMap<usize, Vec<CallableOrigin>> {
         let kernel = self.kernel_module();
         let mut origins: BTreeMap<usize, Vec<CallableOrigin>> = BTreeMap::new();
-        let kernel_import = self.namespaces.bindings_of(head, name, kernel, |symbol, from| {
+        let kernel_import = self.namespaces.bindings_of(head, name, kernel, |met| {
             if let NamespaceSymbol::Function(function)
             | NamespaceSymbol::Macro(function)
-            | NamespaceSymbol::Callable(function) = symbol
+            | NamespaceSymbol::Callable(function) = met.symbol
+                && !self.is_yet_to_be_defined(met)
             {
-                let origin = from.map_or(CallableOrigin::Local(*function), CallableOrigin::Imported);
+                let origin = met
+                    .imported_from
+                    .map_or(CallableOrigin::Local(*function), CallableOrigin::Imported);
                 origins.entry(self.function_arity(*function)).or_default().push(origin);
             }
         });
@@ -3816,7 +3848,7 @@ impl World {
     pub(crate) fn min_variadic_arity(&mut self, head: Namespace, name: &str) -> Option<usize> {
         let kernel = self.kernel_module();
         self.namespaces
-            .lookup_best_matching(head, name, kernel, |symbol, _| match symbol {
+            .lookup_best_matching(head, name, kernel, |met| match met.symbol {
                 NamespaceSymbol::Function(function) | NamespaceSymbol::Macro(function)
                     if self.function_variadic(*function) =>
                 {
@@ -3825,7 +3857,7 @@ impl World {
                 _ => None,
             })
             .0
-            .map(|(symbol, _)| match symbol {
+            .map(|met| match met.symbol {
                 NamespaceSymbol::Function(function) | NamespaceSymbol::Macro(function) => {
                     self.function_arity(*function)
                 }

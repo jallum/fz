@@ -1133,7 +1133,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     }
 
     fn apply_item_macro_call(&mut self, macro_call: &MacroCallForm) -> Result<Option<JobEffects>, FatalError> {
-        let scope = ScopeSnapshot::module(self.current_module, self.namespace);
+        let namespace = self.world.module_body_scope(self.namespace, self.current_module);
+        let scope = ScopeSnapshot::module(self.current_module, namespace);
         let surface = match expand_item_macro_fragment(self, macro_call, scope, self.item_macro_depth)? {
             ExpandedScopeFragment::Complete(surface) => surface,
             ExpandedScopeFragment::NotAMacro => {
@@ -1672,8 +1673,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             variadic: false,
             span,
         };
-        let publication = self.define_source_function(self.namespace, &function);
-        let scope = ScopeSnapshot::module(self.current_module, self.namespace);
+        let namespace = self.world.module_body_scope(self.namespace, self.current_module);
+        let publication = self.define_source_function(namespace, &function);
+        let scope = ScopeSnapshot::module(self.current_module, namespace);
         let owner = expr.clone();
         let invocation = evaluator.invocation;
         let reads_before = self.reads.len();
