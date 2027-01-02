@@ -608,15 +608,16 @@ impl<'a> Lexer<'a> {
 
     /// The name at the cursor in its NFC spelling, which is how Elixir spells
     /// every unquoted name, with the micro sign folded into Greek small mu. The
-    /// name ends after its first `?` or `!`. Spans keep the source text as
-    /// written. A name mixing scripts is rejected.
+    /// name ends after its first `?` or `!`. It runs through any `@`, which an
+    /// atom or a keyword key may hold and no other word may. Spans keep the
+    /// source text as written. A name mixing scripts is rejected.
     fn read_ident(&mut self) -> Result<String, LexError> {
         let start = self.pos;
         let first = self
             .char_at(start)
             .expect("a name is only read where a character was peeked");
         self.pos += first.len_utf8();
-        while let Some(c) = self.char_at(self.pos).filter(|c| is_word_continue(*c)) {
+        while let Some(c) = self.char_at(self.pos).filter(|c| is_word_continue(*c) || *c == '@') {
             self.pos += c.len_utf8();
         }
         if self.char_at(self.pos).is_some_and(is_name_mark) {
@@ -641,6 +642,7 @@ impl<'a> Lexer<'a> {
         if !is_variable_start(first) {
             return Err(self.unexpected_character(start));
         }
+        self.reject_at_sign(&name, start)?;
         let tok = if first.is_ascii_uppercase() {
             Tok::Upper(name)
         } else {
@@ -650,6 +652,21 @@ impl<'a> Lexer<'a> {
             self.reject_invalid_alias(alias, start)?;
         }
         Ok(tok)
+    }
+
+    fn reject_at_sign(&self, name: &str, start: usize) -> Result<(), LexError> {
+        if !name.contains('@') {
+            return Ok(());
+        }
+        let kind = if name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            "alias"
+        } else {
+            "identifier"
+        };
+        Err(LexError {
+            msg: format!("invalid character \"@\" (code point U+0040) in {kind}: {name}"),
+            span: self.span_from(start),
+        })
     }
 
     /// The error names the first character an alias may not hold.

@@ -1403,6 +1403,37 @@ fn a_second_mark_is_not_part_of_the_name() {
     assert!(lex_kinds("a!?").is_err());
 }
 
+#[test]
+fn an_atom_and_a_keyword_key_may_hold_an_at_sign() {
+    for name in ["nonode@nohost", "a@", "a@@b", "_@x", "A@b", "a@b?", "é@b"] {
+        assert_eq!(kinds_of(&format!(":{name}")), vec![Tok::Atom(name.into())]);
+        assert_eq!(
+            kinds_of(&format!("{name}: 1")),
+            vec![Tok::KwKey(name.into()), Tok::Int(1)]
+        );
+    }
+}
+
+#[test]
+fn a_name_that_is_no_atom_cannot_hold_an_at_sign() {
+    for (source, kind) in [("a@b", "identifier"), ("do@b", "identifier"), ("A@b", "alias")] {
+        let error = lex_kinds(source).expect_err("only an atom may hold an `@`");
+        assert_eq!(
+            error.msg,
+            format!("invalid character \"@\" (code point U+0040) in {kind}: {source}")
+        );
+        assert_eq!((error.span.start, error.span.end), (0, source.len() as u32));
+    }
+}
+
+#[test]
+fn an_at_sign_after_an_operator_begins_an_attribute() {
+    assert_eq!(
+        kinds_of("a+@b"),
+        vec![Tok::Ident("a".into()), Tok::Plus, Tok::At, Tok::Ident("b".into())]
+    );
+}
+
 /// An atom ends at its first mark too, as in Elixir where `:a?b` is `:a?` and `b`.
 #[test]
 fn an_atom_ends_at_its_first_mark() {
