@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::{Expr, Pattern, Spanned};
+use crate::ast::{BinOp, Expr, Pattern, Spanned, UnOp, Var};
 use crate::compiler2::dispatch::SourcePatternResolver;
 use crate::compiler2::{Namespace, Ty, Types, World};
 use crate::dispatch_matrix::pattern::{
@@ -20,8 +20,9 @@ fn row(patterns: Vec<Pattern>, body_id: PatternBodyId) -> PatternRow<Ty> {
     }
 }
 
+/// A row whose guard only the running program can answer.
 fn row_with_guard(patterns: Vec<Pattern>, body_id: PatternBodyId) -> PatternRow<Ty> {
-    row_with_guard_expr(patterns, body_id, Expr::Bool(true))
+    row_with_guard_expr(patterns, body_id, Expr::Var(Var::user("flag")))
 }
 
 fn row_with_guard_expr(patterns: Vec<Pattern>, body_id: PatternBodyId, guard: Expr) -> PatternRow<Ty> {
@@ -103,7 +104,14 @@ fn a_plan_over_a_subset_of_rows_finds_each_body_by_its_id() {
 fn a_redundant_row_with_sparse_body_ids_is_named_by_its_position() {
     let patterns = SourcePatternRows::lexical(1, vec![row(vec![Pattern::Wildcard], 4), row(vec![Pattern::Int(42)], 9)]);
 
-    assert_eq!(redundant_rows(&patterns), vec![RedundantRow { row: 1, covered_by: 0 }]);
+    assert_eq!(
+        redundant_rows(&patterns),
+        vec![RedundantRow {
+            row: 1,
+            covered_by: 0,
+            cover_always_matches: true
+        }]
+    );
 }
 
 fn miss_row(pattern: Pattern) -> PatternRow<Ty> {
@@ -184,7 +192,14 @@ fn neither_a_miss_row_nor_the_row_behind_it_is_redundant() {
 fn a_miss_row_may_be_the_row_that_covers_a_redundant_one() {
     let patterns = SourcePatternRows::lexical(1, vec![miss_row(Pattern::Wildcard), row(vec![Pattern::Int(42)], 0)]);
 
-    assert_eq!(redundant_rows(&patterns), vec![RedundantRow { row: 1, covered_by: 0 }]);
+    assert_eq!(
+        redundant_rows(&patterns),
+        vec![RedundantRow {
+            row: 1,
+            covered_by: 0,
+            cover_always_matches: true
+        }]
+    );
 }
 
 #[test]
@@ -192,7 +207,14 @@ fn unreachable_row_after_wildcard_detected() {
     let patterns = SourcePatternRows::lexical(1, vec![row(vec![Pattern::Wildcard], 0), row(vec![Pattern::Int(42)], 1)]);
 
     let redundant = redundant_rows(&patterns);
-    assert_eq!(redundant, vec![RedundantRow { row: 1, covered_by: 0 }]);
+    assert_eq!(
+        redundant,
+        vec![RedundantRow {
+            row: 1,
+            covered_by: 0,
+            cover_always_matches: true
+        }]
+    );
 }
 
 #[test]
@@ -209,6 +231,10 @@ fn duplicate_literal_rows_are_unreachable() {
         ],
     );
 
+    assert!(
+        !redundant_rows(&floats)[0].cover_always_matches,
+        "the first 1.5 takes only what the second would"
+    );
     assert_eq!(redundant_positions(&floats), vec![1]);
     assert_eq!(redundant_positions(&binaries), vec![1]);
 }
@@ -244,7 +270,15 @@ fn a_repeated_clause_is_redundant_past_a_clause_between() {
             .map(|(pattern, body)| row(vec![pattern], body))
             .collect();
         let found = redundant_rows(&SourcePatternRows::lexical(1, rows));
-        assert_eq!(found, vec![RedundantRow { row: 2, covered_by: 0 }], "{shown}");
+        assert_eq!(
+            found,
+            vec![RedundantRow {
+                row: 2,
+                covered_by: 0,
+                cover_always_matches: false
+            }],
+            "{shown}"
+        );
     }
 }
 
@@ -312,6 +346,56 @@ fn unguarded_wildcard_still_dominates_after_guarded_row() {
     assert_eq!(redundant_rows(&patterns)[0].covered_by, 1);
 }
 
+fn either(left: Expr, right: Expr) -> Expr {
+    Expr::BinOp(BinOp::Or, Box::new(sp(left)), Box::new(sp(right)))
+}
+
+/// A guard made of constants has one answer, so a clause whose guard is
+/// `true` takes every value its patterns match, as it would with no guard.
+#[test]
+fn a_row_whose_guard_is_always_true_covers_the_rows_behind_it() {
+    let always_true = [
+        Expr::Bool(true),
+        Expr::UnOp(UnOp::Not, Box::new(sp(Expr::Bool(false)))),
+        either(Expr::Bool(true), Expr::Var(Var::user("flag"))),
+    ];
+    for guard in always_true {
+        let shown = format!("{guard:?}");
+        let patterns = SourcePatternRows::lexical(
+            1,
+            vec![
+                row_with_guard_expr(vec![Pattern::Wildcard], 0, guard),
+                row(vec![Pattern::Int(42)], 1),
+            ],
+        );
+        assert_eq!(
+            redundant_rows(&patterns),
+            vec![RedundantRow {
+                row: 1,
+                covered_by: 0,
+                cover_always_matches: true
+            }],
+            "{shown}"
+        );
+    }
+}
+
+/// No earlier row keeps a value from a row whose own guard is `false`, so no
+/// earlier row is named as its cover, and it covers nothing itself.
+#[test]
+fn a_row_that_cannot_match_alone_is_covered_by_no_row_and_covers_none() {
+    let patterns = SourcePatternRows::lexical(
+        1,
+        vec![
+            row(vec![Pattern::Int(1)], 0),
+            row_with_guard_expr(vec![Pattern::Wildcard], 1, Expr::Bool(false)),
+            row(vec![Pattern::Int(2)], 2),
+        ],
+    );
+
+    assert!(redundant_rows(&patterns).is_empty());
+}
+
 #[test]
 fn guarded_row_unreachable_under_unguarded_cover() {
     let patterns = SourcePatternRows::lexical(
@@ -322,7 +406,14 @@ fn guarded_row_unreachable_under_unguarded_cover() {
         ],
     );
 
-    assert_eq!(redundant_rows(&patterns), vec![RedundantRow { row: 1, covered_by: 0 }]);
+    assert_eq!(
+        redundant_rows(&patterns),
+        vec![RedundantRow {
+            row: 1,
+            covered_by: 0,
+            cover_always_matches: true
+        }]
+    );
 }
 
 #[test]

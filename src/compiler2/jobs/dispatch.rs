@@ -193,7 +193,7 @@ pub(super) fn plan_entry_dispatch(
             let covering_span = surface.clauses[redundant.covered_by].span;
             let covering = super::super::source_diagnostics::CoveringClause {
                 line: world.source_map().borrow().locate(covering_span).line,
-                always_matches: source_patterns.rows[redundant.covered_by].always_matches(),
+                always_matches: redundant.cover_always_matches,
             };
             let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
                 surface.clauses[redundant.row].span,

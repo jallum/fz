@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{Expr, Pattern, Spanned, Var};
-use crate::fast_hash::HashSet;
 use crate::source::Span;
 use std::hash::Hash;
 
@@ -28,28 +27,6 @@ impl<TypeHandle> PatternRow<TypeHandle> {
             RowTarget::Body(body) => Some(body),
             RowTarget::Miss => None,
         }
-    }
-
-    /// Whether the row matches whatever it is given: it has no guard and asks
-    /// nothing of its inputs.
-    pub(crate) fn always_matches(&self) -> bool {
-        let mut bound = HashSet::default();
-        self.guard.is_none()
-            && self
-                .patterns
-                .iter()
-                .all(|pattern| asks_nothing(&pattern.node, &mut bound))
-    }
-}
-
-/// Whether `pattern` matches every value. A name `bound` already holds asks
-/// that the two values be equal.
-fn asks_nothing<'a>(pattern: &'a Pattern, bound: &mut HashSet<&'a Var>) -> bool {
-    match pattern {
-        Pattern::Wildcard => true,
-        Pattern::Var(var) => bound.insert(var),
-        Pattern::Both(left, right) => asks_nothing(&left.node, bound) && asks_nothing(&right.node, bound),
-        _ => false,
     }
 }
 
@@ -348,6 +325,9 @@ pub(crate) fn direct_bitfield_bindings(pattern: &Pattern) -> Vec<Var> {
 pub(crate) struct RedundantRow {
     pub(crate) row: usize,
     pub(crate) covered_by: usize,
+    /// The covering row matches whatever it is given, and not only what the
+    /// redundant one would.
+    pub(crate) cover_always_matches: bool,
 }
 
 /// Rows whose bodies `plan` proves no path reaches because earlier rows
@@ -373,33 +353,52 @@ pub(crate) fn find_redundant_rows_with_resolver<TypeHandle: Clone + Eq + Hash>(
         .filter_map(|(row, pattern)| Some((row, pattern.body()?)))
         .filter(|(_, body)| !reached.contains(body))
         .filter_map(|(row, body)| {
-            earliest_row_that_already_matches(patterns, row, body, resolver)
-                .map(|covered_by| RedundantRow { row, covered_by })
+            let covered_by = earliest_row_that_already_matches(patterns, row, body, resolver)?;
+            Some(RedundantRow {
+                row,
+                covered_by,
+                cover_always_matches: always_matches(patterns, covered_by, resolver),
+            })
         })
         .collect()
+}
+
+/// Whether `row`, compiled alone, asks nothing.
+fn always_matches<TypeHandle: Clone + Eq + Hash>(
+    patterns: &SourcePatternRows<TypeHandle>,
+    row: usize,
+    resolver: &mut impl super::PatternResolver<TypeHandle>,
+) -> bool {
+    let alone = patterns.rows[row..=row].iter();
+    super::pattern_dispatch_from_rows(patterns.input_count, &patterns.prematch, None, alone, resolver)
+        .expect("an already-compiled row must still compile alone")
+        .graph
+        .test_count()
+        == 0
 }
 
 /// The earliest row before `row` whose coverage, added to whatever precedes
 /// it, already matches everything `row` could reach. Coverage only grows as
 /// earlier rows are added — each one can only intercept values, never
-/// release them back — so the prefixes that leave `body` reachable come before
-/// those that do not, and the first of the rest names the row that completes
-/// its coverage. None when no prefix does: the row can never match on its own.
+/// release them back — so the prefixes that leave `body` reachable are the
+/// shorter ones, and the shortest of the rest ends at the row that completes
+/// its coverage. None when that prefix is empty: the row can never match on
+/// its own.
 fn earliest_row_that_already_matches<TypeHandle: Clone + Eq + Hash>(
     patterns: &SourcePatternRows<TypeHandle>,
     row: usize,
     body: PatternBodyId,
     resolver: &mut impl super::PatternResolver<TypeHandle>,
 ) -> Option<usize> {
-    let prefix_ends = (0..row).collect::<Vec<_>>();
-    let completes_coverage = prefix_ends.partition_point(|&prefix_end| {
-        let candidate = patterns.rows[..=prefix_end].iter().chain([&patterns.rows[row]]);
+    let prefix_lengths = (0..=row).collect::<Vec<_>>();
+    let covering = prefix_lengths.partition_point(|&length| {
+        let candidate = patterns.rows[..length].iter().chain([&patterns.rows[row]]);
         let plan =
             super::pattern_dispatch_from_rows(patterns.input_count, &patterns.prematch, None, candidate, resolver)
                 .expect("a prefix of already-compiled rows must still compile");
         resolver.reachable_bodies(&plan).contains(&body)
     });
-    prefix_ends.get(completes_coverage).copied()
+    prefix_lengths.get(covering)?.checked_sub(1)
 }
 
 #[cfg(test)]
