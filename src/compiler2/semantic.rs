@@ -2718,8 +2718,12 @@ impl<R> CallSiteSummary<R> {
             .any(|target| matches!(target.callee, SelectedCallee::Undefined(_)))
     }
 
+    /// An unresolved receiver or a dispatch with no implementation has no unique target.
     pub fn single_target(&self) -> Option<&CallTargetSummary<R>> {
-        (self.targets.len() == 1).then_some(&self.targets[0])
+        match self.targets.as_slice() {
+            [only] => Some(only),
+            _ => None,
+        }
     }
 
     /// The one compiler-owned activation this callsite resolves to, if it

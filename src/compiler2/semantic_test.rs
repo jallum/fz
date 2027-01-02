@@ -2559,3 +2559,14 @@ fn a_clause_reached_by_several_rows_joins_what_each_gives() {
         assert_eq!(b.join(a), joined, "{b:?} joined with {a:?}");
     }
 }
+
+#[test]
+fn a_call_with_no_targets_has_no_single_or_owned_target() {
+    let summary = CallSiteSummary {
+        targets: Vec::new(),
+        return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
+        last_resort: None,
+    };
+    assert!(summary.single_target().is_none());
+    assert!(summary.single_owned_target().is_none());
+}
