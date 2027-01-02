@@ -5849,60 +5849,58 @@ fn compiler2_macro_executable_runs_quote_unquote_on_the_source_heap() {
         "unquote(source) should splice the grouped source fragment itself, not re-render it",
     );
 
-    let long_doc_text = r#"
-@doc "Removes the first matching left-side item for each item in the right list."
-@spec subtract([a], [a]) :: [a]
-def subtract(left, []), do: left
-def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
+    let long_text_text = r#"
+@spec describe([a]) :: binary
+def describe([]), do: "Removes the first matching left-side item for each item in the right list."
+def describe([_ | rest]), do: describe(rest)
         "#;
-    let long_doc_owner = compiler.submit_code(CodeSubmission {
-        name: Some("long_doc_forwarded.fz".into()),
-        text: long_doc_text.into(),
+    let long_text_owner = compiler.submit_code(CodeSubmission {
+        name: Some("long_text_forwarded.fz".into()),
+        text: long_text_text.into(),
     });
-    let long_doc_version = compiler
+    let long_text_version = compiler
         .world()
-        .source_version(long_doc_owner)
-        .expect("long-doc version");
+        .source_version(long_text_owner)
+        .expect("long-text version");
     let source_map = compiler.world().source_map();
-    let long_doc_source = parse_quoted_program(&source_map.borrow(), long_doc_version, compiler.telemetry())
-        .expect("long-doc quoted parse");
-    let long_doc_items = long_doc_source.cursor().list_items().expect("long-doc items");
-    let long_doc_group =
-        long_doc_source.interned_list_subroot(&long_doc_items.iter().map(|item| item.root()).collect::<Vec<_>>());
-    let long_doc_caller = long_doc_group.builder().map(&[]);
-    let forwarded_long_doc = compiler
+    let long_text_source = parse_quoted_program(&source_map.borrow(), long_text_version, compiler.telemetry())
+        .expect("long-text quoted parse");
+    let long_text_items = long_text_source.cursor().list_items().expect("long-text items");
+    let long_text_group =
+        long_text_source.interned_list_subroot(&long_text_items.iter().map(|item| item.root()).collect::<Vec<_>>());
+    let long_text_caller = long_text_group.builder().map(&[]);
+    let forwarded_long_text = compiler
         .run_macro_on_source(
             forward_define,
-            &long_doc_group,
-            long_doc_caller,
-            &[long_doc_group.root()],
+            &long_text_group,
+            long_text_caller,
+            &[long_text_group.root()],
         )
-        .expect("macro should forward long-doc grouped source")
+        .expect("macro should forward long-text grouped source")
         .root;
-    let forwarded_long_doc_node = forwarded_long_doc
+    let forwarded_long_text_node = forwarded_long_text
         .cursor()
         .trusted_ast_node()
-        .expect("forwarded long-doc cursor")
-        .expect("forwarded long-doc AST node");
-    let forwarded_long_doc_args = forwarded_long_doc_node
+        .expect("forwarded long-text cursor")
+        .expect("forwarded long-text AST node");
+    let forwarded_long_text_args = forwarded_long_text_node
         .tail
         .list_items()
-        .expect("forwarded long-doc args");
+        .expect("forwarded long-text args");
     assert_eq!(
-        forwarded_long_doc_args[0].root(),
-        long_doc_group.root(),
+        forwarded_long_text_args[0].root(),
+        long_text_group.root(),
         "unquote(source) should preserve binview-backed grouped source fragments by identity too",
     );
-    let forwarded_group = long_doc_group.subroot(forwarded_long_doc_args[0].root());
+    let forwarded_group = long_text_group.subroot(forwarded_long_text_args[0].root());
     crate::compiler2::quoted_function::derive_function_surface(&forwarded_group, &source_map.borrow())
-        .expect("forwarded long-doc grouped source should still decode");
+        .expect("forwarded long-text grouped source should still decode");
 
     let module_text = r#"
 defmodule M do
-  @doc "Removes the first matching left-side item for each item in the right list."
-  @spec subtract([a], [a]) :: [a]
-  def subtract(left, []), do: left
-  def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
+  @spec describe([a]) :: binary
+  def describe([]), do: "Removes the first matching left-side item for each item in the right list."
+  def describe([_ | rest]), do: describe(rest)
 end
         "#;
     let module_owner = compiler.submit_code(CodeSubmission {
@@ -5968,7 +5966,7 @@ end
         other => panic!("expected grouped function macro call, got {other:?}"),
     };
     crate::compiler2::quoted_function::derive_function_surface(&function.source, &source_map.borrow())
-        .expect("whole-module forwarding should preserve nested binview-backed @doc payloads too");
+        .expect("whole-module forwarding should preserve nested binview-backed strings too");
 }
 
 #[test]

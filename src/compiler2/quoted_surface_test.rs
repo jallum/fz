@@ -1,6 +1,6 @@
 use super::quoted_surface::{
-    ProtocolForm, ScopeForm, definition_name_span, read_compiler_fragment_surface, read_module_body_surface,
-    read_protocol_body_surface, read_protocol_impl_body_surface, read_scope_surface,
+    ProtocolForm, ScopeForm, definition_name_span, read_compiler_fragment_surface, read_protocol_body_surface,
+    read_protocol_impl_body_surface, read_scope_surface,
 };
 use super::{CodeMap, parse_quoted_program};
 use crate::ast::Attribute;
@@ -20,7 +20,6 @@ fn parse_code(code: &CodeMap, owner: super::SourceOwner, tel: &ConfiguredTelemet
 fn compiler2_quoted_surface_groups_def_and_derives_defp_privacy_and_bare_arity() {
     let tel = ConfiguredTelemetry::new();
     let source = concat!(
-        "@doc \"identity\"\n",
         "@spec alpha(integer) :: integer\n",
         "def alpha(0), do: 0\n",
         "def alpha(x), do: x\n",
@@ -365,7 +364,7 @@ fn compiler2_quoted_surface_groups_multiclause_functions_into_one_logical_form()
 #[test]
 fn compiler2_quoted_surface_keeps_attached_function_attrs_inside_grouped_source() {
     let tel = ConfiguredTelemetry::new();
-    let source = "@doc \"alpha\"\n@spec alpha(integer) :: integer\ndef alpha(x), do: x\n";
+    let source = "@spec alpha(integer) :: integer\ndef alpha(x), do: x\n";
     let mut code = CodeMap::new();
     let source_owner = code.define(Some("surface.fz".to_string()), source.to_string());
     let root = parse_code(&code, source_owner, &tel);
@@ -377,21 +376,11 @@ fn compiler2_quoted_surface_keeps_attached_function_attrs_inside_grouped_source(
             let items = form.source.cursor().list_items().expect("grouped source items");
             assert_eq!(
                 items.len(),
-                3,
+                2,
                 "source mode should keep attrs attached to the grouped macro-call source"
             );
             assert_eq!(
                 items[0]
-                    .trusted_ast_node()
-                    .expect("doc cursor")
-                    .expect("doc node")
-                    .head
-                    .atom_name()
-                    .expect("doc head"),
-                "@doc"
-            );
-            assert_eq!(
-                items[1]
                     .trusted_ast_node()
                     .expect("spec cursor")
                     .expect("spec node")
@@ -401,7 +390,7 @@ fn compiler2_quoted_surface_keeps_attached_function_attrs_inside_grouped_source(
                 "@spec"
             );
             assert_eq!(
-                items[2]
+                items[1]
                     .trusted_ast_node()
                     .expect("def cursor")
                     .expect("def node")
@@ -427,21 +416,11 @@ fn compiler2_quoted_surface_keeps_attached_function_attrs_inside_grouped_source(
                 .expect("grouped function source items");
             assert_eq!(
                 items.len(),
-                3,
+                2,
                 "grouped function source should carry attrs plus the clause"
             );
             assert_eq!(
                 items[0]
-                    .trusted_ast_node()
-                    .expect("doc cursor")
-                    .expect("doc node")
-                    .head
-                    .atom_name()
-                    .expect("doc head"),
-                "@doc"
-            );
-            assert_eq!(
-                items[1]
                     .trusted_ast_node()
                     .expect("spec cursor")
                     .expect("spec node")
@@ -451,7 +430,7 @@ fn compiler2_quoted_surface_keeps_attached_function_attrs_inside_grouped_source(
                 "@spec"
             );
             assert_eq!(
-                items[2]
+                items[1]
                     .trusted_ast_node()
                     .expect("def cursor")
                     .expect("def node")
@@ -466,37 +445,42 @@ fn compiler2_quoted_surface_keeps_attached_function_attrs_inside_grouped_source(
 }
 
 #[test]
-fn compiler2_quoted_surface_keeps_long_doc_payloads_inside_nested_module_function_groups() {
+fn a_doc_is_an_attribute_of_its_module_and_no_part_of_the_function_below_it() {
     let tel = ConfiguredTelemetry::new();
-    let source = r#"
-defmodule M do
-  @doc "Removes the first matching left-side item for each item in the right list."
-  @spec subtract([a], [a]) :: [a]
-  def subtract(left, []), do: left
-  def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
-end
-"#;
+    let source = concat!(
+        "def zero(x), do: x\n",
+        "@doc \"Removes the first matching left-side item for each item in the right list.\"\n",
+        "@spec alpha(integer) :: integer\n",
+        "def alpha(x), do: x\n",
+    );
     let mut code = CodeMap::new();
-    let source_owner = code.define(Some("nested_long_doc.fz".to_string()), source.to_string());
+    let source_owner = code.define(Some("doc.fz".to_string()), source.to_string());
     let root = parse_code(&code, source_owner, &tel);
 
-    let outer = read_compiler_fragment_surface(&root, &code.source_map().borrow()).expect("outer fragment surface");
-    let ScopeForm::Module(module) = &outer.forms[0] else {
-        panic!("expected defmodule fragment");
+    let surface = read_compiler_fragment_surface(&root, &code.source_map().borrow()).expect("compiler fragment");
+    let [
+        ScopeForm::Function(zero),
+        ScopeForm::Attribute(doc),
+        ScopeForm::Function(alpha),
+    ] = surface.forms.as_slice()
+    else {
+        panic!("the doc stands where it is written, got {:?}", surface.forms);
     };
-    let body = read_module_body_surface(module, &code.source_map().borrow()).expect("nested module body surface");
-    let ScopeForm::MacroCall(function) = &body.forms[0] else {
-        panic!("expected grouped function macro call inside nested module body");
-    };
-
-    derive_function_surface(&function.source, &code.source_map().borrow())
-        .expect("nested grouped function source should still decode long binview-backed @doc payloads");
+    assert_eq!(
+        (zero.name.as_str(), doc.name.as_str(), alpha.name.as_str()),
+        ("zero", "doc", "alpha")
+    );
+    assert_eq!(
+        doc.value.cursor().raw_bytes().expect("doc text"),
+        b"Removes the first matching left-side item for each item in the right list."
+    );
+    assert_eq!(alpha.item_count().expect("alpha's items"), 2, "its spec and its clause");
 }
 
 #[test]
 fn compiler2_quoted_surface_reads_protocol_impl_callbacks_through_grouped_source() {
     let tel = ConfiguredTelemetry::new();
-    let source = "defimpl String.Chars, for: Box do\n  @doc \"box\"\n  def to_string(%Box{value: 0}), do: \"zero\"\n  def to_string(%Box{value: value}), do: value\nend\n";
+    let source = "defimpl String.Chars, for: Box do\n  @spec to_string(any) :: binary\n  def to_string(%Box{value: 0}), do: \"zero\"\n  def to_string(%Box{value: value}), do: value\nend\n";
     let mut code = CodeMap::new();
     let source_owner = code.define(Some("surface.fz".to_string()), source.to_string());
     let root = parse_code(&code, source_owner, &tel);
@@ -572,39 +556,29 @@ fn compiler2_quoted_surface_rejects_a_trailing_dangling_spec() {
 }
 
 #[test]
-fn compiler2_quoted_surface_rejects_a_spec_followed_by_a_non_function_form() {
+fn a_spec_attaches_to_the_next_function_past_whatever_code_stands_between_them() {
     let tel = ConfiguredTelemetry::new();
-    let source = "@spec alpha(integer) :: integer\nalias Utf8, as: U\ndef alpha(x), do: x\n";
-    let mut code = CodeMap::new();
-    let source_owner = code.define(Some("dangling_mid.fz".to_string()), source.to_string());
-    let root = parse_code(&code, source_owner, &tel);
+    for between in [
+        "alias Utf8, as: U",
+        "@doc \"adds one\"",
+        "@limit 3",
+        "IO.puts(1)",
+        "@limit",
+        "1",
+        "x",
+    ] {
+        let source = format!("@spec alpha(integer) :: integer\n{between}\ndef alpha(x), do: x\n");
+        let mut code = CodeMap::new();
+        let source_owner = code.define(Some("spec_past_code.fz".to_string()), source);
+        let root = parse_code(&code, source_owner, &tel);
 
-    read_scope_surface(&root, &code.source_map().borrow())
-        .expect_err("an interposed non-function form orphans the pending @spec");
-}
-
-#[test]
-fn compiler2_quoted_surface_attaches_stacked_doc_and_spec_through_scope_attrs() {
-    // The happy paths stay happy: stacked @doc/@spec attach to the next
-    // function group, and intervening NON-function attrs (@moduledoc) do
-    // not orphan them. The `@moduledoc` is a form of its own.
-    let tel = ConfiguredTelemetry::new();
-    let source = concat!(
-        "@doc \"adds one\"\n",
-        "@moduledoc \"m\"\n",
-        "@spec alpha(integer) :: integer\n",
-        "def alpha(x), do: x\n",
-    );
-    let mut code = CodeMap::new();
-    let source_owner = code.define(Some("stacked.fz".to_string()), source.to_string());
-    let root = parse_code(&code, source_owner, &tel);
-
-    let surface = read_scope_surface(&root, &code.source_map().borrow()).expect("stacked attrs attach to the group");
-    assert_eq!(
-        surface.forms.len(),
-        2,
-        "the moduledoc is one form and one logical function form carries the attached attrs",
-    );
+        let surface = read_compiler_fragment_surface(&root, &code.source_map().borrow())
+            .unwrap_or_else(|error| panic!("`{between}` between a spec and its function: {error}"));
+        let [_, ScopeForm::Function(alpha)] = surface.forms.as_slice() else {
+            panic!("`{between}` is one form and alpha another, got {:?}", surface.forms);
+        };
+        assert_eq!(alpha.item_count().expect("alpha's items"), 2, "its spec and its clause");
+    }
 }
 
 #[test]
@@ -863,7 +837,7 @@ fn an_alias_whose_first_segment_is_code_is_not_a_written_literal() {
 fn a_definitions_name_span_covers_the_name_and_not_its_parameters_or_guard() {
     let tel = ConfiguredTelemetry::new();
     let source = concat!(
-        "@doc \"next\"\n",
+        "@spec node(integer) :: integer\n",
         "def node(x) when x > 0, do: x + 1\n",
         "def left ++ right, do: {left, right}\n",
     );

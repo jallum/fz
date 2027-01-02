@@ -205,6 +205,23 @@ impl FunctionForm {
         self.clause_items().map(|items| items.len())
     }
 
+    /// How many items the first clause ends after: the `@spec`s above it, and
+    /// itself.
+    pub(crate) fn first_clause_end(&self, sources: &SourceMap) -> Result<usize, QuotedSourceError> {
+        if self.source.cursor().ast_node(sources)?.is_some() {
+            return Ok(1);
+        }
+        let mut specs = 0;
+        for item in self.source.cursor().list_iter() {
+            let node = expect_ast_cursor_node(&item?, "grouped function item", sources)?;
+            if !node.head.atom_name()?.starts_with('@') {
+                break;
+            }
+            specs += 1;
+        }
+        Ok(specs + 1)
+    }
+
     /// The items of the definition: its one clause, or the attributes and
     /// clauses of a group.
     fn clause_items(&self) -> Result<Vec<Stored>, QuotedSourceError> {
@@ -257,8 +274,7 @@ pub struct StructForm {
 /// defines beyond what the head spells out.
 #[derive(Debug, Clone)]
 pub struct FragmentForm {
-    /// The definition, with the `@doc` and `@spec` written above it, as one
-    /// expression.
+    /// The definition, with the `@spec` written above it, as one expression.
     pub source: QuotedSourceRoot,
     /// The function the head names without running anything, when it does.
     pub head: Option<FragmentHead>,
@@ -407,7 +423,7 @@ fn read_surface(
     let mut forms = Vec::new();
     let mut group_order: Vec<FunctionGroupKey> = Vec::new();
     let mut groups: HashMap<FunctionGroupKey, PendingFunctionGroup> = HashMap::default();
-    let mut pending_function_attrs = Vec::new();
+    let mut pending_specs = Vec::new();
     let mut clause_order = ClauseOrder::default();
 
     let mut items = source.cursor().list_iter().peekable();
@@ -415,7 +431,6 @@ fn read_surface(
         let quoted_item = quoted_item?;
         let Some(node) = quoted_item.ast_node(sources)? else {
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-            reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
             let statement = StatementForm {
                 source: source.subroot(quoted_item.root()),
                 span: around,
@@ -433,13 +448,11 @@ fn read_surface(
         };
         if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-            reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
             forms.push(build_form(source.subroot(quoted_item.root()), sources)?);
             continue;
         }
         if let Some(value) = bare_value(&node, sources)? {
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-            reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
             forms.push(ScopeForm::Bare(BareForm {
                 statement: StatementForm {
                     source: source.subroot(quoted_item.root()),
@@ -453,15 +466,10 @@ fn read_surface(
         let head_name = node.head.atom_name()?;
         if head_name.starts_with('@') {
             match head_name.as_str() {
-                "@doc" | "@spec" => pending_function_attrs.push(quoted_item.root()),
+                "@spec" => pending_specs.push(quoted_item.root()),
                 "@type" | "@typep" | "@opaque" | "@callback" | "@macrocallback" => {
                     attrs.push(parse_scope_attr(&quoted_item, sources)?)
                 }
-                "@moduledoc" | "@typedoc" => forms.push(ScopeForm::Attribute(parse_value_attribute(
-                    source,
-                    &quoted_item,
-                    sources,
-                )?)),
                 _ => {
                     flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
                     forms.push(ScopeForm::Attribute(parse_value_attribute(
@@ -477,7 +485,7 @@ fn read_surface(
         match head_name.as_str() {
             head if is_function_definition_head(head) && mentions_unquote(&quoted_item, sources)? => {
                 flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-                let mut item_roots = std::mem::take(&mut pending_function_attrs);
+                let mut item_roots = std::mem::take(&mut pending_specs);
                 item_roots.push(quoted_item.root());
                 forms.push(ScopeForm::Fragment(build_fragment_form(
                     source,
@@ -527,26 +535,25 @@ fn read_surface(
                         })
                     }
                 };
-                entry.item_roots.append(&mut pending_function_attrs);
+                entry.item_roots.append(&mut pending_specs);
                 entry.item_roots.push(quoted_item.root());
             }
             "extern" => {
                 flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-                let mut item_roots = std::mem::take(&mut pending_function_attrs);
+                let mut item_roots = std::mem::take(&mut pending_specs);
                 item_roots.push(quoted_item.root());
                 let grouped = source.interned_list_subroot(&item_roots);
                 forms.push(build_form(grouped, sources)?);
             }
             _ => {
                 flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-                reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
                 forms.push(build_form(source.subroot(quoted_item.root()), sources)?);
             }
         }
     }
 
     flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
-    reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
+    reject_dangling_specs(source, &pending_specs, sources)?;
     Ok(ScopeSurface {
         attrs,
         forms,
@@ -587,13 +594,10 @@ fn read_do_body_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Resul
     read_surface(&body, around, sources)
 }
 
-/// A pending `@doc`/`@spec` attaches to the NEXT function group (or extern).
-/// Reaching a non-function form or the end of scope with attrs still pending
-/// means they attach to nothing — a source-surface error reported here,
-/// where the dangling attribute is visible, instead of degrading into a
-/// confusing unknown-export diagnostic when the described function is rooted
-/// later.
-fn reject_dangling_function_attrs(
+/// A `@spec` attaches to the next function group or extern, whatever code
+/// stands between them. One the scope ends without attaching is an error here,
+/// where it is written.
+fn reject_dangling_specs(
     source: &QuotedSourceRoot,
     pending: &[Stored],
     sources: &SourceMap,
@@ -601,20 +605,11 @@ fn reject_dangling_function_attrs(
     let Some(root) = pending.first() else {
         return Ok(());
     };
-    let attr_root = source.subroot(*root);
-    let head = attr_root
-        .cursor()
-        .ast_node(sources)?
-        .map(|node| node.head.atom_name().map(|name| name.to_string()))
-        .transpose()?
-        .unwrap_or_else(|| "@doc/@spec".to_string());
-    let span = surface_span(&attr_root, sources)?;
+    let span = surface_span(&source.subroot(*root), sources)?;
     Err(QuotedSourceError::user(
         crate::diag::codes::PARSE_DANGLING_FUNCTION_ATTR,
         Some(span),
-        format!(
-            "`{head}` does not attach to any function definition: function attributes must be followed by their function's clauses",
-        ),
+        "`@spec` does not attach to any function definition: no function follows it".to_string(),
     ))
 }
 
@@ -1086,24 +1081,15 @@ pub(crate) fn is_documentation_attribute(name: &str) -> bool {
     matches!(name, "doc" | "moduledoc" | "typedoc")
 }
 
-/// The `@doc` attributes written above a grouped function's clauses, each as
-/// the attribute form it is.
-pub(crate) fn function_doc_attributes(
-    function_source: &QuotedSourceRoot,
+/// Whether running `code` reads the attribute `name`.
+pub(crate) fn reads_attribute(
+    code: &QuotedSourceCursor,
+    name: &str,
     sources: &SourceMap,
-) -> Result<Vec<AttributeForm>, QuotedSourceError> {
-    if function_source.cursor().ast_node(sources)?.is_some() {
-        return Ok(Vec::new());
-    }
-    let mut docs = Vec::new();
-    for item in function_source.cursor().list_iter() {
-        let item = item?;
-        let node = expect_ast_cursor_node(&item, "grouped function item", sources)?;
-        if node.head.atom_name()? == "@doc" {
-            docs.push(parse_value_attribute(function_source, &item, sources)?);
-        }
-    }
-    Ok(docs)
+) -> Result<bool, QuotedSourceError> {
+    visit_running_nodes(code, sources, &mut |node| {
+        Ok(attribute_read_name(node, sources)?.is_some_and(|read| read.as_str() == name))
+    })
 }
 
 /// Whether `value` is what documentation holds, as Elixir's

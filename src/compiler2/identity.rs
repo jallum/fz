@@ -469,9 +469,9 @@ impl ClauseScopes {
             .map_or(self.captured, |(_, namespace)| *namespace)
     }
 
-    /// Whether every item was written in the one namespace.
-    pub(crate) fn is_one(&self) -> bool {
-        self.moves.is_empty()
+    /// The namespaces a later item was written in, past the first one's.
+    pub(crate) fn later(&self) -> impl Iterator<Item = Namespace> {
+        self.moves.iter().map(|(_, namespace)| *namespace)
     }
 }
 

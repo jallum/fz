@@ -70,10 +70,4 @@ impl ScopeSnapshot {
     pub fn captured(self) -> Namespace {
         self.captured
     }
-
-    /// Whether this scope has moved past the one the definition captured, so
-    /// that a name may mean here what lowering cannot read.
-    pub fn is_rebound(self) -> bool {
-        self.captured != self.namespace
-    }
 }

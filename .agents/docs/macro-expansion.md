@@ -965,7 +965,7 @@ One subtle but important lifetime rule lives here:
   at long shared-binary payloads nested inside the source graph
 
 That rule is what keeps forwarded whole-module source fragments with long
-`@doc` payloads readable after macro execution.
+strings readable after macro execution.
 
 That same-heap transport is the central data contract:
 

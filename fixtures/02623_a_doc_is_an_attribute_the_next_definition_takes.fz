@@ -1,0 +1,48 @@
+#---
+# purpose: "@doc is read, built from itself and replaced like any attribute, runs in written order with the code around it, is what the body of the definition below it reads, and is gone after that definition, while a type or a nested module leaves it set; a @spec too reaches its function past other code"
+# oracle: self
+# oracle.stamp: 49166ddaafb691c4
+#---
+defmodule Loud do
+  def text(value) do
+    IO.puts(value)
+    value
+  end
+end
+
+defmodule Main do
+  @doc Loud.text("first")
+  IO.puts("second")
+  def ordered(), do: @doc
+
+  @doc "a"
+  IO.inspect(@doc)
+  @doc @doc <> "b"
+  @type count :: integer
+  defmodule Inner do
+    def one(), do: 1
+  end
+  @spec built() :: binary
+  IO.puts("between a spec and its function")
+  def built(), do: @doc
+
+  @doc "first clause"
+  def clauses(0), do: @doc
+  def clauses(n), do: n
+
+  def split(0), do: 0
+  @doc "the second clause"
+  IO.inspect(@doc)
+  def split(_), do: @doc
+
+  @doc "text"
+  @doc since: "1.0"
+  def with_metadata(), do: @doc
+
+  def main() do
+    IO.inspect({ordered(), built(), clauses(0), clauses(1)})
+    IO.inspect({split(0), split(1), with_metadata(), Main.Inner.one()})
+  end
+end
+
+Main.main()

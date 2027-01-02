@@ -2798,6 +2798,27 @@ impl World {
         self.namespaces.lookup_attribute(head, name).cloned()
     }
 
+    pub(crate) fn unbind_attribute(&mut self, head: Namespace, name: &str) -> Namespace {
+        self.namespaces.unbind(head, name)
+    }
+
+    /// Whether `scope` has moved past the one the definition captured, so that
+    /// a name may mean there what lowering cannot read. Lowering reads no
+    /// attribute: expansion has put the value where the read was.
+    pub(crate) fn is_rebound(&self, scope: ScopeSnapshot) -> bool {
+        !self
+            .namespaces
+            .differ_only_in_attributes(scope.captured(), scope.namespace())
+    }
+
+    /// Whether lowering reads the same meanings wherever a clause of `scopes`
+    /// was written.
+    pub(crate) fn read_as_one(&self, scopes: &super::identity::ClauseScopes) -> bool {
+        scopes
+            .later()
+            .all(|later| self.namespaces.differ_only_in_attributes(scopes.at(0), later))
+    }
+
     /// The named bindings in the chain from `head`, newest first.
     pub(crate) fn namespace_bindings(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol)> {
         self.namespaces.named(head)

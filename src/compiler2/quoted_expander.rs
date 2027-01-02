@@ -385,7 +385,7 @@ pub(crate) trait QuotedExpansionCtx {
                     return Ok(ExpandedValue::Complete(snippet.root()));
                 }
             }
-            if scope.is_rebound()
+            if self.world().is_rebound(scope)
                 && let Some(module_atom) = self.rebound_alias(owner, cursor, &node, scope)?
             {
                 return Ok(ExpandedValue::Complete(module_atom));
@@ -713,7 +713,7 @@ pub(crate) trait QuotedExpansionCtx {
         let Some(function) = scope.function_id() else {
             return Ok(());
         };
-        if !scope.is_rebound() && !matches!(callable.reached, NamespaceSymbol::Macro(_)) {
+        if !self.world().is_rebound(scope) && !matches!(callable.reached, NamespaceSymbol::Macro(_)) {
             return Ok(());
         }
         let user = BareUser {
@@ -961,7 +961,7 @@ pub(crate) trait QuotedExpansionCtx {
         let new_target = if super::quoted_function::is_no_parens_call(&target_node)
             .map_err(|e| read_failed(self.telemetry(), e))?
         {
-            if !scope.is_rebound() {
+            if !self.world().is_rebound(scope) {
                 return Ok(None);
             }
             let Some(dot) = target_node
@@ -1001,7 +1001,7 @@ pub(crate) trait QuotedExpansionCtx {
             )
             .unwrap_or(usize::MAX);
             let imported = self.imported_module(&node.meta, wanted)?;
-            if imported.is_none() && !scope.is_rebound() {
+            if imported.is_none() && !self.world().is_rebound(scope) {
                 return Ok(None);
             }
             let callable = call_node_callable(self.world(), imported, scope, &name, wanted);

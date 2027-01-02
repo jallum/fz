@@ -7,7 +7,7 @@ use crate::fast_hash::{HashMap, HashSet};
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
-use fz_runtime::any_value::Stored;
+use fz_runtime::any_value::{Stored, ValueKind};
 
 use crate::ast::{Attribute, SpecDecl, TypeExprBody, Var};
 use crate::diag::{Diagnostic, codes};
@@ -34,10 +34,9 @@ use super::quoted_expander::{
 use super::quoted_surface::{
     AttributeForm, BareForm, BareValue, CompilerService, CompilerServiceForm, FragmentForm, FunctionForm,
     MacroCallForm, OverridableForm, ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface, StatementForm,
-    StructFields, StructForm, attribute_symbol, defines_a_function, function_doc_attributes,
-    is_documentation_attribute, is_documentation_value, is_written_literal, read_module_body_surface,
-    read_protocol_body_surface, read_protocol_impl_body_surface, read_struct_fields, reserved_source_definition,
-    written_structs,
+    StructFields, StructForm, attribute_symbol, defines_a_function, is_documentation_attribute, is_documentation_value,
+    is_written_literal, read_module_body_surface, read_protocol_body_surface, read_protocol_impl_body_surface,
+    read_struct_fields, reads_attribute, reserved_source_definition, written_structs,
 };
 use super::scope::ScopeSnapshot;
 use super::scope_directives::{ScopeDirective, advance_scope};
@@ -104,6 +103,18 @@ impl FragmentPublicationContext {
             functions_are_new: true,
         }
     }
+}
+
+/// The attribute a definition takes: it documents the next one alone.
+const DOC: &str = "doc";
+
+/// A `@doc` the walk has reached, and no definition after it yet.
+struct PendingDoc {
+    span: Span,
+    /// Whether it holds text, rather than `false` or `nil`.
+    has_text: bool,
+    /// Whether code the module body ran has read it.
+    read: bool,
 }
 
 /// What the walk knows about one function of the module it is walking.
@@ -178,6 +189,7 @@ struct ScopeSession<'world, 'tel, T: crate::telemetry::Telemetry> {
     callables: Vec<ModuleInterfaceCallable>,
     revision_floor: u64,
     struct_form_seen: bool,
+    pending_doc: Option<PendingDoc>,
     /// How many definition-time expressions this walk has evaluated.
     definition_time_evaluations: usize,
     /// The variables the module body has bound so far, each with the code
@@ -591,6 +603,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             callables: Vec::new(),
             revision_floor: 0,
             struct_form_seen: false,
+            pending_doc: None,
             definition_time_evaluations: 0,
             body_bindings: Vec::new(),
             statements: Vec::new(),
@@ -607,6 +620,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         if let Some(blocked) = self.apply_surface_fragment(surface, &context)? {
             return Ok(ScopePublication::Blocked(Box::new(blocked)));
         }
+        self.warn_unattached_doc();
         self.publish_script_main()?;
         self.publish_program_entry()?;
         if let Some(blocked) = self.publish_module_info()? {
@@ -1161,6 +1175,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// bound for what the body runs after it.
     fn apply_statement(&mut self, statement: &StatementForm) -> Result<Option<JobEffects>, FatalError> {
         if self.is_script_scope() {
+            self.note_doc_read(&statement.source)?;
             self.statements.push(statement.clone());
             return Ok(None);
         }
@@ -1326,39 +1341,92 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         }
     }
 
-    /// Binds `@name` to the attribute's value for every definition after it
-    /// in the module, as Elixir's `Module.put_attribute/3` does.
+    /// Binds `@name` to the attribute's value for what follows it in the
+    /// module, as Elixir's `Module.put_attribute/3` does. A keyword list adds
+    /// metadata to the documentation and is no value of the attribute.
     fn apply_attribute(&mut self, attribute: &AttributeForm) -> Result<Option<JobEffects>, FatalError> {
         let value = match self.attribute_value(attribute)? {
             Evaluated::Value(value) => value,
             Evaluated::Blocked(effects) => return Ok(Some(*effects)),
         };
         self.require_documentation_value(attribute, &value)?;
+        let kind = value.cursor().root().value_kind();
+        if is_documentation_attribute(&attribute.name) && kind == ValueKind::LIST {
+            return Ok(None);
+        }
+        if attribute.name == DOC {
+            self.set_doc(PendingDoc {
+                span: attribute.span,
+                has_text: matches!(kind, ValueKind::BITSTRING | ValueKind::BINVIEW),
+                read: false,
+            });
+        }
         self.bind_attribute(&attribute.name, value);
         Ok(None)
+    }
+
+    /// Makes `doc` the one the next definition takes, in place of one that
+    /// waits for it.
+    fn set_doc(&mut self, doc: PendingDoc) {
+        let span = doc.span;
+        let Some(replaced) = self.pending_doc.replace(doc) else {
+            return;
+        };
+        self.namespace = self.world.unbind_attribute(self.namespace, &attribute_symbol(DOC));
+        if !replaced.read {
+            let first_line = self.world.source_map().borrow().locate(replaced.span).line;
+            let warning = super::source_diagnostics::redefined_doc_diagnostic(span, first_line);
+            self.warn(warning);
+        }
+    }
+
+    /// Hands the `@doc` above `function` to it: the walk's scope goes on as if
+    /// the attribute had never been set.
+    fn take_doc(&mut self, function: &FunctionForm) -> Result<(), FatalError> {
+        let Some(doc) = self.pending_doc.take() else {
+            return Ok(());
+        };
+        self.namespace = self.world.unbind_attribute(self.namespace, &attribute_symbol(DOC));
+        if doc.has_text && function.is_private {
+            let source_map = self.world.source_map();
+            let kind = function
+                .kind(&source_map.borrow())
+                .map_err(|error| emit_surface_read_error(self.telemetry, "documented function read failed", &error))?;
+            self.warn(super::source_diagnostics::private_doc_diagnostic(
+                doc.span,
+                &kind,
+                &function.name,
+                function.arity,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Notes that the module body runs `code`, which may read the `@doc` that
+    /// waits for its definition.
+    fn note_doc_read(&mut self, code: &QuotedSourceRoot) -> Result<(), FatalError> {
+        let Some(doc) = self.pending_doc.as_mut().filter(|doc| !doc.read) else {
+            return Ok(());
+        };
+        doc.read = reads_attribute(&code.cursor(), DOC, &self.world.source_map().borrow())
+            .map_err(|error| emit_surface_read_error(self.telemetry, "module body read failed", &error))?;
+        Ok(())
+    }
+
+    fn warn_unattached_doc(&mut self) {
+        if let Some(doc) = self.pending_doc.take().filter(|doc| !doc.read) {
+            self.warn(super::source_diagnostics::unattached_doc_diagnostic(doc.span));
+        }
+    }
+
+    fn warn(&mut self, warning: Diagnostic) {
+        super::drive::ExecutionContext::new(self.world, self.telemetry).emit_warning_once(warning);
     }
 
     fn bind_attribute(&mut self, name: &str, value: QuotedSourceRoot) {
         self.namespace =
             self.world
                 .bind_namespace(self.namespace, attribute_symbol(name), NamespaceSymbol::Splice(value));
-    }
-
-    /// Runs the `@doc` expressions written above a function, in the module as
-    /// the walk has defined it so far, and refuses a value that documents
-    /// nothing.
-    fn evaluate_function_docs(&mut self, function: &FunctionForm) -> Result<Option<JobEffects>, FatalError> {
-        let source_map = self.world.source_map();
-        let docs = function_doc_attributes(&function.source, &source_map.borrow())
-            .map_err(|error| emit_surface_read_error(self.telemetry, "function documentation read failed", &error))?;
-        for doc in &docs {
-            let value = match self.attribute_value(doc)? {
-                Evaluated::Value(value) => value,
-                Evaluated::Blocked(effects) => return Ok(Some(*effects)),
-            };
-            self.require_documentation_value(doc, &value)?;
-        }
-        Ok(None)
     }
 
     /// A documentation attribute holds a binary, `false`, `nil` or a keyword
@@ -1494,6 +1562,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         bindings: &[BodyBinding],
         span: Span,
     ) -> Result<Evaluated<QuotedSourceRoot>, FatalError> {
+        self.note_doc_read(expr)?;
         let name = definition_time::evaluator_name(self.definition_time_evaluations);
         self.definition_time_evaluations += 1;
         let function_id =
@@ -1522,10 +1591,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     }
 
     fn apply_function(&mut self, function: &FunctionForm) -> Result<Option<JobEffects>, FatalError> {
-        if let Some(effects) = self.evaluate_function_docs(function)? {
-            return Ok(Some(effects));
-        }
-        let Some(reached) = self.reach_definition(function)? else {
+        let documented = self.namespace;
+        self.take_doc(function)?;
+        let Some(reached) = self.reach_definition(function, documented)? else {
             return Ok(None);
         };
         let superseded = std::mem::take(&mut self.local_callable(&function.name, function.arity).superseded);
@@ -1543,20 +1611,26 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// later definition adds its clauses to this one or replaces it. A
     /// definition that replaces one marked overridable sees that one as
     /// `super`. Otherwise its clauses join the function's earlier ones, in the
-    /// order they were reached, each keeping the scope it was reached in.
-    fn reach_definition(&mut self, function: &FunctionForm) -> Result<Option<ReachedDefinition>, FatalError> {
+    /// order they were reached, each keeping the scope it was reached in. The
+    /// first clause was reached in `documented`, where the `@doc` it takes is
+    /// still set.
+    fn reach_definition(
+        &mut self,
+        function: &FunctionForm,
+        documented: Namespace,
+    ) -> Result<Option<ReachedDefinition>, FatalError> {
         let callable = self.local_callable(&function.name, function.arity);
         callable.to_come = callable
             .to_come
             .checked_sub(1)
             .expect("the walk reaches each definition it counted once");
         let reached = match std::mem::replace(&mut callable.standing, Standing::NotDefined) {
-            Standing::NotDefined => self.first_reached(function, None),
+            Standing::NotDefined => self.first_reached(function, documented, None)?,
             Standing::Overridable(replaced) if replaced.function.is_macro == function.is_macro => {
                 callable.replaced += 1;
                 let ordinal = callable.replaced;
                 let replaced = self.publish_super(replaced, ordinal);
-                self.first_reached(function, Some(replaced))
+                self.first_reached(function, documented, Some(replaced))?
             }
             Standing::Overridable(replaced) => {
                 return Err(emit_job_diagnostic(
@@ -1564,26 +1638,55 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                     overridden_as_another_kind(function, &replaced.function),
                 ));
             }
-            Standing::Defined(first) => self.join_clauses(first, function)?,
+            Standing::Defined(first) => self.join_clauses(first, function, documented)?,
         };
         let callable = self.local_callable(&function.name, function.arity);
         callable.standing = Standing::Defined(reached.clone());
         Ok((callable.to_come == 0).then_some(reached))
     }
 
-    fn first_reached(&mut self, function: &FunctionForm, replaced: Option<NamespaceSymbol>) -> ReachedDefinition {
-        ReachedDefinition {
+    fn first_reached(
+        &mut self,
+        function: &FunctionForm,
+        documented: Namespace,
+        replaced: Option<NamespaceSymbol>,
+    ) -> Result<ReachedDefinition, FatalError> {
+        let mut scopes = self.clause_scope(documented, replaced.as_ref()).into();
+        self.leave_doc_behind(&mut scopes, 0, function, replaced.as_ref())?;
+        Ok(ReachedDefinition {
             function: function.clone(),
-            scopes: self.clause_scope(replaced.as_ref()).into(),
+            scopes,
             replaced,
-        }
+        })
     }
 
-    /// The walk's scope as a clause reached now sees it.
-    fn clause_scope(&mut self, replaced: Option<&NamespaceSymbol>) -> Namespace {
+    /// Moves the clauses after `function`'s first, whose items start at
+    /// `start`, to the walk's scope, where the `@doc` is taken.
+    fn leave_doc_behind(
+        &mut self,
+        scopes: &mut ClauseScopes,
+        start: usize,
+        function: &FunctionForm,
+        replaced: Option<&NamespaceSymbol>,
+    ) -> Result<(), FatalError> {
+        let after = self.clause_scope(self.namespace, replaced);
+        if scopes.at(start) == after {
+            return Ok(());
+        }
+        let source_map = self.world.source_map();
+        let end = function
+            .first_clause_end(&source_map.borrow())
+            .map_err(|error| emit_surface_read_error(self.telemetry, "documented function read failed", &error))?;
+        scopes.move_to(start + end, after);
+        Ok(())
+    }
+
+    /// `namespace` as a clause of a definition that replaced `replaced` sees
+    /// it.
+    fn clause_scope(&mut self, namespace: Namespace, replaced: Option<&NamespaceSymbol>) -> Namespace {
         match replaced {
-            Some(symbol) => self.world.bind_namespace(self.namespace, "super", symbol.clone()),
-            None => self.namespace,
+            Some(symbol) => self.world.bind_namespace(namespace, "super", symbol.clone()),
+            None => namespace,
         }
     }
 
@@ -1593,6 +1696,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         &mut self,
         first: ReachedDefinition,
         later: &FunctionForm,
+        documented: Namespace,
     ) -> Result<ReachedDefinition, FatalError> {
         let sources = self.world.source_map();
         let read_failed =
@@ -1607,9 +1711,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         }
         let joined_at = first.function.item_count().map_err(read_failed)?;
         let function = first.function.followed_by(later).map_err(read_failed)?;
-        let namespace = self.clause_scope(first.replaced.as_ref());
+        let namespace = self.clause_scope(documented, first.replaced.as_ref());
         let mut scopes = first.scopes;
         scopes.move_to(joined_at, namespace);
+        self.leave_doc_behind(&mut scopes, joined_at, later, first.replaced.as_ref())?;
         Ok(ReachedDefinition {
             function,
             scopes,
@@ -2084,6 +2189,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         if let Some(blocked) = self.apply_surface_fragment(&source.body, &context)? {
             return Ok(ScopePublication::Blocked(Box::new(blocked)));
         }
+        self.warn_unattached_doc();
         if !writes_every_definition(&source.body) {
             let declared = match self.declared_callbacks(source.protocol, definition.span)? {
                 Evaluated::Value(declared) => declared,
@@ -2471,7 +2577,7 @@ fn publish_function_source(
 /// were written in several is called as any function is. A source the substrate
 /// cannot read has none; its definition reports the fault.
 fn type_predicate_of(world: &World, function: &FunctionForm, scopes: &ClauseScopes) -> Option<TypePredicate> {
-    if function.arity != 1 || function.is_macro || !scopes.is_one() {
+    if function.arity != 1 || function.is_macro || !world.read_as_one(scopes) {
         return None;
     }
     let sources = world.source_map();
