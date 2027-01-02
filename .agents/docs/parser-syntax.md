@@ -26,6 +26,11 @@ accepts unquoted (`:+`, `:<>`, `:%{}`, `:..//`; the table is `OPERATOR_ATOMS`
 in `lexer.rs`). The longest spelling wins, so `:===` is one atom. A colon after
 an identifier never begins a token: `a: -1` is a keyword key, and `::` is
 always the double colon, so `x :: integer` and `<<x::8>>` do not read as atoms.
+An atom or a keyword key may hold an `@` after its first character
+(`:nonode@nohost`, `a@b: 1`). `read_ident` reads every word through its `@`s,
+and `bare_word_token` refuses one in a variable, function name, keyword or
+alias, so `a@b` is an error and an attribute follows a name only after a space
+or an operator (`a+@b`).
 A colon with none of those after it is the bare `Colon` token (`+: 2` in an
 import filter).
 

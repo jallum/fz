@@ -1,0 +1,21 @@
+#---
+# purpose: "an atom or a keyword key written without quotes may hold an @, as a node name does, and is the same atom its quoted spelling names"
+# oracle: self
+# oracle.stamp: 1d10a87246ccdaac
+#---
+defmodule M do
+  @b 2
+  @type host :: :b@c | :other
+
+  @spec place(host) :: integer
+  def place(:b@c), do: @b
+  def place(:other), do: 3
+
+  def add(b), do: b+@b
+  def tail(b), do: [b|@b]
+end
+
+IO.inspect([:nonode@nohost, :a@, :a@@b, :_@x, :A@b, :a@b?, :é@b])
+IO.inspect({[a@b: 1, c: 2], %{a@b: 1}, %{:a@b => 1}[:a@b]})
+IO.inspect({:a@b == :"a@b", to_string(:a@b), "#{:a@b}"})
+IO.inspect({M.place(:b@c), M.place(:other), M.add(1), M.tail(1)})
