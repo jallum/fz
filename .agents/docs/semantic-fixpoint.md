@@ -43,7 +43,7 @@ Each publication is one `ActivationInputRow`: columns that arrived together
 from one call analysis and may only be read together. A row also carries `entry`, one `MapReach` per column: what the
 column's value admitted where the caller passed it, before any narrowing (see
 [exceptions](exceptions.md) for how a map update or a field read reads it). Rows that merge by
-equivalence, dominance, list fusion or the budget collapse join their
+equivalence, dominance, list fusion or a rung's climb join their
 entries. The column antichain remains the row-insertion identity (so equal
 columns absorb a caller's new entry evidence), but aggregate equivalence also
 compares each row's entry: replacing or withdrawing a publisher must wake
@@ -91,24 +91,37 @@ arrow from `fn_id` and captures alone and would otherwise let a template row
 absorb its own ground instances. The relation's own doc records that its
 termination argument is empirical, not proven.
 
-`ActivationInputAlternatives` stores the whole antichain as `members`; the rows
-analysis reads are derived from it. Above `ACTIVATION_INPUT_ROW_BUDGET`,
-the reader can group rows along one coordinate when all other columns and
-passed-value evidence match within each group. Groups with different sibling
-columns must have a common sibling coordinate that keeps them disjoint. Only
-ground columns without arrow signatures can merge, and only when their union
-preserves the original descriptor clauses. If the
-factored rows still exceed the budget, analysis reads the column-wise join.
-For such a widened row, when entry dispatch tests two or more coordinates that
-vary across members, a refined branch survives only if an original member
-overlaps all of those coordinates. Factoring and widening both leave the
-stored members intact so withdrawn publisher contributions can be recomputed.
-`ExecutionContext::complete_job` reports each widening as
-`fz.compiler2.activation_inputs.budget_collapsed` carrying the count.
-`correlated_input_rows_never_reach_the_widening_budget_on_the_lenses` GATES
-four fixtures at zero collapses; a sweep of all 577 `fixtures2` fixtures at
-fz-kdt.106 also found zero, but that number is a point-in-time measurement, not
-something the suite holds.
+`ActivationInputAlternatives` stores the whole antichain as `members`, and
+analysis reads each member as its own row; there is no count past which rows
+merge. What keeps a recursion's rows few is the recursion's own shape. A row a
+function sends into its own cycle (`World::reach_returns_to(callee, caller)`)
+is a RUNG: `ActivationInput::rung` and `ActivationInputRow::rung` hold a `Rung`,
+which names the caller, the callsite the row went through and the row's
+ORIGIN, the row from outside the cycle its chain started from. Each call a walk
+emits carries the origin of the row it was walked from
+(`ActivationInputRow::origin`: a rung's origin, or the row itself when it came
+from outside). A new row on the same rung is the next iterate of the rung
+before it: it takes that rung in (`ActivationInputRow::climb_from`, a
+column-wise union with the entries joined), folds each column where it repeats
+the rung below (`Types::clash_fold`), and takes its place. So a chain holds one
+row per in-cycle callsite however many shapes the recursion builds: a decoder
+that pushes a frame per `[` sends one stack row through that callsite, not one
+per depth, and a value nested one list deeper on each step closes into one
+recursive type
+(`a_rung_that_nests_its_column_deeper_on_each_climb_folds_into_a_recursion`).
+The fold against the activation's joined column
+(`fold_clashes_against_standing_row`, `fold_joint_step`) judges growth across
+callsites together. Rows through different
+callsites stay apart, so a frame and the payload pushed beside it reach the
+next call together (`compiler2_recursive_callsites_keep_each_payload_with_its_frame`).
+Rows with different origins stay apart too: a function entered with two rows
+from outside climbs two chains, and no row pairs one chain's column with the
+other's (`rungs_from_different_outside_rows_stay_separate_rows`,
+`analyze_activation_preserves_real_rows_without_publishing_their_cartesian_blend`).
+A rung names its caller, so the rows a callee reads from every publisher
+(`join_all`) keep their rungs. Rows from outside a cycle are never merged by
+count
+(`rows_from_outside_a_recursion_stay_apart_however_many_there_are`).
 
 `the_backend_plan_is_the_same_whichever_order_the_agenda_pops_jobs` compiles
 fixtures to their backend plan with the agenda popping first-in-first-out,

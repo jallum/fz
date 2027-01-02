@@ -1881,8 +1881,12 @@ fn adding_a_spec_to_a_callback_rechecks_its_existing_caller() {
     rejects_call(retained);
 }
 
+/// One call whose callback is any of ten functions, none lowered yet, is one
+/// row with a union of ten callbacks. Waiting for their bodies reads each
+/// body with its callback's cycle fact, and no wait pays again for the
+/// callbacks whose bodies it already asked for.
 #[test]
-fn waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks() {
+fn a_call_over_many_callbacks_waits_for_each_body_without_rereading_the_earlier_ones() {
     let tel = ConfiguredTelemetry::new();
     let blocked_reads = Rc::new(RefCell::new(HashMap::default()));
     let observed = Rc::clone(&blocked_reads);
@@ -1910,18 +1914,17 @@ fn waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks() {
     let mut source = String::from("defmodule Probe do\n");
     for n in 1..=10 {
         source.push_str(&format!("def f{n}(x), do: x\n"));
-        let mapped = format!("Enum.map(xs, &Probe.f{n}/1)");
-        let next = if n == 10 {
-            mapped
-        } else {
-            format!("stage{}({mapped})", n + 1)
-        };
-        source.push_str(&format!("def stage{n}(xs), do: {next}\n"));
     }
-    source.push_str("end\ndef main(), do: length(Probe.stage1(Enum.map(System.argv(), fn x -> {x} end)))\n");
+    let callbacks = (1..=10)
+        .map(|n| format!("&Probe.f{n}/1"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    source.push_str(&format!(
+        "end\ndef main() do\n  xs = Enum.map(System.argv(), fn x -> {{x}} end)\n  length(Enum.reduce([{callbacks}], xs, fn f, acc -> Enum.map(acc, f) end))\nend\n"
+    ));
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
-        name: Some("staged_callbacks.fz".into()),
+        name: Some("many_callbacks.fz".into()),
         text: source,
     });
     let root = compiler.submit_root(RootSubmission {
@@ -1933,18 +1936,21 @@ fn waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks() {
     assert_eq!(compiler.run_root_interp(root), Ok(0));
     let world = compiler.world_mut();
     let probe = world.reference_module(ModuleName::parse_dotted("Probe").unwrap());
-    let ninth = world.reference_function(probe, "f9", 1);
-    let tenth = world.reference_function(probe, "f10", 1);
+    let callbacks = (1..=10)
+        .map(|n| world.reference_function(probe, format!("f{n}"), 1))
+        .collect::<Vec<_>>();
     let reads = blocked_reads.borrow();
-    let (first_reads, first_cycle) = reads[&ninth];
-    let (next_reads, next_cycle) = reads[&tenth];
+    let waits = callbacks
+        .iter()
+        .map(|callback| *reads.get(callback).expect("map_list waits for every callback's body"))
+        .collect::<Vec<_>>();
     assert!(
-        first_cycle && next_cycle,
-        "a tuple argument needs its callback’s cycle fact in the same wait as its body"
+        waits.iter().all(|(_, asks_for_cycle)| *asks_for_cycle),
+        "a tuple argument needs its callback's cycle fact in the same wait as its body: {reads:?}"
     );
     assert!(
-        next_reads <= first_reads,
-        "once callbacks share an input row, the next missing body should cost no extra reads: {reads:?}"
+        waits.iter().all(|(handed, _)| *handed == waits[0].0),
+        "each missing body costs the reads the first one did, not the earlier callbacks' again: {reads:?}"
     );
 }
 

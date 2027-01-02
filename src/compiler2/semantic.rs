@@ -1815,10 +1815,6 @@ impl<K> Default for ContributionReplace<K> {
 /// rows, joined as a canonical antichain of alternatives (fz-9i4.7.10.2).
 pub type ActivationInputMap<P> = ContributionMap<ActivationKey, P, ActivationInputAlternatives>;
 
-/// Maximum number of rows analyzed at an activation. When exact factoring
-/// cannot fit the members within this budget, analysis uses the column-wise join.
-pub const ACTIVATION_INPUT_ROW_BUDGET: usize = 8;
-
 /// One correlated publication of an activation's inputs: these columns arrived
 /// together from one call analysis and may only be read together. A row is
 /// never synthesized by mixing columns of different rows — that Cartesian
@@ -1833,12 +1829,60 @@ pub struct ActivationInputRow {
     /// only grows. It is judged, never keyed: the two rows of one function
     /// that differ only here are one row.
     entry: Vec<MapReach>,
+    /// Where this row stands in a recursion, if a function sent it into its
+    /// own recursion: see [`Rung`].
+    rung: Option<Rung>,
+}
+
+/// The place of a row a function sent into its own recursion. Rows that share
+/// a rung climb one chain: each is the next rung of the one before, so a new
+/// rung takes the place of the old one joined with it. A chain belongs to one
+/// callsite of one caller and to the row from outside the recursion it started
+/// from, so two callers' rows, or two rows from outside, climb apart and never
+/// meet in one row.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Rung {
+    pub caller: FunctionId,
+    pub callsite: CallSiteId,
+    /// The row from outside the recursion this chain started from.
+    pub origin: Rc<[Ty]>,
 }
 
 impl ActivationInputRow {
     pub fn new(columns: Vec<Ty>, entry: Vec<MapReach>) -> Self {
         debug_assert_eq!(columns.len(), entry.len());
-        Self { columns, entry }
+        Self {
+            columns,
+            entry,
+            rung: None,
+        }
+    }
+
+    /// This row, at `rung` of its caller's own recursion.
+    pub fn on_rung(self, rung: Rung) -> Self {
+        Self {
+            rung: Some(rung),
+            ..self
+        }
+    }
+
+    /// The row from outside the recursion this row descends from: its rung's
+    /// origin, or the row itself when it came from outside.
+    pub fn origin(&self) -> Rc<[Ty]> {
+        self.rung
+            .as_ref()
+            .map_or_else(|| self.columns.as_slice().into(), |rung| Rc::clone(&rung.origin))
+    }
+
+    /// Takes in the rung below this one, its columns and its entry. This row
+    /// is the next iterate of that rung, so each column folds where it
+    /// repeats the one below.
+    fn climb_from(&mut self, types: &mut Types, below: &ActivationInputRow) {
+        for (column, lower) in self.columns.iter_mut().zip(&below.columns) {
+            let climbed = types.union(*column, *lower);
+            *column = types.clash_fold(*lower, climbed).unwrap_or(climbed);
+        }
+        join_reach_rows(&mut self.entry, &below.entry);
     }
 
     pub fn columns(&self) -> &[Ty] {
@@ -1867,6 +1911,8 @@ pub struct ActivationInput {
     pub passed: Vec<MapReach>,
     /// Positions whose source operand is a literal at every contributing site.
     pub(super) literals: smallvec::SmallVec<[usize; 2]>,
+    /// Where the caller sends this row in its own recursion; see [`Rung`].
+    pub rung: Option<Rung>,
 }
 
 impl ActivationInput {
@@ -1886,6 +1932,7 @@ impl From<Vec<Ty>> for ActivationInput {
             passed: Vec::new(),
             literals: smallvec::SmallVec::new(),
             bounded: false,
+            rung: None,
         }
     }
 }
@@ -1893,26 +1940,16 @@ impl From<Vec<Ty>> for ActivationInput {
 /// A finite canonical antichain of correlated input rows, plus the derived
 /// column-wise joined projection.
 ///
-/// The `members` are the antichain of every row contributed; the rows are
-/// derived from them. Above `ACTIVATION_INPUT_ROW_BUDGET`, analysis reads
-/// exact factored products when they fit the budget, or the single joined row.
-/// The `joined` projection exists for consumers whose question is genuinely
+/// The `members` are the antichain of every row contributed, and analysis
+/// reads each of them on its own. The `joined` projection exists for consumers whose question is genuinely
 /// uncorrelated — per-column transport typing after semantic decisions — and
 /// is maintained at the single write point (`rebuild`), where the type store
 /// is at hand, so reads stay borrow-free.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationInputAlternatives {
-    /// The antichain of every row contributed. Never truncated, so the
-    /// budget decision is a function of the contribution set.
+    /// The antichain of every row contributed.
     members: Vec<ActivationInputRow>,
-    budgeted: Option<BudgetedInputRows>,
     joined: Vec<Ty>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum BudgetedInputRows {
-    Factored(Vec<ActivationInputRow>),
-    Widened(ActivationInputRow),
 }
 
 impl ActivationInputAlternatives {
@@ -1920,24 +1957,12 @@ impl ActivationInputAlternatives {
         Self {
             joined: row.columns.clone(),
             members: vec![row],
-            budgeted: None,
-        }
-    }
-
-    pub(crate) fn collapsed_members(&self) -> Option<&[ActivationInputRow]> {
-        match self.budgeted {
-            Some(BudgetedInputRows::Widened(_)) => Some(&self.members),
-            _ => None,
         }
     }
 
     /// The correlated products analyzed one at a time.
     pub fn rows(&self) -> &[ActivationInputRow] {
-        match &self.budgeted {
-            Some(BudgetedInputRows::Factored(rows)) => rows,
-            Some(BudgetedInputRows::Widened(row)) => std::slice::from_ref(row),
-            None => &self.members,
-        }
+        &self.members
     }
 
     /// The column-wise joined projection: each column is the union of that
@@ -1987,9 +2012,10 @@ impl ActivationInputAlternatives {
         self.rebuild(types);
     }
 
-    /// Insert one alternative. A covering row takes over the incoming row's
-    /// entry evidence. If the new row covers standing rows it replaces them
-    /// and takes their entry evidence. Both directions use the same relation,
+    /// Insert one alternative. A new rung first takes in the rung it climbs
+    /// from, which leaves. A covering row takes over the incoming row's entry
+    /// evidence. If the new row covers standing rows it replaces them and
+    /// takes their entry evidence. Both directions use the same relation,
     /// including when the two rows have equivalent runtime value types.
     fn insert_row(&mut self, types: &mut Types, row: ActivationInputRow) -> bool {
         if !self.members.is_empty() {
@@ -2003,12 +2029,25 @@ impl ActivationInputAlternatives {
         // that covers it takes in its entry, so no caller's passed type is
         // lost to the antichain, and a change of entry is a change.
         let mut row = row;
+        let below = row
+            .rung
+            .as_ref()
+            .and_then(|rung| {
+                self.members
+                    .iter()
+                    .position(|standing| standing.rung.as_ref() == Some(rung))
+            })
+            .map(|index| self.members.remove(index));
+        let climbed = below.is_some();
+        if let Some(below) = below {
+            row.climb_from(types, &below);
+        }
         if let Some(standing) = self
             .members
             .iter_mut()
             .find(|standing| types.row_dominates(&row.columns, &standing.columns))
         {
-            return standing.absorb_entry(&row.entry);
+            return standing.absorb_entry(&row.entry) || climbed;
         }
         self.members.retain(|standing| {
             let dominated = types.row_dominates(&standing.columns, &row.columns);
@@ -2019,7 +2058,12 @@ impl ActivationInputAlternatives {
         });
         if let Some((index, fused, entry)) = self.fusion_with(types, &row) {
             self.members.remove(index);
-            self.insert_row(types, ActivationInputRow::new(fused, entry));
+            let fused = ActivationInputRow {
+                columns: fused,
+                entry,
+                rung: row.rung.clone(),
+            };
+            self.insert_row(types, fused);
             return true;
         }
         self.members.push(row);
@@ -2043,8 +2087,7 @@ impl ActivationInputAlternatives {
     }
 
     /// Restore the row-set form: surviving incomparable rows in the type
-    /// store's semantic order, the budget widening applied, and the joined
-    /// projection recomputed.
+    /// store's semantic order, and the joined projection recomputed.
     fn rebuild(&mut self, types: &mut Types) {
         self.members
             .sort_by(|left, right| types.cmp_activation_tys(&left.columns, &right.columns));
@@ -2053,78 +2096,6 @@ impl ActivationInputAlternatives {
             joined.join_assign(&row.columns, types);
         }
         self.joined = joined;
-        if self.members.len() <= ACTIVATION_INPUT_ROW_BUDGET {
-            self.budgeted = None;
-            return;
-        }
-        if let Some(rows) = self.factor_within_budget(types) {
-            self.budgeted = Some(BudgetedInputRows::Factored(rows));
-            return;
-        }
-        if !matches!(self.budgeted, Some(BudgetedInputRows::Widened(_))) {
-            types.note_activation_input_collapse();
-        }
-        let mut entry = self.members[0].entry.clone();
-        for row in &self.members[1..] {
-            join_reach_rows(&mut entry, &row.entry);
-        }
-        self.budgeted = Some(BudgetedInputRows::Widened(ActivationInputRow::new(
-            self.joined.clone(),
-            entry,
-        )));
-    }
-
-    /// Factor a coordinate only when the other columns and entry evidence
-    /// agree within each cohort, and a common sibling separates the cohorts.
-    fn factor_within_budget(&self, types: &mut Types) -> Option<Vec<ActivationInputRow>> {
-        (0..self.joined.len())
-            .filter_map(|column| self.factor_at(types, column))
-            .min_by_key(Vec::len)
-    }
-
-    fn factor_at(&self, types: &mut Types, column: usize) -> Option<Vec<ActivationInputRow>> {
-        let mut groups = Vec::<Vec<&ActivationInputRow>>::new();
-        let mut by_siblings = HashMap::default();
-        for row in &self.members {
-            let key = (&row.columns[..column], &row.columns[column + 1..], &row.entry);
-            let group = *by_siblings.entry(key).or_insert(groups.len());
-            if group == groups.len() {
-                groups.push(Vec::new());
-            }
-            groups[group].push(row);
-        }
-        if groups.len() < 2 || groups.len() > ACTIVATION_INPUT_ROW_BUDGET {
-            return None;
-        }
-        let separated = (0..self.joined.len()).filter(|&axis| axis != column).any(|axis| {
-            groups.iter().enumerate().all(|(index, left)| {
-                groups[..index].iter().all(|right| {
-                    let left = left[0].columns();
-                    let right = right[0].columns();
-                    types.is_disjoint(&left[axis], &right[axis])
-                        || (left[..column] == right[..column] && left[column + 1..] == right[column + 1..])
-                })
-            })
-        });
-        if !separated {
-            return None;
-        }
-        let mut rows = Vec::with_capacity(groups.len());
-        for group in groups {
-            if group.len() > 1
-                && let Some(joined) = types.exact_ground_union(group.iter().map(|row| row.columns[column]))
-            {
-                let mut row = group[0].clone();
-                row.columns[column] = joined;
-                rows.push(row);
-            } else {
-                rows.extend(group.into_iter().cloned());
-            }
-            if rows.len() > ACTIVATION_INPUT_ROW_BUDGET {
-                return None;
-            }
-        }
-        Some(rows)
     }
 }
 
@@ -2134,14 +2105,14 @@ impl JoinContribution for ActivationInputAlternatives {
     fn bottom() -> Self {
         Self {
             members: Vec::new(),
-            budgeted: None,
             joined: Vec::new(),
         }
     }
 
     /// Antichain union. Rows never cross-pollinate columns; the join is row
-    /// insertion under `insert_row`'s equivalence and dominance judgements,
-    /// then one canonical rebuild when a row went in.
+    /// insertion under `insert_row`'s rung, equivalence and dominance
+    /// judgements, then one canonical rebuild when a row went in. This is one
+    /// publisher's join of its new rows into its prior ones, so a rung climbs.
     fn join_assign(&mut self, other: &Self, types: &mut Types) -> bool {
         if self.members.is_empty() {
             self.clone_from(other);
@@ -2157,15 +2128,15 @@ impl JoinContribution for ActivationInputAlternatives {
         changed
     }
 
-    /// The same rows `join_assign` would settle on, rebuilt once at the end
-    /// instead of after every value. The budget is applied by `rebuild` to the
-    /// whole antichain, so batching cannot change which rows collapse.
+    /// The rows a callee reads: every publisher's rows. A rung names its caller
+    /// and its origin, so two publishers' chains climb apart. Rebuilt once at
+    /// the end instead of after every value.
     fn join_all<'a>(types: &mut Types, values: impl Iterator<Item = &'a Self>) -> Self {
         let mut joined = Self::bottom();
         let mut unsorted = false;
         for value in values {
             if joined.members.is_empty() {
-                joined.clone_from(value);
+                joined = value.clone();
                 continue;
             }
             for row in &value.members {

@@ -1164,19 +1164,6 @@ impl World {
         self.activation_inputs.get(key)
     }
 
-    pub(crate) fn entry_row_support(
-        &mut self,
-        key: &ActivationKey,
-        plan: &PatternDispatchPlan<Ty>,
-    ) -> super::dispatch_reachability::RowSupport {
-        let members = self
-            .activation_inputs
-            .get(key)
-            .and_then(ActivationInputAlternatives::collapsed_members)
-            .unwrap_or_default();
-        super::dispatch_reachability::RowSupport::from_members(&mut self.types, plan, members)
-    }
-
     /// The column-wise joined projection of the activation's input rows —
     /// correlation-blind by construction. Only for consumers whose question is
     /// genuinely per-column (transport lane typing), after semantic decisions.
@@ -1478,6 +1465,10 @@ impl World {
                 self.fold_clashes_against_standing_row(&activation, &mut input);
             }
             let row = ActivationInputRow::new(input.columns, input.passed);
+            let row = match input.rung {
+                Some(rung) => row.on_rung(rung),
+                None => row,
+            };
             match next.entry(activation) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(ActivationInputAlternatives::from_row(row));
@@ -5077,21 +5068,8 @@ impl World {
         std::mem::take(&mut self.quiescence_steps)
     }
 
-    /// Take the correlated-input row sets widened past
-    /// `ACTIVATION_INPUT_ROW_BUDGET` since the last drain (fz-0xp).
-    ///
-    /// `World` owns the mutation and the execution context observes it — the
-    /// same producer/drain split `take_reported_warnings` and
-    /// `take_quiescence_steps` use, and what lets a fact produced deep inside a
-    /// monotone join be reported from a `World` that holds no telemetry handle.
-    /// The count itself is kept on `Types` because that is the only handle the
-    /// join has; see `Types::activation_input_collapses`.
     pub(crate) fn display_type(&self, ty: &Ty) -> String {
         self.types.display(ty)
-    }
-
-    pub(crate) fn take_activation_input_collapses(&mut self) -> u64 {
-        self.types.take_activation_input_collapses()
     }
 
     fn take_reported_warnings(

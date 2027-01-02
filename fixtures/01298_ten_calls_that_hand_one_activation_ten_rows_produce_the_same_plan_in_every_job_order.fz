@@ -1,9 +1,8 @@
 #---
-# purpose: ten calls whose rows pass the input-row budget produce the same plan in every job order
+# purpose: ten calls that hand one activation ten rows produce the same plan in every job order
 #---
-# Ten `IO.inspect/1` calls hand one activation ten different input rows, which is more than the
-# budget of eight, so they widen into one joined row. The plan is the same whichever order the
-# agenda delivers the rows in.
+# Ten `IO.inspect/1` calls hand one activation ten different input rows. Each row is analysed on
+# its own, and the plan is the same whichever order the agenda delivers the rows in.
 defmodule Main do
   def f0(x) when is_integer(x), do: {:t0, x}
   def f0(_), do: :o0
