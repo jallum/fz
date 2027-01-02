@@ -1378,7 +1378,11 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
     // through the match and is wrapped in `LowerOut::ValueRef(_)` at the
     // bottom of the function.
     match prim {
-        Prim::Proven(value) => Ok(LowerOut::Strict(binding_for_var(var_env, value.0))),
+        Prim::Proven(value) => {
+            let held = binding_for_var(var_env, value.0);
+            let kind = expected_runtime_value_kind(t, value_types, dest_var);
+            Ok(LowerOut::Strict(held_as_proven(body, held, kind)))
+        }
         Prim::Share(value) => {
             let binding = binding_for_var(var_env, value.0);
             body.share_as(binding, share_class(t, value_types, *value));
@@ -1895,6 +1899,28 @@ fn raw_scalar_vs_dynamic(
         return None;
     }
     Some((kind, raw, dyn_side))
+}
+
+/// A value a test proved to be of `kind`, held so that what reads it need not
+/// ask its kind again: a scalar whose kind stood beside it, or in its
+/// reference, is held as its raw word. Any other value is held as it was.
+fn held_as_proven<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    held: CodegenValue,
+    kind: Option<ValueKind>,
+) -> CodegenValue {
+    let raw = match kind {
+        Some(ValueKind::INT) => ArgRepr::RawInt,
+        Some(ValueKind::FLOAT) => ArgRepr::RawF64,
+        Some(ValueKind::ATOM) => ArgRepr::RawAtom,
+        _ => return held,
+    };
+    match held {
+        CodegenValue::Stored { .. } | CodegenValue::AnyRef(_) => {
+            CodegenValue::from_abi_values(&[body.coerce_binding_to(held, raw)], raw)
+        }
+        _ => held,
+    }
 }
 
 /// The kind and raw word of a value held as an unboxed int or atom.

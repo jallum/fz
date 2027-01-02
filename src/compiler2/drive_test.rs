@@ -11462,6 +11462,43 @@ fn atom_ordering_in_a_guard_asks_the_runtime_only_on_the_cold_tie_path() {
     }
 }
 
+/// What a guard's type test proves is known to the comparison after it: a value
+/// of any kind that passed `is_atom` is ordered against an atom in place, and
+/// one that passed `is_integer` against an integer with no runtime ordering.
+#[test]
+fn a_comparison_after_a_type_test_knows_the_kind_the_test_proved() {
+    let program = |guard: &str, bound: &str| {
+        format!(
+            concat!(
+                "defmodule P do\n",
+                "  def go(a, b, n), do: walk(a, b, n, 0)\n",
+                "  defp walk(_a, _b, 0, acc), do: acc\n",
+                "  defp walk(a, b, n, acc), do: walk(a, b, n - 1, if(test(a, b), do: acc + 1, else: acc))\n",
+                "  defp test(x, b) when {guard}(x) and x < b, do: true\n",
+                "  defp test(_x, _b), do: false\n",
+                "end\n",
+                "def pick([]), do: String.to_atom(\"a\")\n",
+                "def pick([_ | _]), do: 1\n",
+                "def main(), do: P.go(pick(System.argv()), {bound}, String.length(\"abc\"))\n",
+            ),
+            guard = guard,
+            bound = bound,
+        )
+    };
+    for (guard, bound) in [
+        ("is_atom", "String.to_atom(\"z\")"),
+        ("is_integer", "String.length(\"z\")"),
+    ] {
+        let clif = lowered_clif_text(&program(guard, bound));
+        for general in ["fz_value_cmp_ref", "fz_value_cmp_cold", "fz_value_cmp_raw_const"] {
+            assert!(
+                !declares_import(&clif, general),
+                "`{guard}(x) and x < b` proves the kind of both sides, so it never asks {general}:\n{clif}"
+            );
+        }
+    }
+}
+
 /// A receive's matcher runs under whichever process is matching: the sender
 /// inside `send`, the receiver scanning its mailbox. It learns which from the
 /// pinned register, as all compiled code does, so its four parameters are the
