@@ -1,7 +1,11 @@
 use super::*;
+use crate::ast::{Pattern, Spanned};
 use crate::compiler2::body::{CaptureOwner, LoweredBody, LoweredClause};
 use crate::compiler2::body::{ControlDestination, ControlEntryOrigin, LoweredTail};
+use crate::compiler2::body::{ControlDispatch, DispatchBindings, OutcomeEdge};
+use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
 use crate::source::Span;
+use std::rc::Rc;
 
 fn id(index: u32) -> ControlEntryId {
     ControlEntryId::from_u32(index)
@@ -27,6 +31,29 @@ fn delivering_to(entry: u32) -> LoweredTail {
     LoweredTail::Value {
         value: ValueId::from_u32(99),
         dest: ControlDestination::Deliver(id(entry)),
+    }
+}
+
+/// A decision on value 0 that enters `matched` or `missed`.
+fn branching_to(matched: ControlEntryId, missed: ControlEntryId) -> LoweredTail {
+    let rows = SourcePatternRows::lexical(
+        1,
+        vec![PatternRow {
+            patterns: vec![Spanned::new(Pattern::Bool(true), Span::DUMMY)],
+            preconditions: Vec::new(),
+            guard: None,
+            target: RowTarget::Body(0),
+        }],
+    );
+    let plan = pattern_dispatch_from_source(rows).expect("one row over one input compiles");
+    let edge = OutcomeEdge {
+        target: matched,
+        arguments: Box::default(),
+    };
+    LoweredTail::Dispatch {
+        inputs: vec![ValueId::from_u32(0)],
+        bindings: DispatchBindings::default(),
+        dispatch: Box::new(ControlDispatch::new(Rc::new(plan), vec![edge], Some(missed))),
     }
 }
 
@@ -116,11 +143,7 @@ fn ownership_passes_down_a_chain_from_the_first_holder_whatever_the_storage_orde
 /// the entry they reach owns what it captures.
 #[test]
 fn an_entry_reached_from_two_entries_owns_every_capture() {
-    let branch = LoweredTail::If {
-        cond: ValueId::from_u32(0),
-        then_entry: id(1),
-        else_entry: id(2),
-    };
+    let branch = branching_to(id(1), id(2));
     let owners = owners_after(
         vec![
             holding(&[1], branch),
@@ -188,11 +211,7 @@ fn rebuilding_after_an_edit_discards_obsolete_captures() {
 
 #[test]
 fn two_edges_from_one_parent_still_inherit() {
-    let branch = LoweredTail::If {
-        cond: ValueId::from_u32(0),
-        then_entry: id(1),
-        else_entry: id(1),
-    };
+    let branch = branching_to(id(1), id(1));
     let rows = owners_after(vec![holding(&[1], branch), holding(&[1], returning())], &[0]);
     assert_eq!(rows[1], vec![owner(0, 0)]);
 }

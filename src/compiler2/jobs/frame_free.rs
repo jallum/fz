@@ -251,7 +251,7 @@ impl Answers<'_> {
             callee_is_frame_free(program, types, callee, &mut |index| self.frame_free(index))
         };
         match tail {
-            BackendTail::Value { .. } | BackendTail::If { .. } | BackendTail::Dispatch { .. } => true,
+            BackendTail::Value { .. } | BackendTail::Dispatch { .. } => true,
             BackendTail::Unreachable => true,
             BackendTail::ClosureCall { .. } | BackendTail::Receive(_) | BackendTail::Try { .. } => false,
             BackendTail::DirectCall { target, dest, .. } => {

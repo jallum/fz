@@ -390,7 +390,7 @@ A row answers in one of four shapes (`Emitted`) and no others:
   only a `Goto` hands on to a block parameter that is itself branch-only, when
   that block has exactly one predecessor and is not the function's entry. Such
   a parameter is an `I8` block parameter (`block_param_repr`), and a `Goto`
-  edge turns its argument into the condition (`value_truthy` unless it already
+  edge turns its argument into the condition (`boolean_condition` unless it already
   is one). The entry is excluded because calls, frames and continuations supply
   its parameters; every other block is reached only by a `Goto`, `If` or `Try`
   of its own function, so a condition never reaches a frame, a capture or an
@@ -596,7 +596,7 @@ result needs more than 64 bits fails; the recipe is a branch-free select between
 the left and right shift), the
 `fz_op_*_ff` comparisons, `fz_op_neg_f`, `fz_op_abs_f`, the list-cell,
 list-reuse, struct, closure and binary-slice allocations above, and the helpers
-`fz_type_of`, `fz_truthy_ref`, `fz_unbox_atom` and `fz_value_eq_raw_const` (an atom or integer
+`fz_type_of`, `fz_unbox_atom` and `fz_value_eq_raw_const` (an atom or integer
 constant kind only; another kind keeps the call). The Rust function stays the
 definition and the interpreter keeps calling it. To add an intrinsic, add one
 `recipe!` row and one entry in `proofs()` in `recipe_test.rs`: the parity test

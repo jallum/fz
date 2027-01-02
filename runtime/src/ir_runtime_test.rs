@@ -1,7 +1,7 @@
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, EMPTY_LIST_BITS, SlotLayout, ValueKind, heap_object_word, lambda_size_for_count,
-    list_addr_from_tagged, map_count, map_entry, struct_is_shared,
+    AnyValue, AnyValueRef, EMPTY_LIST_BITS, FALSE_ATOM_ID, SlotLayout, ValueKind, heap_object_word,
+    lambda_size_for_count, list_addr_from_tagged, map_count, map_entry, struct_is_shared,
 };
 use crate::bits::{BINVIEW_BYTES, Bin};
 use crate::exec_ctx::Argv;

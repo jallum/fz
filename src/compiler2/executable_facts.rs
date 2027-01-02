@@ -616,7 +616,6 @@ fn complete_settled_call_result_types(
                 (*value, *callsite)
             }
             LoweredTail::Value { .. }
-            | LoweredTail::If { .. }
             | LoweredTail::Dispatch { .. }
             | LoweredTail::Receive(_)
             | LoweredTail::Try { .. }
@@ -1157,9 +1156,6 @@ fn collect_return_origins(body: &LoweredBody, analysis: &ActivationAnalysis) -> 
                 dest: ControlDestination::Deliver(target),
                 ..
             } => pending.push(*target),
-            LoweredTail::If {
-                then_entry, else_entry, ..
-            } => pending.extend([*then_entry, *else_entry]),
             LoweredTail::Dispatch { dispatch, .. } => {
                 pending.extend(dispatch.targets());
             }

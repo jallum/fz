@@ -1,0 +1,75 @@
+#---
+# purpose: A condition that asks a type, an equality or a truth of a name narrows that name in each branch of if, cond, and, or and not, as a guard does, so each branch may pass it where only its own type is allowed
+# root: main/0
+# oracle: self
+# oracle.stamp: d497ec9316a27765
+#---
+#
+# `value` arrives from `pick/1` as an integer or `:bad`. `number/1` takes only
+# integers and `word/1` only atoms, so each call below is allowed only because
+# its branch knows which of the two `value` is.
+defmodule Main do
+  @spec number(integer()) :: integer()
+  def number(n), do: n + 1
+
+  @spec word(atom()) :: atom()
+  def word(a), do: a
+
+  def pick([]), do: 1
+  def pick([_ | _]), do: :bad
+
+  def asked_its_type(value) do
+    if is_integer(value), do: number(value), else: word(value)
+  end
+
+  def asked_if_equal(value) do
+    if value == :bad, do: word(value), else: number(value)
+  end
+
+  def refused(value) do
+    if not is_integer(value), do: word(value), else: number(value)
+  end
+
+  def first_of_several(value) do
+    cond do
+      value == :bad -> word(value)
+      is_integer(value) -> number(value)
+    end
+  end
+
+  def both(value), do: is_integer(value) and number(value) == 2
+  def either(value), do: is_integer(value) or word(value) == :bad
+
+  def asked_twice(value) do
+    if is_integer(value) and value < 5, do: number(value), else: value
+  end
+
+  # `rem` may raise, so no guard could ask these whole; each part still tells
+  # the branch what it proved.
+  def asked_then_computed(value) do
+    if is_integer(value) and rem(value, 2) == 1, do: number(value), else: value
+  end
+
+  def computed_then_asked(value, count) do
+    if rem(count, 2) == 0 and is_integer(value), do: number(value), else: value
+  end
+
+  def divided(value, by) do
+    if is_integer(value) and rem(value, by) == 0, do: :even, else: :odd
+  rescue
+    error in ArithmeticError -> error.message
+  end
+
+  def every_form(value) do
+    {asked_its_type(value), asked_if_equal(value), refused(value), first_of_several(value), both(value),
+     either(value), asked_twice(value), asked_then_computed(value), computed_then_asked(value, 4)}
+  end
+
+  def main() do
+    IO.inspect(every_form(pick([])))
+    IO.inspect(every_form(pick([:some])))
+    IO.inspect({divided(4, 2), divided(:bad, 0), divided(4, 0)})
+  end
+end
+
+Main.main()

@@ -141,7 +141,9 @@ const SEAM_FACTS: &[(&str, &str)] = &[];
 // and each one that takes inputs its inputs: 21 return and 20 inputs jobs.
 // Each of the 21 executables is materialized once.
 // The tuple in main needs no second run to learn how reduce returns.
-const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 441;
+// An `if` waits for the answer it tests, as a `case` does, before it enters either branch:
+// two more runs of `Range.reduce_cont/6`.
+const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 443;
 const ENUM_REDUCE_OPERATOR_REF_SOURCE: &str = r#"
 def main() do
   {
@@ -3937,7 +3939,7 @@ def maplist([], _f), do: []
 def maplist([h | t], f), do: [f.(h) | maplist(t, f)]
 
 def main() do
-  g = if true, do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
+  g = if System.argv() == [], do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
   maplist([1, 2], g)
 end
 "#;
@@ -4154,7 +4156,7 @@ fn compiler2_transport_plan_preserves_enum_reducer_constructions_behind_anonymou
 fn compiler2_callable_construction_capture_carriers_reach_backend_wrappers() {
     let source = r#"
 def make(n) do
-  if true do
+  if System.argv() == [] do
     fn x -> n + x end
   else
     fn x -> n - x end
@@ -5134,7 +5136,7 @@ fn compiler2_unused_lexical_capture_is_retained_without_expanding_the_member_abi
 def discard(_), do: 0
 
 def make(n) do
-  if true do
+  if System.argv() == [] do
     fn (x) -> if discard(n) == 0, do: x, else: x end
   else
     fn (x) -> if discard(n) == 0, do: x, else: x end
@@ -6047,7 +6049,6 @@ fn assert_backend_body_has_typed_targets(body: &super::artifact::BackendBody, ca
                 }
             }
             BackendTail::Value { .. }
-            | BackendTail::If { .. }
             | BackendTail::Dispatch { .. }
             | BackendTail::Receive(_)
             | BackendTail::Try { .. }

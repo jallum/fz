@@ -444,9 +444,6 @@ fn proofs() -> Vec<Parity> {
         parity("fz_type_of", Shape::Value, &[Lane::Word], singles(&w.all), |a| {
             value(u64::from(fz_type_of(a[0])))
         }),
-        parity("fz_truthy_ref", Shape::Condition, &[Lane::Word], singles(&w.all), |a| {
-            value(u64::from(fz_truthy_ref(a[0])))
-        }),
         parity("fz_unbox_atom", Shape::Value, &[Lane::Word], singles(&w.atoms), |a| {
             value(fz_unbox_atom(a[0]))
         }),

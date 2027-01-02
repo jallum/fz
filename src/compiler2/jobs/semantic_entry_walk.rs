@@ -92,11 +92,6 @@ enum Stage<'a> {
 enum Waiting<'a> {
     /// The entry a value or a call delivers to, whose answer is the entry's.
     Delivered,
-    /// An `if`'s then-arm.
-    Then {
-        else_entry: ControlEntryId,
-        values: EntryScope,
-    },
     /// The last entry of a branching tail: its answer joins `with`, the
     /// answer of everything walked before it.
     Join {
@@ -186,13 +181,6 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
     fn go_on(&mut self, waiting: Waiting<'a>, answer: PathResult) -> Next<'a> {
         match waiting {
             Waiting::Delivered => Resumed::Answered(answer),
-            Waiting::Then { else_entry, values } => {
-                let scope = entry_scope(self.entries, else_entry, &values, None, &[]);
-                Resumed::Enter(
-                    Waiting::Join { with: answer },
-                    (else_entry, EntryScope::Projected(scope)),
-                )
-            }
             Waiting::Join { with } => Resumed::Answered(join_path_results(self.world.types_mut(), with, answer)),
             Waiting::Arms(mut arms) => {
                 arms.absorb(self.world, self.walk, answer);
@@ -232,16 +220,6 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             } => {
                 let result = self.closure_call(*callsite, *callee, args, &values)?;
                 Ok(self.deliver_call_return(dest, *value, result, values))
-            }
-            LoweredTail::If {
-                then_entry, else_entry, ..
-            } => {
-                let scope = entry_scope(self.entries, *then_entry, &values, None, &[]);
-                let waiting = Waiting::Then {
-                    else_entry: *else_entry,
-                    values,
-                };
-                Ok(Resumed::Enter(waiting, (*then_entry, EntryScope::Projected(scope))))
             }
             LoweredTail::Dispatch {
                 inputs,

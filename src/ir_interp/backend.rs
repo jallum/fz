@@ -1619,24 +1619,6 @@ fn step_eval_entry(
                 continuations,
             }))
         }
-        BackendTail::If {
-            cond,
-            then_entry,
-            else_entry,
-        } => {
-            let target = if env_get(transport, runtime.cur_proc(), &env, *cond)?.is_truthy() {
-                *then_entry
-            } else {
-                *else_entry
-            };
-            enter_entry(runtime, transport, program, executable, &mut env, target, None, &[])?;
-            Ok(BackendEvalTransition::Next(BackendEvalState::Entry {
-                executable: executable.clone(),
-                entry: target,
-                env,
-                continuations,
-            }))
-        }
         BackendTail::Dispatch {
             inputs,
             bindings,

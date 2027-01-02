@@ -472,8 +472,10 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
             188,
         ),
         (
-            420, // enum_take_drop_split, over both a list and a range
-            182,
+            // enum_take_drop_split, over both a list and a range. `drop_while`'s
+            // `if` proves the list it has kept empty until it stops dropping, so
+            // `Enum.reverse_list/1` and `/2` each have a body for `[]`.
+            420, 184,
         ),
         (
             1961, // one activation reached through two closure surfaces

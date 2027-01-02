@@ -31,11 +31,9 @@ Main.main/0[] | @1548-1577 | direct | Named.by_field/1(%Farewell{:name: binary} 
 Main.main/0[] | @1563-1576 | direct | Named.pick/1(int) => %Farewell{:name: binary} | %Greeting{:name: binary} => %Farewell{:name: binary} | %Greeting{:name: binary}
 Named.by_field/1[%Farewell{:name: binary} | %Greeting{:name: binary}] | @1086-1115 | direct-multi | Farewell.hello/1(%Farewell{:name: binary} | %Greeting{:name: binary}) => binary || Greeting.hello/1(%Farewell{:name: binary} | %Greeting{:name: binary}) => binary => binary
 Named.by_pattern/1[%Farewell{:name: binary} | %Greeting{:name: binary}] | @1038-1057 | direct-multi | Farewell.hello/1(%Farewell{:name: binary} | %Greeting{:name: binary}) => binary || Greeting.hello/1(%Farewell{:name: binary} | %Greeting{:name: binary}) => binary => binary
-Named.pick/1[int] | @886-891 | direct | Kernel.>/2(int, int) => :false | :true => :false | :true
 Shapes.by_awaited_call/1[int] | @767-774 | direct | Shapes.pick/1(int) => %Circle{:radius: int} | %Square{:side: int} => %Circle{:radius: int} | %Square{:side: int}
 Shapes.by_awaited_call/1[int] | @805-823 | direct-multi | Circle.area/1(%Circle{:radius: int} | %Square{:side: int}) => int || Square.area/1(%Circle{:radius: int} | %Square{:side: int}) => int => int
 Shapes.by_field/1[%Circle{:radius: int} | %Square{:side: int}] | @700-728 | direct-multi | Circle.area/1(%Circle{:radius: int} | %Square{:side: int}) => int || Square.area/1(%Circle{:radius: int} | %Square{:side: int}) => int => int
 Shapes.by_pattern/1[%Circle{:radius: int} | %Square{:side: int}] | @653-671 | direct-multi | Circle.area/1(%Circle{:radius: int} | %Square{:side: int}) => int || Square.area/1(%Circle{:radius: int} | %Square{:side: int}) => int => int
-Shapes.pick/1[int] | @551-556 | direct | Kernel.>/2(int, int) => :false | :true => :false | :true
 Square.area/1[%Square{:side: int}] | @302-307 | direct | Kernel.*/2(int, int) => int => int
 main/0[] | @1590-1601 | direct | Main.main/0() => binary => binary

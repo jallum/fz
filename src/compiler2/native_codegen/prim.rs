@@ -1378,7 +1378,11 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
     // through the match and is wrapped in `LowerOut::ValueRef(_)` at the
     // bottom of the function.
     match prim {
-        Prim::Proven(value) => Ok(LowerOut::Strict(binding_for_var(var_env, value.0))),
+        Prim::Proven(value) => {
+            let held = binding_for_var(var_env, value.0);
+            let kind = expected_runtime_value_kind(t, value_types, dest_var);
+            Ok(LowerOut::Strict(held_as_proven(body, held, kind)))
+        }
         Prim::Share(value) => {
             let binding = binding_for_var(var_env, value.0);
             body.share_as(binding, share_class(t, value_types, *value));
@@ -1430,9 +1434,9 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             UnOp::Neg => lower_neg(body, t, value_types, var_env, *x),
             UnOp::Not => {
                 let xv = *var_env.get(&x.0).expect("not operand");
-                let truthy = body.value_truthy(xv);
+                let holds = body.boolean_condition(xv);
                 let zero = body.b.ins().iconst(types::I8, 0);
-                let inv = body.b.ins().icmp(IntCC::Equal, truthy, zero);
+                let inv = body.b.ins().icmp(IntCC::Equal, holds, zero);
                 Ok(body.answer(dest_var, inv))
             }
         },
@@ -1897,6 +1901,28 @@ fn raw_scalar_vs_dynamic(
     Some((kind, raw, dyn_side))
 }
 
+/// A value a test proved to be of `kind`, held so that what reads it need not
+/// ask its kind again: a scalar whose kind stood beside it, or in its
+/// reference, is held as its raw word. Any other value is held as it was.
+fn held_as_proven<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    held: CodegenValue,
+    kind: Option<ValueKind>,
+) -> CodegenValue {
+    let raw = match kind {
+        Some(ValueKind::INT) => ArgRepr::RawInt,
+        Some(ValueKind::FLOAT) => ArgRepr::RawF64,
+        Some(ValueKind::ATOM) => ArgRepr::RawAtom,
+        _ => return held,
+    };
+    match held {
+        CodegenValue::Stored { .. } | CodegenValue::AnyRef(_) => {
+            CodegenValue::from_abi_values(&[body.coerce_binding_to(held, raw)], raw)
+        }
+        _ => held,
+    }
+}
+
 /// The kind and raw word of a value held as an unboxed int or atom.
 fn raw_scalar(var_env: &HashMap<u32, CodegenValue>, var: Var) -> Option<(ValueKind, ir::Value)> {
     match binding_for_var(var_env, var.0) {
@@ -2326,8 +2352,8 @@ fn lower_bool_binop<M: cranelift_module::Module>(
 ) -> Result<LowerOut, CodegenError> {
     let av = *var_env.get(&a.0).expect("bool lhs");
     let bvv = *var_env.get(&bv.0).expect("bool rhs");
-    let at = body.value_truthy(av);
-    let bt = body.value_truthy(bvv);
+    let at = body.boolean_condition(av);
+    let bt = body.boolean_condition(bvv);
     let combined = match op {
         BinOp::And => body.b.ins().band(at, bt),
         BinOp::Or => body.b.ins().bor(at, bt),

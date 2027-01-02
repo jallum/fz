@@ -252,8 +252,7 @@ fn tuple_cursor_helper(world: &World, helper: FunctionId, reads: &mut Vec<FactKe
     if entries.iter().any(|entry| {
         matches!(
             entry.tail,
-            LoweredTail::If { .. }
-                | LoweredTail::Dispatch { .. }
+            LoweredTail::Dispatch { .. }
                 | LoweredTail::Try { .. }
                 | LoweredTail::Receive(_)
                 | LoweredTail::ClosureCall { .. }

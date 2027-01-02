@@ -990,7 +990,6 @@ fn tail_value_uses(
                 add(arg.value, whole());
             }
         }
-        LoweredTail::If { cond, .. } => add(*cond, whole()),
         LoweredTail::Dispatch {
             inputs,
             bindings,
@@ -1546,7 +1545,6 @@ fn collect_tail_edges(tail: &LoweredTail, edges: &mut Vec<StaticEdge>) {
         LoweredTail::DirectCall { callee, .. } => edges.extend(callee.function().map(StaticEdge::Direct)),
         LoweredTail::Value { .. }
         | LoweredTail::ClosureCall { .. }
-        | LoweredTail::If { .. }
         | LoweredTail::Dispatch { .. }
         | LoweredTail::Receive(_)
         | LoweredTail::Try { .. }

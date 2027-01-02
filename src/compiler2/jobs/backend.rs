@@ -949,15 +949,6 @@ fn lower_backend_tail(
                     .map_err(|refusal| lowerer.refuse_tail(entry_id, refusal))?,
             }
         }
-        LoweredTail::If {
-            cond,
-            then_entry,
-            else_entry,
-        } => BackendTail::If {
-            cond: *cond,
-            then_entry: *then_entry,
-            else_entry: *else_entry,
-        },
         LoweredTail::Dispatch {
             inputs,
             bindings,
@@ -1536,7 +1527,7 @@ fn collect_tail_atoms(world: &mut World, tail: &BackendTail, names: &mut Executa
         BackendTail::Dispatch { dispatch, .. } => collect_dispatch_atoms(world, &dispatch.plan, names),
         BackendTail::Receive(receive) => collect_dispatch_atoms(world, &receive.dispatch, names),
         BackendTail::ClosureCall { edge, .. } => collect_bad_call_atoms(edge, names),
-        BackendTail::Value { .. } | BackendTail::Unreachable | BackendTail::If { .. } | BackendTail::Try { .. } => {}
+        BackendTail::Value { .. } | BackendTail::Unreachable | BackendTail::Try { .. } => {}
     }
 }
 

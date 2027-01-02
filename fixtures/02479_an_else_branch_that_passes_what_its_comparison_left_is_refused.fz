@@ -1,0 +1,22 @@
+#---
+# purpose: The branch of an if that a comparison with an atom misses holds no such atom, so passing the value where only an atom is allowed is refused and the refusal names what is left
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+#
+# `value` is an integer or `:bad`. The `else` branch runs only where it is not
+# `:bad`, which leaves the integer, and `word/1` takes only atoms.
+defmodule Main do
+  @spec word(atom()) :: atom()
+  def word(a), do: a
+
+  def pick([]), do: 1
+  def pick([_ | _]), do: :bad
+
+  def main() do
+    value = pick(System.argv())
+    IO.inspect(if value == :bad, do: value, else: word(value))
+  end
+end
+
+Main.main()

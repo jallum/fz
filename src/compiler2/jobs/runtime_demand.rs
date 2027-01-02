@@ -1729,14 +1729,10 @@ impl<'a> DemandWalk<'a, '_> {
         }
     }
 
-    /// What a branching tail demands before it enters its first entry: an
-    /// `if` its condition, a decision and a receive their bindings.
+    /// What a branching tail demands before it enters its first entry: a
+    /// decision and a receive their bindings.
     fn before_branches(&mut self, tail: &LoweredTail, live: &mut LiveDemands) {
         let bindings = match tail {
-            LoweredTail::If { cond, .. } => {
-                note_live_demand(self.facts, self.out, live, *cond, RuntimeDemand::whole());
-                return;
-            }
             LoweredTail::Dispatch { bindings, .. } => bindings,
             LoweredTail::Receive(receive) => &receive.bindings,
             _ => return,

@@ -684,8 +684,8 @@ pub enum Prim {
     /// Publish an ownership-splitting edge; scalar lanes are unchanged.
     Share(Var),
     /// The value of a variable, as a variable of the type a passed test proved
-    /// it has. It is the same value in the same form and costs nothing; what
-    /// reads it knows what the test learned.
+    /// it has. It is the same value and costs nothing; what reads it knows what
+    /// the test learned, and a proven scalar's kind is never asked again.
     Proven(Var),
     Extern(CallsiteIdent, ExternId, Vec<ExternArg>),
     /// Call the machine function `FnId` on the argument lanes and answer the

@@ -1000,7 +1000,7 @@ fn compiler2_walks_grow_in_step_with_a_chain_of_branches_whose_arms_raise_or_cal
 /// one body, each result checked right after it by `check/1`. Every construct lowers to
 /// one shared resume entry that both arms flow into, so this body
 /// carries four joins in a row.
-const WALK_CHAIN_SOURCE: &str = "def check(x), do: if x, do: nil, else: panic(\"check failed\")\n\ndef main() do\n  a = if true do 1 else 2 end\n  check(a == 1 or a == 2)\n\n  b = case 1 do\n    1 -> :one\n    _ -> :other\n  end\n  check(b == :one or b == :other)\n\n  c = cond do\n    1 == 2 -> :a\n    true -> :b\n  end\n  check(c == :a or c == :b)\n\n  d = with {:ok, x} <- {:ok, 1}, {:ok, y} <- {:ok, 2} do\n    x + y\n  end\n  check(d == 3)\nend\n";
+const WALK_CHAIN_SOURCE: &str = "def check(x), do: if x, do: nil, else: panic(\"check failed\")\n\ndef main() do\n  a = if 1 < 2 do 1 else 2 end\n  check(a == 1 or a == 2)\n\n  b = case 1 do\n    1 -> :one\n    _ -> :other\n  end\n  check(b == :one or b == :other)\n\n  c = cond do\n    1 == 2 -> :a\n    true -> :b\n  end\n  check(c == :a or c == :b)\n\n  d = with {:ok, x} <- {:ok, 1}, {:ok, y} <- {:ok, 2} do\n    x + y\n  end\n  check(d == 3)\nend\n";
 
 /// How many entries the last walk of `function` by `walker` (`semantic`,
 /// `runtime_demand` or `executable_facts`) visited. Type analysis re-runs an
@@ -1214,13 +1214,14 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     assert_eq!(
         entries.len(),
         // Each construct lowers to its arms and the join they deliver to, and each
-        // `or` to a decision whose miss raises in place: one clause entry, 18 arm
-        // entries and 14 delivered resumes. A `cond` clause decides its condition's
-        // truthiness in the same decision that enters its body: `nil` and `false`
-        // lead to its miss, the next clause or `CondClauseError` raised in place
-        // after the last, so truthiness adds no entry.
-        33,
-        "if/case/cond/with chained once each, a check after each, lower main/0 to 33 resume entries"
+        // `or` to a decision whose miss raises in place. The right side of two of
+        // the `or`s is a question, `b == :other` and `c == :b`, and answers through
+        // a `true` arm and a `false` arm. A condition is decided in the same
+        // decision that enters its branch: what fails it leads to its miss, the
+        // `else`, the next clause, or `CondClauseError` raised in place after the
+        // last, so its truth adds no entry.
+        35,
+        "if/case/cond/with chained once each, a check after each, lower main/0 to 35 resume entries"
     );
 
     // Type analysis re-runs main/0's activation as callee facts settle (`check`
@@ -1230,24 +1231,26 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     // this test pins. Each activation's plans are trimmed to what its types
     // leave, so an arm the types rule out is not an entry the walk reaches, and
     // a join reached with more than one delivered value is walked once per
-    // value: 40 visits.
+    // value: 33 visits. Nothing walks the failure of the `cond`, whose last clause is
+    // `true`. `b == :one` and `c == :a` are questions their subjects'
+    // types settle, so only the side that holds is walked.
     assert_eq!(
         last_walk(&capture, main, "semantic"),
-        Some(40),
+        Some(33),
         "type analysis walks only the entries its trimmed plans reach"
     );
     // Runtime demand and executable facts walk backwards from a constant
     // outgoing demand/need, so every entry answers from one scope: one walk
-    // apiece, over the 31 of the 33 entries the trimmed plans reach.
+    // apiece, over the 30 of the 35 entries the trimmed plans reach.
     assert_eq!(
         last_walk(&capture, main, "runtime_demand"),
-        Some(31),
-        "runtime demand walks the 31 entries the trimmed plans reach, once each"
+        Some(30),
+        "runtime demand walks the 30 entries the trimmed plans reach, once each"
     );
     assert_eq!(
         last_walk(&capture, main, "executable_facts"),
-        Some(31),
-        "executable facts walks the 31 entries the trimmed plans reach, once each"
+        Some(30),
+        "executable facts walks the 30 entries the trimmed plans reach, once each"
     );
 }
 
@@ -1366,7 +1369,7 @@ fn compiler2_inline_bitstring_recipes_have_distinct_subjects() {
     let dispatch = entries
         .iter()
         .find_map(|entry| match &entry.tail {
-            LoweredTail::Dispatch { dispatch, .. } => Some(dispatch),
+            LoweredTail::Dispatch { dispatch, .. } if dispatch.plan.outcomes.len() == 3 => Some(dispatch),
             _ => None,
         })
         .expect("main dispatches bitstring recipes");
@@ -11266,8 +11269,7 @@ fn a_byte_walk_resolves_its_binary_inline_and_loads_each_byte() {
 
 /// Whether a step is a binary, and which of its two forms, is read from the
 /// reference's own kind bits, and the answer feeds the branch as a condition:
-/// the generated code asks the runtime neither for the type nor for the truth
-/// of a boxed answer.
+/// the generated code does not ask the runtime for the type.
 #[test]
 fn a_byte_walk_tests_its_binary_inline_and_branches_on_a_raw_condition() {
     let clif = lowered_clif_text(concat!(
@@ -11278,12 +11280,10 @@ fn a_byte_walk_tests_its_binary_inline_and_branches_on_a_raw_condition() {
         "end\n",
         "def main(), do: P.go(\"abc\")\n",
     ));
-    for runtime_call in ["fz_type_of", "fz_truthy_ref"] {
-        assert!(
-            !clif.contains(runtime_call),
-            "a binary match step does not call {runtime_call}:\n{clif}"
-        );
-    }
+    assert!(
+        !clif.contains("fz_type_of"),
+        "a binary match step does not call fz_type_of:\n{clif}"
+    );
 }
 
 /// Whether the lowered CLIF declares the runtime symbol `name` as an import.
@@ -11462,6 +11462,43 @@ fn atom_ordering_in_a_guard_asks_the_runtime_only_on_the_cold_tie_path() {
     }
 }
 
+/// What a guard's type test proves is known to the comparison after it: a value
+/// of any kind that passed `is_atom` is ordered against an atom in place, and
+/// one that passed `is_integer` against an integer with no runtime ordering.
+#[test]
+fn a_comparison_after_a_type_test_knows_the_kind_the_test_proved() {
+    let program = |guard: &str, bound: &str| {
+        format!(
+            concat!(
+                "defmodule P do\n",
+                "  def go(a, b, n), do: walk(a, b, n, 0)\n",
+                "  defp walk(_a, _b, 0, acc), do: acc\n",
+                "  defp walk(a, b, n, acc), do: walk(a, b, n - 1, if(test(a, b), do: acc + 1, else: acc))\n",
+                "  defp test(x, b) when {guard}(x) and x < b, do: true\n",
+                "  defp test(_x, _b), do: false\n",
+                "end\n",
+                "def pick([]), do: String.to_atom(\"a\")\n",
+                "def pick([_ | _]), do: 1\n",
+                "def main(), do: P.go(pick(System.argv()), {bound}, String.length(\"abc\"))\n",
+            ),
+            guard = guard,
+            bound = bound,
+        )
+    };
+    for (guard, bound) in [
+        ("is_atom", "String.to_atom(\"z\")"),
+        ("is_integer", "String.length(\"z\")"),
+    ] {
+        let clif = lowered_clif_text(&program(guard, bound));
+        for general in ["fz_value_cmp_ref", "fz_value_cmp_cold", "fz_value_cmp_raw_const"] {
+            assert!(
+                !declares_import(&clif, general),
+                "`{guard}(x) and x < b` proves the kind of both sides, so it never asks {general}:\n{clif}"
+            );
+        }
+    }
+}
+
 /// A receive's matcher runs under whichever process is matching: the sender
 /// inside `send`, the receiver scanning its mailbox. It learns which from the
 /// pinned register, as all compiled code does, so its four parameters are the
@@ -11571,7 +11608,7 @@ fn a_pair_that_is_not_two_atoms_still_asks_the_runtime() {
             "[String.length(\"a\")], [String.length(\"abc\")]",
         )
     };
-    for (condition, import) in [("a == b", "fz_op_eq"), ("a < b", "fz_value_cmp_ref")] {
+    for (condition, import) in [("a == b", "fz_value_eq_widening_ref"), ("a < b", "fz_value_cmp_cold")] {
         let clif = lowered_clif_text(&program(condition));
         assert!(
             declares_import(&clif, import),
@@ -12204,7 +12241,7 @@ def maplist([], _f), do: []
 def maplist([h | t], f), do: [f.(h) | maplist(t, f)]
 
 def main() do
-  g = if true, do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
+  g = if System.argv() == [], do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
   dbg(maplist([1, 2], g))
 end
 "#
@@ -12246,8 +12283,8 @@ def apply_int(f), do: f.(10)
 def apply_tuple(g), do: g.({3, 4})
 
 def main() do
-  a = if true, do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
-  b = if true, do: (fn ({x, y}) -> x + y end), else: (fn ({x, y}) -> x * y end)
+  a = if System.argv() == [], do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
+  b = if System.argv() == [], do: (fn ({x, y}) -> x + y end), else: (fn ({x, y}) -> x * y end)
   dbg(apply_int(a))
   dbg(apply_tuple(b))
 end
@@ -15949,11 +15986,14 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// zero over a class nobody looked at. The gate prints the variant breakdown
 /// beside them, and reading the readable variants is fz-kdt.187's.
 ///
+/// An `if` and a `cond` clause are decisions like a `case`, and are counted
+/// with it.
+///
 /// A kind that reads zero plans is ABSENT here rather than zero, because the
 /// walk only reports the kinds it saw; a row appearing or leaving is the
 /// census fixtures changing shape, which wants looking at either way.
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
-    &[("case", 64, 39), ("entry", 135, 123), ("receive", 2, 0)];
+    &[("case", 162, 62), ("entry", 130, 118), ("receive", 2, 0)];
 
 /// The subjects at which testing `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
@@ -18305,8 +18345,9 @@ fn compiler2_static_callee_facts_are_extracted_once_per_body_and_answer_recursio
 
     // (a) the edges themselves. Named rather than id-compared, because the
     // graph is the WHOLE static graph: an operator call is a call, so `+` and
-    // `<=` are edges into the runtime module exactly like `a` and `ping` are
-    // edges into this source.
+    // `-` are edges into the runtime module exactly like `a` and `ping` are
+    // edges into this source. The `<=` that `ping` tests is no call: a condition
+    // that compares a name with a number is asked as a guard.
     let callees = |function: FunctionId| compiler.world().static_callees(function).to_vec();
     let edge_names = |function: FunctionId| {
         callees(function)
@@ -18329,7 +18370,7 @@ fn compiler2_static_callee_facts_are_extracted_once_per_body_and_answer_recursio
     );
     assert_eq!(
         edge_names(ping),
-        names(["<=", "pong"]),
+        ["pong"].map(str::to_string).into_iter().collect(),
         "the mutual pair points at pong"
     );
     assert_eq!(edge_names(pong), names(["-", "ping"]), "the mutual pair points back");
@@ -23050,10 +23091,9 @@ fn backend_direct_call_in_entry(
             target: CallEdge::Direct(target),
             ..
         } if local_call_target(&target.callee).activation.function == callee => Some(&entry.tail),
-        BackendTail::If {
-            then_entry, else_entry, ..
-        } => backend_direct_call_in_entry(entries, *then_entry, callee)
-            .or_else(|| backend_direct_call_in_entry(entries, *else_entry, callee)),
+        BackendTail::Dispatch { dispatch, .. } => dispatch
+            .targets()
+            .find_map(|target| backend_direct_call_in_entry(entries, target, callee)),
         _ => None,
     }
 }
@@ -23269,10 +23309,9 @@ fn direct_call_in_entry(
             callee: function,
             ..
         } if function.function() == Some(callee) => Some((*callsite, *value)),
-        crate::compiler2::LoweredTail::If {
-            then_entry, else_entry, ..
-        } => direct_call_in_entry(entries, *then_entry, callee)
-            .or_else(|| direct_call_in_entry(entries, *else_entry, callee)),
+        crate::compiler2::LoweredTail::Dispatch { dispatch, .. } => dispatch
+            .targets()
+            .find_map(|target| direct_call_in_entry(entries, target, callee)),
         _ => None,
     }
 }
@@ -23293,9 +23332,9 @@ pub(crate) fn direct_callee_in_entry(
     let entry = &entries[entry_id.as_u32() as usize];
     match &entry.tail {
         crate::compiler2::LoweredTail::DirectCall { callee: function, .. } => function.function(),
-        crate::compiler2::LoweredTail::If {
-            then_entry, else_entry, ..
-        } => direct_callee_in_entry(entries, *then_entry).or_else(|| direct_callee_in_entry(entries, *else_entry)),
+        crate::compiler2::LoweredTail::Dispatch { dispatch, .. } => dispatch
+            .targets()
+            .find_map(|target| direct_callee_in_entry(entries, target)),
         _ => None,
     }
 }
@@ -24614,7 +24653,7 @@ fn compiler2_dispatch_reachability_preserves_correlated_tuple_inputs() {
         "correlated_tuple_dispatch.fz",
         r#"
 def choose() do
-  if true, do: {:a, :x}, else: {:b, :y}
+  if System.argv() == [], do: {:a, :x}, else: {:b, :y}
 end
 
 def classify({:a, :x}), do: :left
@@ -24640,7 +24679,7 @@ def main(), do: classify(choose())
         "projected_tuple_dispatch.fz",
         r#"
 def choose() do
-  if true, do: {:a, [true]}, else: {:b, [false]}
+  if System.argv() == [], do: {:a, [true]}, else: {:b, [false]}
 end
 
 def classify({:a, [true | _tail]}), do: :left
@@ -24662,7 +24701,7 @@ def main(), do: classify(choose())
         "nested_tuple_dispatch.fz",
         r#"
 def choose() do
-  if true, do: {:outer, {:a, :x}}, else: {:outer, {:b, :y}}
+  if System.argv() == [], do: {:outer, {:a, :x}}, else: {:outer, {:b, :y}}
 end
 
 def classify({:outer, {:a, :x}}), do: :left
@@ -24684,7 +24723,7 @@ def main(), do: classify(choose())
         "list_of_tuples_dispatch.fz",
         r#"
 def choose() do
-  if true, do: [{:a, :x}], else: [{:b, :y}]
+  if System.argv() == [], do: [{:a, :x}], else: [{:b, :y}]
 end
 
 def classify([{:a, :x} | _tail]), do: :left
@@ -24827,6 +24866,47 @@ def main(), do: loop(<<0>>, [], 1)
             inferred, expected,
             "{sites} recursive call sites with object payload {object_payload}"
         );
+    }
+}
+
+/// What a condition proves of a name holds wherever that branch leads, however
+/// the condition is put together: a part that is no guard, such as a `rem` that
+/// may raise, loses nothing its other parts proved. `value` is an integer or
+/// `:bad`, and `seen/1` is reached only where it is an integer, so `seen/1` is
+/// compiled for an integer alone.
+#[test]
+fn a_branch_knows_what_every_part_of_its_condition_proved() {
+    for body in [
+        "if is_integer(value), do: seen(value), else: value",
+        "if not is_integer(value), do: value, else: seen(value)",
+        "if value == :bad, do: value, else: seen(value)",
+        "if is_integer(value) and value < n, do: seen(value), else: value",
+        "if is_integer(value) and rem(value, 2) == 0, do: seen(value), else: value",
+        "if rem(n, 2) == 0 and is_integer(value), do: seen(value), else: value",
+        "if rem(n, 2) == 0 and is_integer(value) and rem(value, 2) == 0, do: seen(value), else: value",
+        "if rem(n, 2) == 1 or is_atom(value), do: value, else: seen(value)",
+        "if is_atom(value) or rem(value, 2) == 1, do: value, else: seen(value)",
+        "is_integer(value) and seen(value) == {:seen, 2}",
+        "is_atom(value) or seen(value) == {:seen, 2}",
+        "ok = is_integer(value) and rem(n, 2) == 0\n    if ok, do: seen(value), else: value",
+        "cond do\n      rem(n, 2) == 1 -> value\n      value == :bad -> value\n      true -> seen(value)\n    end",
+    ] {
+        let source = format!(
+            concat!(
+                "defmodule Main do\n",
+                "  def seen(value), do: {{:seen, value}}\n",
+                "  def pick([]), do: 2\n",
+                "  def pick([_ | _]), do: :bad\n",
+                "  def go(value, n) do\n    {body}\n  end\n",
+                "  def main(), do: go(pick(System.argv()), length(System.argv()))\n",
+                "end\n",
+            ),
+            body = body
+        );
+        crate::compiler2::drive_harness::Drive::source("conditions.fz", &source)
+            .open_root(Some("Main"), "main", 0)
+            .settle()
+            .assert_keyed_only_at(&["seen"], "int", body);
     }
 }
 
