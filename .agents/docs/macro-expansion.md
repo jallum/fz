@@ -603,9 +603,8 @@ either holds a required-macro entry for it or holds any binding from its module
 (`World::macro_callable_remotely`). Both live in the lexical namespace, so a
 `require` or `import` covers its own scope and no sibling.
 
-- `require Helpers` binds a required-macro entry per selected exported macro. An
-  exact `only:` list can reserve those identities before the provider interface
-  is ready; `except:` removes the denied ones. A required-macro entry binds no
+- `require Helpers` binds a required-macro entry per selected exported macro:
+  the ones `only:` lists, or all but the ones `except:` denies. A required-macro entry binds no
   name: name lookups never meet it.
 - `import Helpers` in any shape (`only:`, `except:`, neither) binds callables of
   `Helpers`, and any such binding makes every macro of `Helpers` callable by

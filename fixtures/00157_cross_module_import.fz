@@ -1,7 +1,7 @@
 #---
-# purpose: a cross-module import whose provider module is never submitted leaves the root permanently unresolved
+# purpose: an import of a module nothing defines is refused where it is written
 # expect: diagnostic
-# diagnostic.code: resolve/unknown-import
+# diagnostic.code: resolve/unknown-module
 #---
 defmodule User do
   import Math, only: [add: 2]

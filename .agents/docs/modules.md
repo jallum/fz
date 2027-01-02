@@ -534,11 +534,15 @@ declared later in the same scope:
    `@type` name (as `Type`), and every child module / protocol name, so forward
    references resolve in both value and type positions.
 2. **Apply, in source order.** Resolve `alias`, `import`, and `require`.
-   Exact `only:` imports/requires can mint `FunctionId`s lazily by recording
-   interface expectations and binding `Callable` placeholders immediately.
-   Set-valued `import M` / `import M, except: ...` and the corresponding
-   `require` forms wait on `FactKey::ModuleInterface(module)`, because they
-   need the provider's full exported callable set before they can bind names.
+   An `import` or `require`, whatever it selects, waits on
+   `FactKey::ModuleInterface(module)` and binds what the interface exports. A
+   scope is walked again each time something it needs arrives, so a name must
+   bind the same way on every walk: a binding that changed would change the
+   source of each expression below it, those that already ran included
+   (fixture `02627`). The prelude's `import Kernel, only: [...]` is the one
+   exception. `Kernel` is defined on top of the prelude, so the prelude cannot
+   wait for it and always binds `Callable` references that `Kernel`'s interface
+   is expected to answer (`ScopeDirective::bind_expected_imports`).
    An import of a module the scope already imports replaces what the earlier
    one brought in (`NamespaceStore::replace_imports_of` pushes an
    `ImportsReplaced` entry, then the selected callables bind again), with one
