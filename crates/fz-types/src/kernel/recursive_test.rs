@@ -1919,3 +1919,59 @@ fn a_subtracted_cell_over_a_member_holds_the_members_cells() {
     let a_then_c = t.cons_cell(a, c_list);
     assert_element_type_is(&mut t, three, a_then_c, &[a, b, c]);
 }
+
+#[test]
+fn tuple_factor_permutations_return_to_the_open_question() {
+    use crate::kernel::sigs::TupleSig;
+    let mut t = Types::new();
+    let (a, b) = (t.int(), t.str_t());
+    let mut d = Descr::tuple_of(vec![a, b]).intersect(&Descr::tuple_of(vec![b, a]));
+    d.tuples[0].neg = vec![TupleSig::rectangle(vec![a, a]), TupleSig::rectangle(vec![b, b])];
+    let recursion = Recursion::default();
+    recursion.assume(Question::Empty(&d), unfinished, || {
+        let mut other = d.clone();
+        other.tuples[0].pos.reverse();
+        other.tuples[0].neg.reverse();
+        assert!(
+            recursion.assume(Question::Empty(&other), unfinished, || false),
+            "the same meet in reverse order must reach the open assumption"
+        );
+        let mut changed = other.clone();
+        changed.tuples[0].pos[0].elems.reverse();
+        assert!(
+            !recursion.assume(Question::Empty(&changed), unfinished, || false),
+            "tuple positions matter"
+        );
+        let mut linked = other.clone();
+        linked.tuples[0].pos[0].equal.push((0, 1));
+        assert!(
+            !recursion.assume(Question::Empty(&linked), unfinished, || false),
+            "equality links matter"
+        );
+        let clause = &mut other.tuples[0];
+        std::mem::swap(&mut clause.pos, &mut clause.neg);
+        assert!(
+            !recursion.assume(Question::Empty(&other), unfinished, || false),
+            "signs matter"
+        );
+        false
+    });
+}
+
+#[test]
+fn tuple_alternatives_in_reverse_order_reuse_a_decided_answer() {
+    let mut t = Types::new();
+    let mut d = Descr::tuple_of(vec![t.int()]);
+    d.tuples.extend(Descr::tuple_of(vec![t.str_t()]).tuples);
+    let mut reversed = d.clone();
+    reversed.tuples.reverse();
+    let recursion = Recursion::default();
+    let decide = std::cell::Cell::new(0);
+    let int = t.int();
+    recursion.assume(question(&t, int), unfinished, || {
+        decided(&recursion, &Question::Empty(&d), &decide, || false);
+        decided(&recursion, &Question::Empty(&reversed), &decide, || false);
+        true
+    });
+    assert_eq!(decide.get(), 1, "the union asks one emptiness question");
+}

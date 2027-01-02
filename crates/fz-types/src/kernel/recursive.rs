@@ -68,6 +68,7 @@
 //! would recognise can still get a second id for one meaning.
 
 use crate::ClosureTarget;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::hash::BuildHasher;
@@ -292,6 +293,23 @@ pub(super) struct SettleAnswers {
     pub(super) reused: u64,
 }
 
+/// Structural intersections append factors in traversal order. A proof can
+/// return to the same meet in a different order before it is interned.
+/// Only the local key needs a total order: unfinished nodes can name each
+/// other, so following their descriptors for storage order would recurse.
+fn proof_operand(d: &Descr) -> Cow<'_, Descr> {
+    if d.tuples.is_sorted() && d.tuples.iter().all(|c| c.pos.is_sorted() && c.neg.is_sorted()) {
+        return Cow::Borrowed(d);
+    }
+    let mut key = d.clone();
+    for c in &mut key.tuples {
+        c.pos.sort_unstable();
+        c.neg.sort_unstable();
+    }
+    key.tuples.sort_unstable();
+    Cow::Owned(key)
+}
+
 impl Questions {
     /// Reuse a standing answer or open the question at its root-local slot.
     /// A caller inherits the outstanding assumptions of the answer it uses.
@@ -302,6 +320,8 @@ impl Questions {
         {
             self.asked += 1;
         }
+        let key = question.map(proof_operand);
+        let question = key.borrowed();
         let hash = self.hasher.hash_one(question);
         let keeps = !self.forgetful();
         let open = self
@@ -322,7 +342,7 @@ impl Questions {
                 let id = QuestionId(entries.len());
                 entries.push(QuestionEntry {
                     hash,
-                    key: question.map(Descr::clone),
+                    key: key.map(Cow::into_owned),
                     standing: None,
                     lifetime: if keeps { lifetime() } else { AnswerLifetime::Root },
                 });
