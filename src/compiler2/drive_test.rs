@@ -17599,6 +17599,26 @@ fn diagnostics_of_a_failed_compile(text: &str) -> Vec<(&'static str, String, Str
         .collect()
 }
 
+/// With no `for:` an implementation is for the module around it, so outside
+/// any module there is nothing for it to be for.
+#[test]
+fn an_implementation_outside_any_module_needs_a_target() {
+    let diagnostics = diagnostics_of_a_failed_compile(
+        "defprotocol P do\n  def p(x)\nend\ndefimpl P do\n  def p(x), do: x\nend\ndef main(), do: P.p(1)\n",
+    );
+    let reported: Vec<_> = diagnostics
+        .iter()
+        .map(|(code, text, _)| (*code, text.as_str()))
+        .collect();
+    assert_eq!(
+        reported,
+        [(
+            "resolve/implementation-target",
+            "defimpl/3 expects a :for option when declared outside a module"
+        )]
+    );
+}
+
 /// A literal index that no field of the known tuple can answer is refused at
 /// compile time, whichever way the read is written and whichever side of the
 /// tuple the index falls: `:erlang.element/2` counts from one, so 0 and 3 are

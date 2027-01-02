@@ -1928,13 +1928,19 @@ impl World {
         (owner, span) > (kept_owner, kept)
     }
 
-    /// Scopes `id` as declared in `enclosing`: its body sees what `enclosing`
-    /// imports and aliases and what is defined outside any module, but not the
+    /// Scopes `id` as declared in `enclosing` (`body_scope`).
+    pub fn scope_module(&mut self, id: ModuleId, enclosing: Namespace) {
+        let base = self.body_scope(id, enclosing);
+        self.modules.scope(id, base);
+    }
+
+    /// The scope the body of `id` starts in: it sees what `enclosing` imports
+    /// and aliases and what is defined outside any module, but not the
     /// functions, macros, types and attributes of a module around it.
     /// `__MODULE__` names the module itself. This is the one place a module's
     /// own name enters its scope, so every position that writes a module name
     /// resolves `__MODULE__` through `resolve_module_name`.
-    pub fn scope_module(&mut self, id: ModuleId, enclosing: Namespace) {
+    pub(crate) fn body_scope(&mut self, id: ModuleId, enclosing: Namespace) -> Namespace {
         let functions = &self.functions;
         let inherited = self.namespaces.without_definitions(enclosing, |symbol| match symbol {
             NamespaceSymbol::Function(function)
@@ -1943,8 +1949,7 @@ impl World {
             NamespaceSymbol::Type(name) => !name.module.is_global(),
             NamespaceSymbol::Module(_) | NamespaceSymbol::Splice(_) => false,
         });
-        let base = self.bind_namespace(inherited, ENCLOSING_MODULE, NamespaceSymbol::Module(id));
-        self.modules.scope(id, base);
+        self.bind_namespace(inherited, ENCLOSING_MODULE, NamespaceSymbol::Module(id))
     }
 
     pub fn reference_function(

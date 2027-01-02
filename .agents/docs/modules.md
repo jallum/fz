@@ -178,7 +178,7 @@ An `alias` is read in the scope above it, so after `alias Inner, as: I`,
 is read before any is bound (fixture `02630`).
 
 `__MODULE__` is the one exception to "adds nothing", and it is a binding like
-any other: `World::scope_module` scopes a module (a `defmodule`, a
+any other: `World::body_scope` scopes a module (a `defmodule`, a
 `defprotocol` or the module a `defimpl` defines) with `__MODULE__` bound to
 itself (`namespace::ENCLOSING_MODULE`). A written module name that starts
 with it, `%__MODULE__{}` or `__MODULE__.Inner.t()` in a type, therefore walks

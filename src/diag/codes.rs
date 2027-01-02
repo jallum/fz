@@ -56,6 +56,8 @@ pub const RESOLVE_TYPE_ALIAS: DiagCode = DiagCode("resolve/type-alias");
 pub const RESOLVE_UNKNOWN_STRUCT_FIELD: DiagCode = DiagCode("resolve/unknown-struct-field");
 pub const RESOLVE_NOT_A_STRUCT: DiagCode = DiagCode("resolve/not-a-struct");
 pub const RESOLVE_NOT_AN_EXCEPTION: DiagCode = DiagCode("resolve/not-an-exception");
+/// A `defimpl` with no `for:` and no module around it to be for.
+pub const RESOLVE_IMPLEMENTATION_TARGET: DiagCode = DiagCode("resolve/implementation-target");
 pub const RESOLVE_NOT_A_PROTOCOL: DiagCode = DiagCode("resolve/not-a-protocol");
 pub const RESOLVE_DUPLICATE_STRUCT: DiagCode = DiagCode("resolve/duplicate-struct");
 pub const RESOLVE_STRUCT_OUTSIDE_MODULE: DiagCode = DiagCode("resolve/struct-outside-module");

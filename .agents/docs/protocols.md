@@ -62,6 +62,15 @@ impls that concatenate alike) is a redefinition: the compiler warns `redefining
 module A.B.C` (`resolve/module-redefined`) and keeps the later definition in source
 order, as Elixir does.
 
+The protocol and the target are each written as an alias path, as `__MODULE__`
+with any `.Inner` after it, or as an atom (`parse_module_reference`). Without
+`for:` an implementation is for the module it is written in, so a `defimpl`
+outside any module needs one (`resolve/implementation-target`). Both names
+resolve in the scope the `defimpl` stands in. `register_protocol_impl_providers`
+finds the implementations of a module that has not been defined yet, and starts
+from the scope that module's body starts in (`World::body_scope`). Fixture
+`02678`.
+
 An impl body's `@type`, `@typep` and `@opaque` declarations are declared in the
 impl module (`Proto.Target`), the way a module body's are: the impl's own `@spec`
 names them bare, another module names one `Enumerable.List.t()`, an unknown type

@@ -29,6 +29,7 @@ fn all_codes_follow_stage_slash_kind_format() {
         RESOLVE_OVERRIDABLE,
         RESOLVE_IMPORT_CONFLICT,
         RESOLVE_SCRIPT_AND_MAIN,
+        RESOLVE_IMPLEMENTATION_TARGET,
         RESOLVE_NOT_A_PROTOCOL,
         PROTOCOL_MISSING_CALLBACK,
         MACRO_NOT_A_DEFMACRO,
