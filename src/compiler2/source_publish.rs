@@ -2731,14 +2731,15 @@ fn note_protocol_domain_type(
 /// declares it, as Elixir's `defmodule` does: a single-segment name binds
 /// itself to the declared module; a dotted name declared at the root binds
 /// nothing; a dotted name nested in a module binds its first segment to the
-/// parent's child of that segment, so `H.T.me()` inside `M` reaches `M.H.T`.
+/// parent's child of that segment, so `H.T.me()` inside `M` reaches `M.H.T`;
+/// a name written from `Elixir` binds nothing.
 fn declared_module_binding(
     world: &mut World,
     parent: ModuleId,
     name: &ModuleName,
     declared: ModuleId,
 ) -> Option<(String, ModuleId)> {
-    if name.is_bare_atom() {
+    if name.is_bare_atom() || name.written_from_root().is_some() {
         return None;
     }
     let first = name.segments().first()?.clone();
@@ -2766,6 +2767,9 @@ fn bind_declared_module(
 }
 
 fn reference_declared_module(world: &mut World, parent: ModuleId, name: &ModuleName) -> ModuleId {
+    if let Some(name) = name.written_from_root() {
+        return world.reference_module(name);
+    }
     let name = match world.module_name(parent) {
         Some(parent) if !name.is_bare_atom() => {
             ModuleName::from_segments(parent.segments().iter().chain(name.segments()).cloned().collect())

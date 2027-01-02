@@ -1,0 +1,11 @@
+#---
+# purpose: "Elixir is the root every module hangs from, so no alias renames it."
+# expect: diagnostic
+# diagnostic.code: resolve/alias-name
+#---
+defmodule M do
+  alias List, as: Elixir
+  def f(), do: 1
+end
+
+IO.inspect(M.f())

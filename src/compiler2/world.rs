@@ -4078,8 +4078,12 @@ impl World {
     /// struct, a call's qualifier, a capture, a type's prefix. As in Elixir,
     /// the first segment is looked up in scope and the rest are walked from
     /// what it binds; a first segment nothing binds means the name is the
-    /// root module spelled that way.
+    /// root module spelled that way. A path written from `Elixir` asks the
+    /// scope nothing.
     pub(crate) fn resolve_module_name(&mut self, head: Namespace, path: &ModuleName) -> ModuleId {
+        if let Some(module) = path.written_from_root() {
+            return self.reference_module(module);
+        }
         match self.bound_module_path(head, path) {
             Some(module) => module,
             None => self.reference_module(path.clone()),

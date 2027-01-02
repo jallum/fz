@@ -14,10 +14,11 @@ use super::identity::{FunctionId, ModuleId};
 use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleInterfaceCallable};
 use super::namespace::{Namespace, NamespaceSymbol};
 use super::quoted_expander::DirectedScope;
-use super::quoted_surface::{AliasForm, CallableKind, ImportForm, ImportSelection, ScopeForm};
+use super::quoted_surface::{AliasBinding, AliasForm, CallableKind, ImportForm, ImportSelection, ScopeForm};
 use super::scope::ScopeSnapshot;
 use super::world::World;
 use fz_engine::FatalError;
+use fz_runtime::module_name::ALIAS_ATOM_ROOT;
 
 /// A scope form being applied to a namespace, with the world it reads and the
 /// place it stands: the module whose scope it is, and the source it came from.
@@ -39,23 +40,36 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     /// wait on.
     pub(crate) fn apply(&mut self, form: &ScopeForm) -> Result<Option<JobEffects>, FatalError> {
         match form {
-            ScopeForm::Alias(alias) => {
-                self.apply_alias(alias);
-                Ok(None)
-            }
+            ScopeForm::Alias(alias) => self.apply_alias(alias).map(|()| None),
             ScopeForm::Import(import) => self.apply_import(import),
             ScopeForm::Require(import) => self.apply_require(import),
             _ => unreachable!("only alias, import and require are scope directives"),
         }
     }
 
-    fn apply_alias(&mut self, alias: &AliasForm) {
+    fn apply_alias(&mut self, alias: &AliasForm) -> Result<(), FatalError> {
         for binding in &alias.bindings {
-            let module = self
-                .world
-                .reference_module(ModuleName::from_segments(binding.path.clone()));
+            self.refuse_renaming_the_root(&binding.as_name, alias.span)?;
+            let module = aliased_module(self.world, binding);
             self.bind_module_name(&binding.as_name, module);
         }
+        Ok(())
+    }
+
+    /// `Elixir` is the root every module hangs from, so no scope gives that
+    /// name to a module.
+    fn refuse_renaming_the_root(&self, name: &str, span: Span) -> Result<(), FatalError> {
+        if name != ALIAS_ATOM_ROOT {
+            return Ok(());
+        }
+        Err(emit_job_diagnostic(
+            self.telemetry,
+            Diagnostic::error(
+                codes::RESOLVE_ALIAS_NAME,
+                format!("`{name}` is the root of every module, so it cannot be the name of an alias"),
+                span,
+            ),
+        ))
     }
 
     fn bind_module_name(&mut self, name: &str, module: ModuleId) {
@@ -68,6 +82,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         let required_module = self.start(import)?;
         self.bind_required_module_path(import, required_module);
         if let Some(name) = &import.as_name {
+            self.refuse_renaming_the_root(name, import.span)?;
             self.bind_module_name(name, required_module);
         }
         self.namespace = self.world.bind_required_module(self.namespace, required_module);
@@ -154,7 +169,15 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         Ok(module)
     }
 
+    /// Makes the written path reach `module` through its first segment. A path
+    /// written from `Elixir` reaches it from any scope already.
     fn bind_required_module_path(&mut self, import: &ImportForm, module: ModuleId) {
+        if ModuleName::from_segments(import.path.clone())
+            .written_from_root()
+            .is_some()
+        {
+            return;
+        }
         let Some((first, rest)) = import.path.split_first() else {
             return;
         };
@@ -355,13 +378,20 @@ fn is_of_kind(callable: &ModuleInterfaceCallable, kind: CallableKind) -> bool {
     }
 }
 
+/// The module an `alias` gives a name: the one its path spells from the root,
+/// with `Elixir` written or not.
+fn aliased_module(world: &mut World, binding: &AliasBinding) -> ModuleId {
+    let path = ModuleName::from_segments(binding.path.clone());
+    world.reference_module(path.written_from_root().unwrap_or(path))
+}
+
 /// The module an `alias`, `import` or `require` names: the one a body's
 /// statement is the value of. An alias group names the last of its members.
 pub(crate) fn directive_module(world: &mut World, namespace: Namespace, form: &ScopeForm) -> ModuleId {
     match form {
         ScopeForm::Alias(alias) => {
             let binding = alias.bindings.last().expect("an alias binds at least one name");
-            world.reference_module(ModuleName::from_segments(binding.path.clone()))
+            aliased_module(world, binding)
         }
         ScopeForm::Import(import) | ScopeForm::Require(import) => {
             world.resolve_module_name(namespace, &ModuleName::from_segments(import.path.clone()))
