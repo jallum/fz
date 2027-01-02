@@ -509,6 +509,19 @@ map axes. An axis denotes the UNION of its clauses, so a clause the union of
 its surviving siblings already covers adds nothing and is dropped
 (`A ⊆ B₁ ∨ … ∨ Bₙ ⇒ A ∨ B₁ ∨ … ∨ Bₙ = B₁ ∨ … ∨ Bₙ`), and an axis whose clauses
 between them cover the axis IS that axis's top and collapses to it.
+Before it, absorption drops every NEGATIVE THE SIBLINGS GIVE BACK
+(`axis::drop_negatives_given_back`): a clause `C ∧ ¬N` beside siblings `S` is
+`C ∨ S` whenever `C ∧ N ⊆ S`, so the negative takes nothing from the union and
+goes. The widened clause then covers the siblings that gave it back, and the
+rule below drops them: `{:limit, int} ∨ ({any, any} ∧ ¬{:limit, :infinity} ∧
+¬{:limit, int})` is `{any, any} ∧ ¬{:limit, :infinity}`, one id. So a union
+that gives back what a difference subtracted is one id with the difference
+that never subtracted it, which clause-by-clause narrowing of keyword options
+builds. It does NOT join a difference with the carving of its complement:
+`{any, any} ∧ ¬{int, int}` and `{¬int, any} ∨ {any, ¬int}` are one set and
+still two ids, because the carving has no negative to drop (fz-9zq.62.126.7). The coverage
+question is the one below, so open clauses keep a negative unless identity
+proves the siblings give it back.
 Union coverage is strictly stronger than the pairwise containment it replaces:
 `list(int)` is inside `empty_list() ∨ non_empty_list(int)` though neither
 sibling holds it alone. Exact duplicates are its degenerate case — once the

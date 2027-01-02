@@ -25,7 +25,10 @@
 //!
 //! One rewrite reads a clause alone: a negative the rest of its clause is
 //! already disjoint from subtracts nothing and is dropped
-//! ([`drop_idle_negatives`]), `A ∧ ¬N = A` when `A ∧ N = ∅`.
+//! ([`drop_idle_negatives`]), `A ∧ ¬N = A` when `A ∧ N = ∅`. Its union form
+//! reads the clause beside its siblings: a negative whose subtraction the
+//! siblings give back is dropped ([`drop_negatives_given_back`]),
+//! `A ∧ ¬N ∨ S = A ∨ S` when `A ∧ N ⊆ S`.
 //!
 //! The tuple axis has a fourth, because a union of products can be CARVED
 //! into products more than one way and neither carving's clauses contain the
@@ -734,6 +737,7 @@ pub(super) fn absorb_axis<T: Clone + 'static>(
         *clauses = vec![Conj::top()];
         return;
     }
+    drop_negatives_given_back(cx, clauses, subtype, covers, view);
     let before = clauses.len();
     drop_covered_clauses(cx, clauses, subtype, covers, view);
     // Dropping does not change what the axis denotes, but it can remove the
@@ -742,6 +746,54 @@ pub(super) fn absorb_axis<T: Clone + 'static>(
     if clauses.len() < before && axis_is_top(cx, clauses, covers, view) {
         *clauses = vec![Conj::top()];
     }
+}
+
+/// `C ∧ ¬N ∨ S = C ∨ S` when `C ∧ N ⊆ S`.
+///
+/// A negative takes from its clause only what the union's other clauses give
+/// back, so the union is unchanged without it. Dropping it widens the clause,
+/// and the siblings it now covers go in [`drop_covered_clauses`]: so
+/// `{:l, int} ∨ ({any, any} ∧ ¬{:l, :inf} ∧ ¬{:l, int})` is one clause,
+/// `{any, any} ∧ ¬{:l, :inf}`, as the same set written without the detour is.
+///
+/// One pass is enough. What a negative takes from its clause lies outside
+/// that clause, so "inside the siblings" is "inside the whole union", and no
+/// drop changes the union: widening one clause cannot make another clause's
+/// negative newly droppable.
+fn drop_negatives_given_back<T: Clone + 'static>(
+    cx: TyCtx<'_>,
+    clauses: &mut [Conj<T>],
+    subtype: IsSubtype<'_>,
+    covers: Covers<'_>,
+    view: &AxisView<T>,
+) {
+    if clauses.len() < 2 {
+        return;
+    }
+    for index in 0..clauses.len() {
+        let mut at = 0;
+        while at < clauses[index].neg.len() {
+            let mut taken = clauses[index].clone();
+            let negative = taken.neg.remove(at);
+            taken.pos.push(negative);
+            let siblings = siblings_of(clauses, index, |_| true);
+            if clause_is_covered(cx, subtype, covers, &taken, &siblings, view) {
+                clauses[index].neg.remove(at);
+            } else {
+                at += 1;
+            }
+        }
+    }
+}
+
+/// Every clause but the one at `index` that `counts`.
+pub(super) fn siblings_of<T>(clauses: &[Conj<T>], index: usize, counts: impl Fn(usize) -> bool) -> Vec<&Conj<T>> {
+    clauses
+        .iter()
+        .enumerate()
+        .filter(|(other, _)| *other != index && counts(*other))
+        .map(|(_, clause)| clause)
+        .collect()
 }
 
 /// Whether these clauses between them denote the whole axis.
@@ -806,13 +858,14 @@ fn drop_covered_clauses<T: Clone + 'static>(
     }
     let mut keep = vec![true; clauses.len()];
     for index in 0..clauses.len() {
-        keep[index] = !clause_is_covered(cx, subtype, covers, clauses, &keep, index, view);
+        let siblings = siblings_of(clauses, index, |other| keep[other]);
+        keep[index] = !clause_is_covered(cx, subtype, covers, &clauses[index], &siblings, view);
     }
     let mut verdicts = keep.into_iter();
     clauses.retain(|_| verdicts.next().unwrap_or(true));
 }
 
-/// Whether the clause at `index` denotes nothing the surviving others do not,
+/// Whether `clause` denotes nothing its `siblings` do not,
 /// asked in the order that keeps the work proportional to what can change.
 ///
 /// A SINGLE sibling containing it settles the question on its own, and that
@@ -826,18 +879,11 @@ pub(super) fn clause_is_covered<T: Clone + 'static>(
     cx: TyCtx<'_>,
     subtype: IsSubtype<'_>,
     covers: Covers<'_>,
-    clauses: &[Conj<T>],
-    keep: &[bool],
-    index: usize,
+    clause: &Conj<T>,
+    siblings: &[&Conj<T>],
     view: &AxisView<T>,
 ) -> bool {
-    let borrowed: Vec<&Conj<T>> = clauses
-        .iter()
-        .enumerate()
-        .filter(|(other, _)| *other != index && keep[*other])
-        .map(|(_, clause)| clause)
-        .collect();
-    if borrowed.is_empty() {
+    if siblings.is_empty() {
         return false;
     }
     let subtype = &|narrower: &Ty, wider: &Ty| {
@@ -848,18 +894,21 @@ pub(super) fn clause_is_covered<T: Clone + 'static>(
                 subtype(narrower, wider)
             }
     };
-    if borrowed
+    if siblings
         .iter()
-        .any(|sibling| (view.clause_covers)(sibling, &clauses[index], subtype))
+        .any(|sibling| (view.clause_covers)(sibling, clause, subtype))
     {
         return true;
     }
-    match (view.coverage)(cx, &clauses[index], &borrowed, subtype) {
+    match (view.coverage)(cx, clause, siblings, subtype) {
         Coverage::Covered => true,
         Coverage::NotCovered => false,
         Coverage::Unproven => {
-            let wider = axis_of(borrowed.into_iter().cloned().collect(), view.install);
-            let narrower = axis_of(vec![clauses[index].clone()], view.install);
+            let wider = axis_of(
+                siblings.iter().map(|sibling| (*sibling).clone()).collect(),
+                view.install,
+            );
+            let narrower = axis_of(vec![clause.clone()], view.install);
             covers_closed_descriptors(cx, &wider, &narrower, covers)
         }
     }
