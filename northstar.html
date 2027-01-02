@@ -219,7 +219,7 @@
       </p>
       <p class="rule">
         There is one fact engine and one retained product session per requested root. Activation
-        inputs, return types, callsite summaries, and keying facts settle as direct facts. Backend
+        inputs, analyses, return types, and keying facts settle as direct facts. Backend
         artifacts are root-local products that wait on exact facts or products; they never begin
         from a root-wide collection pass. Interpreter, native, and macro consumers project the
         retained answer through one boundary, so the backend value and the fact movement that
@@ -426,8 +426,8 @@ first user ScopeCode(source)
           </tr>
           <tr>
             <td>Semantic</td>
-            <td><code>ActivationAnalyzed</code>, <code>ReturnType</code>, <code>CallSiteSummary</code>, <code>CallSiteTargets</code></td>
-            <td>Type and plan facts are one family. A callsite publishes one whole summary; its targets fact is a membership projection of the same answer.</td>
+            <td><code>ActivationAnalyzed</code>, <code>ReturnType</code></td>
+            <td>An activation’s analysis records each call’s targets and their types together.</td>
           </tr>
           <tr>
             <td>Executable</td>
@@ -442,9 +442,9 @@ first user ScopeCode(source)
         </tbody>
       </table>
       <p>
-        One logical fact gets one key. A callsite's callee, argument types, return need, and
-        return type are one summary that consumers read whole and react to when that one revision
-        changes.
+        One logical fact gets one key. A callsite’s summary owns the list of possible callees,
+        their argument types and return evidence. Executable facts read that list once the
+        caller’s analysis settles.
       </p>
       <p class="small">
         Detail: <code>fact-engine.md</code>, <code>semantic-fixpoint.md</code>, <code>pipeline.md</code>.

@@ -127,10 +127,10 @@ pub(crate) use pull::{ProductKey, ProductScope, PullSession};
 pub use reach::{CallChain, ReachSeed};
 pub use scope::ScopeSnapshot;
 pub use semantic::{
-    ActivationAnalysis, ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteResolution,
-    CallSiteSummary, CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, ContributionMap,
-    ContributionReplace, EntryReachability, ExecutableRuntimeDemand, NoReturnWhy, PathResult, RuntimeDemand,
-    SelectedCallee, ShapeDemand, UndefinedFunction, UnknownWhy,
+    ActivationAnalysis, ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteSummary,
+    CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, ContributionMap, ContributionReplace,
+    EntryReachability, ExecutableRuntimeDemand, NoReturnWhy, PathResult, RuntimeDemand, SelectedCallee, ShapeDemand,
+    UndefinedFunction, UnknownWhy,
 };
 pub(crate) use semantic::{CallableConstructionKey, CallableConstructionTargetsKey};
 pub use source::{

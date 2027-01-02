@@ -16,7 +16,7 @@ use super::code::SourceOwner;
 use super::identity::{ActivationKey, ExecutableKey, FunctionId, ModuleId, RootId, TypeName};
 use super::pull::{ProductKey, ProductScope};
 use super::reach::ReachSeed;
-use super::semantic::{CallSiteKey, CallableConstructionKey, CallableConstructionTargetsKey};
+use super::semantic::{CallableConstructionKey, CallableConstructionTargetsKey};
 use super::types::{Ty, Types};
 use super::work_start::{JobStartCause, WorkStartReason};
 use super::world::World;
@@ -372,7 +372,6 @@ pub enum FactKey {
     ActivationAnalyzed(ActivationKey),
     ReturnType(ActivationKey),
     ReturnForInputs(ActivationKey, Rc<[Ty]>),
-    CallSiteTargets(CallSiteKey),
     Executable(ExecutableKey),
     ExecutableFacts(ExecutableKey),
     CallableConstructionTargets(CallableConstructionTargetsKey),
@@ -439,7 +438,6 @@ impl FactKey {
             FactKey::ActivationInputs(_) => "a call's activation inputs",
             FactKey::ActivationAnalyzed(_) => "a call's activation analysis",
             FactKey::ReturnType(_) | FactKey::ReturnForInputs(..) => "a call's return type",
-            FactKey::CallSiteTargets(_) => "a call site's targets",
             FactKey::Executable(_) => "an executable",
             FactKey::ExecutableFacts(_) => "an executable's facts",
             FactKey::CallableConstructionTargets(_) => "a callable's construction target",
@@ -487,7 +485,6 @@ impl FactKey {
             (FactKey::ReturnForInputs(left, a), FactKey::ReturnForInputs(right, b)) => left
                 .semantic_cmp(right, types)
                 .then_with(|| types.cmp_activation_tys(a, b)),
-            (FactKey::CallSiteTargets(left), FactKey::CallSiteTargets(right)) => left.semantic_cmp(right, types),
             (FactKey::UnseenCaller(left), FactKey::UnseenCaller(right)) => left.semantic_cmp(right, types),
             (FactKey::CallableConstructionTargets(left), FactKey::CallableConstructionTargets(right)) => {
                 left.semantic_cmp(right, types)
@@ -512,7 +509,6 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::Activation(_) => 0,
         FactKey::ActivationAnalyzed(_) => 1,
         FactKey::ActivationInputs(_) => 2,
-        FactKey::CallSiteTargets(_) => 6,
         FactKey::CallableConstructionTargets(_) => 36,
         FactKey::DeclarationsChecked(_) => 4,
         FactKey::CodeIndexed(_) => 7,
@@ -1004,8 +1000,7 @@ impl World {
             // seed is demanded along with it.
             FactKey::ActivationAnalyzed(activation)
             | FactKey::ReturnType(activation)
-            | FactKey::ReturnForInputs(activation, _)
-            | FactKey::CallSiteTargets(CallSiteKey { activation, .. }) => {
+            | FactKey::ReturnForInputs(activation, _) => {
                 let activation = activation.clone();
                 let mut pokes = 0;
                 if let Some(seed) = self.seed_activation_producer(&activation) {
@@ -1223,10 +1218,7 @@ impl World {
             }
             FactKey::ActivationAnalyzed(activation)
             | FactKey::ReturnType(activation)
-            | FactKey::ReturnForInputs(activation, _)
-            | FactKey::CallSiteTargets(CallSiteKey { activation, .. }) => {
-                Some(Job::AnalyzeActivation(activation.clone()))
-            }
+            | FactKey::ReturnForInputs(activation, _) => Some(Job::AnalyzeActivation(activation.clone())),
             FactKey::ExecutableFacts(executable) => Some(Job::DeriveExecutableFacts(executable.clone())),
             FactKey::CallableConstructionTargets(key) => Some(Job::DeriveCallableConstructionTargets(key.clone())),
             FactKey::UnseenCaller(key) => Some(Job::DeriveUnseenCaller(key.clone())),

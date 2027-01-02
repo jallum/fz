@@ -34,10 +34,9 @@ use super::super::namespace::NamespaceSymbol;
 use super::super::param_set::ParamSet;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
-    ActivationAnalysis, ActivationInput, ActivationInputRow, Alternative, CallSiteAnswer, CallSiteKey,
-    CallSiteResolution, CallSiteSummary, CallSiteTargets, CallTargetSummary, CallVerdicts, ClauseOutcome, NoReturnWhy,
-    PathResult, Refusal, Refused, Rejection, ReturnEvidence, Rung, SelectedCallee, TrimmedPlans, UndefinedFunction,
-    UnknownWhy, Verdict, join_path_results,
+    ActivationAnalysis, ActivationInput, ActivationInputRow, Alternative, CallSiteAnswer, CallSiteKey, CallSiteSummary,
+    CallTargetSummary, CallVerdicts, ClauseOutcome, NoReturnWhy, PathResult, Refusal, Refused, Rejection,
+    ReturnEvidence, Rung, SelectedCallee, TrimmedPlans, UndefinedFunction, UnknownWhy, Verdict, join_path_results,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
@@ -956,6 +955,11 @@ fn walk_activation(
         return Ok(Walked::Rejoined(needed));
     }
 
+    tel.raw_event2(
+        &["fz", "compiler2", "semantic", "reached_calls"],
+        activation,
+        &analysis_calls,
+    );
     // Read before the loop below overwrites each callsite's stored targets.
     let withdrawn_activations = superseded_activations(world, activation, &analysis_calls);
     let mut emitted_activations = HashSet::default();
@@ -968,12 +972,6 @@ fn walk_activation(
         // to settle, and a summary still moving means it has not.
         super::super::drive::ExecutionContext::new(world, tel)
             .define_callsite_summary(call.key.clone(), call.resolution.clone());
-        let targets_fact = FactKey::CallSiteTargets(call.key.clone());
-        let targets_changed = world.define_callsite_targets(call.key.clone(), CallSiteTargets::of(&call.resolution));
-        outputs.push(targets_fact.clone());
-        if targets_changed {
-            changed.push(targets_fact);
-        }
         for callee_activation in &call.activations {
             if emitted_activations.insert(callee_activation.key.clone()) {
                 outputs.push(FactKey::Activation(callee_activation.key.clone()));
@@ -1129,7 +1127,7 @@ fn walk_activation(
             unanswered_callsites: analysis_calls
                 .iter()
                 .filter(
-                    |call| matches!(&call.resolution, CallSiteResolution::Unresolved(answer) if answer.open().is_some()),
+                    |call| matches!(&call.resolution, CallSiteAnswer::Unresolved(answer) if answer.open().is_some()),
                 )
                 .map(|call| call.key.callsite)
                 .collect(),
@@ -1159,18 +1157,6 @@ fn walk_activation(
 /// Only knowledge withdraws. A callsite that is unresolved now, or that the
 /// walk no longer reaches, is silent, so the callees it last named stand.
 fn superseded_activations(world: &World, activation: &ActivationKey, calls: &[CallEmission]) -> Vec<ActivationKey> {
-    let named_by = |callsite: &CallSiteKey| -> Vec<ActivationKey> {
-        world
-            .callsite_summary(callsite)
-            .map(|summary| {
-                summary
-                    .targets
-                    .iter()
-                    .filter_map(|target| target.activation.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
     let mut resolved_now = HashSet::default();
     let mut named_now = HashSet::<ActivationKey>::default();
     let mut previously_named = Vec::new();
@@ -1179,8 +1165,8 @@ fn superseded_activations(world: &World, activation: &ActivationKey, calls: &[Ca
             continue;
         };
         resolved_now.insert(call.key.callsite);
-        named_now.extend(summary.targets.iter().filter_map(|target| target.activation.clone()));
-        previously_named.extend(named_by(&call.key));
+        named_now.extend(summary.activations().cloned());
+        previously_named.extend(world.callsite_activations(&call.key).cloned());
     }
     let mut silent_about = HashSet::<ActivationKey>::default();
     if let Some(previous) = world.activation_analysis(activation) {
@@ -1189,10 +1175,14 @@ fn superseded_activations(world: &World, activation: &ActivationKey, calls: &[Ca
             .iter()
             .filter(|callsite| !resolved_now.contains(*callsite))
         {
-            silent_about.extend(named_by(&CallSiteKey {
-                activation: activation.clone(),
-                callsite: *callsite,
-            }));
+            silent_about.extend(
+                world
+                    .callsite_activations(&CallSiteKey {
+                        activation: activation.clone(),
+                        callsite: *callsite,
+                    })
+                    .cloned(),
+            );
         }
     }
     let mut superseded = Vec::new();
@@ -1878,7 +1868,7 @@ fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId, answ
 fn unresolved_call(key: CallSiteKey, answer: PathResult) -> CallEmission {
     CallEmission {
         key,
-        resolution: CallSiteResolution::Unresolved(answer),
+        resolution: CallSiteAnswer::Unresolved(answer),
         activations: Vec::new(),
         answers_unnamed: answer.value_so_far().is_some(),
         reached: Vec::new(),
@@ -1887,7 +1877,7 @@ fn unresolved_call(key: CallSiteKey, answer: PathResult) -> CallEmission {
 
 /// A callee that names no target, with the return its call hands on.
 fn unresolved_callee(call_return: PathResult) -> ResolvedCall {
-    (CallSiteResolution::Unresolved(call_return), Vec::new(), call_return)
+    (CallSiteAnswer::Unresolved(call_return), Vec::new(), call_return)
 }
 
 fn resolve_direct_call(
@@ -2011,7 +2001,7 @@ fn resolve_module_value_call(
         planned.push((selector, callee, inputs, plan));
     }
     if let Some(unready) = planned.iter().find_map(|(_, _, _, plan)| match plan {
-        Some(DirectCallPlan::Done((CallSiteResolution::Unresolved(_), _, awaited))) => Some(*awaited),
+        Some(DirectCallPlan::Done((CallSiteAnswer::Unresolved(_), _, awaited))) => Some(*awaited),
         _ => None,
     }) {
         return unresolved(unready);
@@ -2030,7 +2020,7 @@ fn resolve_module_value_call(
             Some(DirectCallPlan::Done(resolved)) => resolved,
             Some(DirectCallPlan::Keyed(keyed)) => prepare_keyed_call(world, call, caller, keyed),
         };
-        let CallSiteResolution::Resolved(summary) = resolution else {
+        let CallSiteAnswer::Resolved(summary) = resolution else {
             return unresolved(callee_return);
         };
         targets.extend(summary.targets.into_iter().map(|mut target| {
@@ -2062,7 +2052,7 @@ fn resolve_module_value_call(
             )
         });
     }
-    let resolution = CallSiteResolution::Resolved(CallSiteSummary {
+    let resolution = CallSiteAnswer::Resolved(CallSiteSummary {
         targets,
         return_ty: call_return,
         last_resort: None,
@@ -2332,7 +2322,7 @@ fn find_rows_in_another_order(calls: &mut [CallEmission]) {
     for call in calls {
         shuffle(&mut call.activations);
         shuffle(&mut call.reached);
-        if let CallSiteResolution::Resolved(summary) = &mut call.resolution {
+        if let CallSiteAnswer::Resolved(summary) = &mut call.resolution {
             shuffle(&mut summary.targets);
         }
     }
@@ -2376,15 +2366,15 @@ fn merge_call_emission(world: &mut World, current: &mut CallEmission, observed: 
     current.activations.extend(observed.activations);
     merge_reached(&mut current.reached, observed.reached);
     let answered = match observed.resolution {
-        CallSiteResolution::Unresolved(answer) => answer,
-        CallSiteResolution::Resolved(mut observed) => match &mut current.resolution {
-            CallSiteResolution::Resolved(current) => {
+        CallSiteAnswer::Unresolved(answer) => answer,
+        CallSiteAnswer::Resolved(mut observed) => match &mut current.resolution {
+            CallSiteAnswer::Resolved(current) => {
                 merge_call_targets(world, &mut current.targets, observed.targets)?;
                 observed.return_ty
             }
-            CallSiteResolution::Unresolved(standing) => {
+            CallSiteAnswer::Unresolved(standing) => {
                 let answer = std::mem::replace(&mut observed.return_ty, *standing);
-                current.resolution = CallSiteResolution::Resolved(observed);
+                current.resolution = CallSiteAnswer::Resolved(observed);
                 answer
             }
         },
@@ -2487,7 +2477,7 @@ fn plan_direct_call(
         let callee = SelectedCallee::ProviderBoundary(function);
         call.reach(&callee, None, None);
         return Ok(DirectCallPlan::Done((
-            CallSiteResolution::Resolved(CallSiteSummary {
+            CallSiteAnswer::Resolved(CallSiteSummary {
                 targets: vec![call_target_summary(world, callee, input_types, None, None, return_ty)],
                 return_ty,
                 last_resort: None,
@@ -2531,7 +2521,7 @@ fn prepare_keyed_call(
     call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
     let call_return = refine_call_return(world, observed_return, contract_return_ty);
     (
-        CallSiteResolution::Resolved(CallSiteSummary {
+        CallSiteAnswer::Resolved(CallSiteSummary {
             targets: vec![CallTargetSummary {
                 selector: None,
                 narrowed: false,
@@ -2686,7 +2676,7 @@ fn resolve_protocol_call(
         let Some(last_resort) = last_resort else {
             return Ok(unresolved_callee(call_return));
         };
-        let resolution = CallSiteResolution::Resolved(CallSiteSummary {
+        let resolution = CallSiteAnswer::Resolved(CallSiteSummary {
             targets: Vec::new(),
             return_ty: call_return,
             last_resort: Some(last_resort),
@@ -2779,7 +2769,7 @@ fn resolve_protocol_call(
         activations.push(ActivationContribution::new(activation, refined_inputs));
     }
     Ok((
-        CallSiteResolution::Resolved(CallSiteSummary {
+        CallSiteAnswer::Resolved(CallSiteSummary {
             targets,
             return_ty: call_return,
             last_resort,
@@ -2982,7 +2972,7 @@ fn resolve_closure_call(
         let clause_return = refine_call_return(world, observed_return, Some(clause.ret));
         call_return = join_path_results(world.types_mut(), call_return, clause_return);
 
-        if let CallSiteResolution::Resolved(summary) = resolution {
+        if let CallSiteAnswer::Resolved(summary) = resolution {
             for target in summary.targets {
                 let rebuilt_target = call_target_summary(
                     world,
@@ -3019,7 +3009,7 @@ fn resolve_closure_call(
         };
         call_return = join_path_results(world.types_mut(), call_return, PathResult::Value(answer));
     }
-    let resolution = CallSiteResolution::Resolved(CallSiteSummary {
+    let resolution = CallSiteAnswer::Resolved(CallSiteSummary {
         targets: selected_targets,
         return_ty: call_return,
         last_resort: None,

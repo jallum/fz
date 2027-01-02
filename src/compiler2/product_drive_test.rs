@@ -3109,10 +3109,7 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
         .expect("main callsite summary should be settled")
         .clone();
     summary.return_ty = super::super::semantic::PathResult::Value(world.types_mut().atom());
-    assert!(world.define_callsite_summary(
-        callsite_key,
-        super::super::semantic::CallSiteResolution::Resolved(summary),
-    ));
+    assert!(world.define_callsite_summary(callsite_key, super::super::semantic::CallSiteAnswer::Resolved(summary),));
     let callsite_fact = FactKey::ActivationAnalyzed(main.activation.clone());
     let analyze = Job::AnalyzeActivation(main.activation.clone());
     let (outputs, reads) = world.standing_claims_and_reads(&analyze);

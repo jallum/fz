@@ -2055,17 +2055,9 @@ fn deriving_recursion_from_call_graph_facts_extracts_each_body_once() {
 /// (SeedActivation no longer resurrects caller-discovered keys), so the gap
 /// can be smaller than the retraction count: retractions that stuck appear
 /// only once.
-///
-/// The two families read differently since fz-kdt.69.2. `Activation` still
-/// rides preservation, so its row is the ratchet fz-kdt.63 set. The callsite
-/// row no longer can: every callsite the walk REACHES publishes its edge, so
-/// preservation of those kinds is gone and the row now measures the WALK —
-/// how often the analysis stopped reaching a callsite it had reached before.
 struct AnalysisClaimRatchet {
     fixture: &'static str,
     activations: FactLifecycle,
-    /// Pinned once: the `CallSiteTargets` claims of every analysis.
-    callsites: FactLifecycle,
     shifts: ShiftWork,
     analyze_evaluations: u64,
     /// Of those, how many concluded with nothing changed -- a whole
@@ -2097,7 +2089,6 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     AnalysisClaimRatchet {
         fixture: "fixtures/00567_fz_f98_range_map_converges.fz",
         activations: lifecycle(56, 56, 0),
-        callsites: lifecycle(60, 60, 0),
         shifts: shifts(2, 7),
         analyze_evaluations: 157,
         analyze_zero_change: 5,
@@ -2108,7 +2099,6 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
         activations: lifecycle(195, 195, 0),
-        callsites: lifecycle(248, 248, 0),
         shifts: shifts(25, 74),
         analyze_evaluations: 575,
         analyze_zero_change: 24,
@@ -2117,7 +2107,6 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
         activations: lifecycle(222, 222, 0),
-        callsites: lifecycle(383, 383, 0),
         shifts: shifts(40, 65),
         analyze_evaluations: 624,
         analyze_zero_change: 21,
@@ -2134,9 +2123,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
 /// WITHDRAWAL, which is a ground shift, which rebases every reader — who then
 /// re-derive, re-mint the same claims, and shift their own readers in turn.
 /// Absence is bottom, not retraction; only a rebased conclusion, which
-/// re-derived from moved ground, may narrow. Since fz-kdt.69.2 that reading
-/// applies to `Activation` alone: the callsite edges publish unconditionally,
-/// so their row is a measurement of the walk, not of preservation.
+/// re-derived from moved ground, may narrow.
 ///
 /// The uncaused check rides along because a count can also fall by LOSING
 /// wakes: a formula that stopped re-running because its subscriptions no
@@ -2148,7 +2135,6 @@ fn analysis_claims_survive_a_run_that_could_not_re_derive_them() {
         let AnalysisClaimRatchet {
             fixture,
             activations,
-            callsites,
             shifts,
             analyze_evaluations,
             analyze_zero_change,
@@ -2177,11 +2163,6 @@ fn analysis_claims_survive_a_run_that_could_not_re_derive_them() {
             lifecycle_of("Activation"),
             activations,
             "{fixture}: Activation claims moved off their fz-kdt.63 pin"
-        );
-        assert_eq!(
-            lifecycle_of("CallSiteTargets"),
-            callsites,
-            "{fixture}: CallSiteTargets claims moved off their fz-kdt.63 pin"
         );
         assert_eq!(
             report.shifts, shifts,

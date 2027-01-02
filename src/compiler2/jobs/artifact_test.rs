@@ -1,7 +1,7 @@
 use super::*;
 use crate::compiler2::body::{ControlEntryId, LoweredBody};
 use crate::compiler2::semantic::{
-    CallSiteResolution, CallSiteSummary, CallTargetSummary, EntryReachability, NoReturnWhy, PathResult, SelectedCallee,
+    CallSiteAnswer, CallSiteSummary, CallTargetSummary, EntryReachability, NoReturnWhy, PathResult, SelectedCallee,
 };
 use crate::compiler2::transport::{LaneId, TransportCarrier};
 use crate::compiler2::world::ConcludedReturn;
@@ -198,7 +198,7 @@ fn try_materialize_closure_edge(
     if !matches!(evidence, ClosureCallEvidence::Unnamed) {
         world.define_callsite_summary(
             key,
-            CallSiteResolution::Resolved(CallSiteSummary {
+            CallSiteAnswer::Resolved(CallSiteSummary {
                 last_resort: None,
                 targets: [302, 303]
                     .into_iter()

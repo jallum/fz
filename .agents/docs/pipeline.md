@@ -49,7 +49,7 @@ keying    DeriveStaticCallees, DeriveStaticReach, DeriveRecursive, DeriveInputDe
             starts once StaticReach(f) exists and publishes Recursive(f): true
             exactly when f is in its own reach
 semantic  SeedRoot, SeedActivation, AnalyzeActivation
-            root entry facts, activation evidence, return types, callsite targets,
+            root entry facts, activation evidence, return types,
             callsite summaries, and executable demand
           DeriveExecutableFacts(E)
             one World-owned immutable projection of settled analysis, body,
@@ -724,7 +724,7 @@ return for the activation. Materialization reads that return from
 It clones and prunes one body, freezes that executable's live callsites to
 selected call edges, and records symbolic callee edges for later product pulls.
 It cannot ask a new type question or discover a callee except through the
-settled callsite facts for the activation it is materializing.
+settled callsite summaries for the activation it is materializing.
 
 Typed dispatch plans are immutable retained inputs, not per-product payload
 copies. A body, materialized call edge, backend executable, and callable

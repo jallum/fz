@@ -723,54 +723,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn callsite_targets_ignore_type_payload_ascent() {
-        let tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let activation = test_key(&mut world, &tel);
-        let callee = activation.function;
-        let int = world.types_mut().int();
-        let atom = world.types_mut().atom();
-        let any = world.types_mut().any();
-
-        let narrow = CallSiteSummary {
-            last_resort: None,
-            targets: vec![CallTargetSummary {
-                selector: None,
-                narrowed: false,
-                callee: SelectedCallee::Function(callee),
-                surface_inputs: vec![int],
-                activation: Some(activation.clone()),
-                activation_inputs: Some(vec![int]),
-                extern_params: None,
-                extern_projects: None,
-                return_ty: PathResult::Value(int),
-            }],
-            return_ty: PathResult::Value(int),
-        };
-        let wider = CallSiteSummary {
-            last_resort: None,
-            targets: vec![CallTargetSummary {
-                selector: None,
-                narrowed: false,
-                callee: SelectedCallee::Function(callee),
-                surface_inputs: vec![any],
-                activation: Some(activation),
-                activation_inputs: Some(vec![any]),
-                extern_params: None,
-                extern_projects: None,
-                return_ty: PathResult::Value(atom),
-            }],
-            return_ty: PathResult::Value(atom),
-        };
-
-        assert_eq!(
-            CallSiteTargets::from_summary(&narrow),
-            CallSiteTargets::from_summary(&wider),
-            "membership edges are callee+activation identity only; surface and return type ascents must not move them",
-        );
-    }
-
     /// What a call target takes is fixed by the target, so its records differ
     /// only in the types they saw, never in how many inputs they list.
     #[test]
@@ -842,12 +794,12 @@ mod tests {
         assert!(map.define(
             world.types_mut(),
             key.clone(),
-            CallSiteResolution::Resolved(summary_for(int_activation.clone(), int))
+            CallSiteAnswer::Resolved(summary_for(int_activation.clone(), int))
         ));
         assert!(map.define(
             world.types_mut(),
             key.clone(),
-            CallSiteResolution::Resolved(summary_for(float_activation.clone(), float))
+            CallSiteAnswer::Resolved(summary_for(float_activation.clone(), float))
         ));
 
         let stored = map.resolved(&key).expect("the stored callsite summary");
@@ -914,7 +866,7 @@ mod tests {
         };
         let mut map = CallSiteMap::new();
 
-        assert!(map.define(world.types_mut(), key.clone(), CallSiteResolution::Resolved(summary)));
+        assert!(map.define(world.types_mut(), key.clone(), CallSiteAnswer::Resolved(summary)));
 
         let stored = map.resolved(&key).expect("stored callsite summary");
         assert_eq!(stored.targets.len(), 2);
@@ -975,10 +927,10 @@ mod tests {
         assert!(map.define(
             world.types_mut(),
             key.clone(),
-            CallSiteResolution::Resolved(summary(joined))
+            CallSiteAnswer::Resolved(summary(joined))
         ));
         assert!(
-            !map.define(world.types_mut(), key, CallSiteResolution::Resolved(summary(rejoined))),
+            !map.define(world.types_mut(), key, CallSiteAnswer::Resolved(summary(rejoined))),
             "an observation equivalent to the stored one is not a change"
         );
     }
@@ -2399,78 +2351,16 @@ mod callsite_resolution_tests {
         }
     }
 
-    fn boundary_edge() -> CallSiteTargets {
-        CallSiteTargets {
-            targets: vec![CallTargetEdge {
-                callee: SelectedCallee::ProviderBoundary(FunctionId::from_coordinate(7)),
-                activation: None,
-            }],
-        }
-    }
-
-    /// fz-kdt.69.2: a reached callsite can give three answers, and they are
-    /// three distinct values. A provider boundary is a RESOLVED edge that
-    /// names no compiler2 activation; an unresolved callsite names no target
-    /// at all; a callsite the walk never reached has no slot. Absence used to
-    /// carry the last two together, so this state had no representation.
     #[test]
-    fn an_unresolved_edge_is_neither_a_provider_boundary_nor_an_absent_one() {
+    fn an_unresolved_site_has_an_answer_but_a_missing_site_has_none() {
         let mut types = Types::new();
-        let boundary = CallSiteResolution::Resolved(boundary_edge());
-        let unresolved: CallSiteMembership = CallSiteResolution::Unresolved(());
-
-        assert_ne!(boundary, unresolved);
-        assert!(unresolved.is_unresolved());
-        assert!(unresolved.resolved().is_none());
-        assert!(
-            boundary
-                .resolved()
-                .is_some_and(|targets| targets.targets[0].activation.is_none()),
-            "a provider boundary is a named edge whose activation is None"
-        );
-
-        let mut map = CallSiteTargetsMap::new();
+        let mut map = CallSiteMap::new();
         let reached = key(0, &mut types);
-        assert!(map.define(reached.clone(), CallSiteResolution::Unresolved(())));
-        assert_eq!(map.get(&reached), Some(&CallSiteResolution::Unresolved(())));
-        assert_eq!(
-            map.get(&key(1, &mut types)),
-            None,
-            "a callsite the walk never reached has no slot at all"
-        );
-        assert_eq!(map.resolved(&reached), None, "an unresolved edge names no targets");
-    }
-
-    /// `Unresolved` is the lattice BOTTOM: re-emitting it moves nothing, and
-    /// it never erases the resolved answer a previous round reached. That is
-    /// what lets `preserved_analysis_claims` stop carrying these two kinds.
-    #[test]
-    fn an_unresolved_re_emission_is_quiet_and_resolving_one_is_a_content_change() {
-        let mut types = Types::new();
-        let mut map = CallSiteTargetsMap::new();
-        let key = key(0, &mut types);
-
-        assert!(
-            map.define(key.clone(), CallSiteResolution::Unresolved(())),
-            "the first appearance of a reached callsite is a content change"
-        );
-        assert!(
-            !map.define(key.clone(), CallSiteResolution::Unresolved(())),
-            "re-emitting the same unresolved answer must not bump the revision"
-        );
-        assert!(
-            map.define(key.clone(), CallSiteResolution::Resolved(boundary_edge())),
-            "unresolved -> resolved IS a content change, and must wake the readers"
-        );
-        assert!(
-            !map.define(key.clone(), CallSiteResolution::Unresolved(())),
-            "a later round that resolved nothing must not descend"
-        );
-        assert_eq!(
-            map.resolved(&key),
-            Some(&boundary_edge()),
-            "the resolved answer stands at its own revision"
-        );
+        let awaited = CallSiteAnswer::Unresolved(PathResult::Unknown(UnknownWhy::Awaited));
+        assert!(map.define(&mut types, reached.clone(), awaited.clone()));
+        assert_eq!(map.get(&reached), Some(&awaited));
+        assert_eq!(map.get(&key(1, &mut types)), None);
+        assert!(map.resolved(&reached).is_none());
     }
 
     /// A round that can no longer name the call's targets keeps the ones an
@@ -2516,11 +2406,11 @@ mod callsite_resolution_tests {
             PathResult::Value(ok),
             PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
         );
-        let named = CallSiteResolution::Resolved(summary([value, proof, value], value));
+        let named = CallSiteAnswer::Resolved(summary([value, proof, value], value));
         map.define(types, key.clone(), named);
 
         let awaited = PathResult::Unknown(UnknownWhy::Awaited);
-        assert!(map.define(types, key.clone(), CallSiteResolution::Unresolved(awaited)));
+        assert!(map.define(types, key.clone(), CallSiteAnswer::Unresolved(awaited)));
         let unasked = [
             value,
             PathResult::Unknown(UnknownWhy::PartnerRead),
@@ -2528,7 +2418,7 @@ mod callsite_resolution_tests {
         ];
         assert_eq!(map.resolved(&key), Some(&summary(unasked, awaited)));
         assert!(
-            !map.define(types, key, CallSiteResolution::Unresolved(awaited)),
+            !map.define(types, key, CallSiteAnswer::Unresolved(awaited)),
             "the same answer again is quiet"
         );
     }

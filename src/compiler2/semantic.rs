@@ -371,31 +371,20 @@ fn join_values(types: &mut Types, a: Ty, b: Ty) -> Ty {
     if a == b { a } else { types.union(a, b) }
 }
 
-/// What one callsite the semantic walk REACHED knows about its targets.
+/// The answer at a reached callsite. An unresolved call carries its result
+/// without naming a target. A provider boundary names a target without an
+/// activation. A site never reached has no entry in the map.
 ///
-/// Three answers, three representations. The fact's ABSENCE says the call
-/// never happens: the walk never reached the callsite, or it proved the call
-/// dead (an uninhabited callee, a proven-empty argument). Presence says the
-/// walk reached a live call, and the two variants separate the pair that
-/// absence used to carry together -- `Unresolved` is "no target is nameable
-/// yet", which is NOT a provider boundary (a RESOLVED edge whose
-/// `CallTargetEdge::activation` is `None`) and NOT an empty target list.
-///
-/// `Unresolved` carries what the call answers though it names no target: a
-/// value where the callee's type says one, a proof that the call raises, or
-/// why nothing is known yet.
-///
-/// `Unresolved` never overwrites the targets a resolved answer named.
-/// [`CallSiteMap`] and `CallSiteTargetsMap` keep them, so an analysis round
-/// that stopped resolving narrows nothing.
+/// A later unresolved observation updates the result and leaves previously
+/// named targets in [`CallSiteMap`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallSiteResolution<T, U> {
-    Unresolved(U),
-    Resolved(T),
+pub enum CallSiteAnswer {
+    Unresolved(PathResult),
+    Resolved(CallSiteSummary),
 }
 
-impl<T, U> CallSiteResolution<T, U> {
-    pub fn resolved(&self) -> Option<&T> {
+impl CallSiteAnswer {
+    pub fn resolved(&self) -> Option<&CallSiteSummary> {
         match self {
             Self::Unresolved(_) => None,
             Self::Resolved(value) => Some(value),
@@ -405,13 +394,7 @@ impl<T, U> CallSiteResolution<T, U> {
     pub fn is_unresolved(&self) -> bool {
         matches!(self, Self::Unresolved(_))
     }
-}
 
-/// What the walk reached at a callsite: the call it resolved, or what the call
-/// answers though it names no target.
-pub type CallSiteAnswer = CallSiteResolution<CallSiteSummary, PathResult>;
-
-impl CallSiteAnswer {
     /// What the call answers, whether or not it names a target.
     pub(crate) fn answer(&self) -> PathResult {
         match self {
@@ -443,10 +426,6 @@ impl CallSiteAnswer {
         }
     }
 }
-
-/// The targets the same callsite names. An unresolved one names none and has
-/// nothing to add.
-pub type CallSiteMembership = CallSiteResolution<CallSiteTargets, ()>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SelectedCallee {
@@ -509,17 +488,6 @@ pub struct CallTargetSummary<R = PathResult> {
 /// A target whose return is known: its type, or `none` where it is proven that
 /// the target never returns.
 pub type SettledTarget = CallTargetSummary<Ty>;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallTargetEdge {
-    pub callee: SelectedCallee,
-    pub activation: Option<ActivationKey>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallSiteTargets {
-    pub targets: Vec<CallTargetEdge>,
-}
 
 impl CallTargetSummary {
     /// The activation whose own open return left this target's open.
@@ -636,6 +604,10 @@ pub struct CallSiteSummary<R = PathResult> {
 pub type SettledCallSite = CallSiteSummary<Ty>;
 
 impl CallSiteSummary {
+    pub(crate) fn activations(&self) -> impl Iterator<Item = &ActivationKey> {
+        self.targets.iter().filter_map(|target| target.activation.as_ref())
+    }
+
     fn coalesce_targets(&mut self, types: &mut Types) {
         let mut coalesced = Vec::<CallTargetSummary>::new();
         for target in self.targets.drain(..) {
@@ -652,32 +624,6 @@ impl CallSiteSummary {
             }
         }
         self.targets = coalesced;
-    }
-}
-
-impl CallSiteTargets {
-    /// The membership projection, resolution and all: an unresolved callsite
-    /// names no members either, and saying so is what keeps the two facts two
-    /// answers of one derivation.
-    pub fn of(summary: &CallSiteAnswer) -> CallSiteMembership {
-        match summary {
-            CallSiteResolution::Unresolved(_) => CallSiteResolution::Unresolved(()),
-            CallSiteResolution::Resolved(summary) => CallSiteResolution::Resolved(Self::from_summary(summary)),
-        }
-    }
-
-    pub fn from_summary(summary: &CallSiteSummary) -> Self {
-        let mut targets = Vec::new();
-        for target in &summary.targets {
-            let edge = CallTargetEdge {
-                callee: target.callee.clone(),
-                activation: target.activation.clone(),
-            };
-            if !targets.contains(&edge) {
-                targets.push(edge);
-            }
-        }
-        Self { targets }
     }
 }
 
@@ -1671,14 +1617,6 @@ impl SemanticOrd<Types> for FunctionId {
     }
 }
 
-impl SemanticOrd<Types> for CallSiteKey {
-    fn semantic_cmp(&self, other: &Self, types: &Types) -> Ordering {
-        self.activation
-            .semantic_cmp(&other.activation, types)
-            .then_with(|| self.callsite.cmp(&other.callsite))
-    }
-}
-
 impl SemanticOrd<Types> for ExecutableKey {
     fn semantic_cmp(&self, other: &Self, types: &Types) -> Ordering {
         self.activation
@@ -2177,11 +2115,6 @@ enum SlotEntry<V> {
 #[derive(Debug, Default)]
 pub struct CallSiteMap {
     slots: HashMap<CallSiteKey, CallSiteAnswer>,
-}
-
-#[derive(Debug, Default)]
-pub struct CallSiteTargetsMap {
-    slots: HashMap<CallSiteKey, CallSiteMembership>,
 }
 
 impl ActivationMap {
@@ -2727,11 +2660,11 @@ impl CallSiteMap {
     /// Returns whether the stored summary changed.
     pub fn define(&mut self, types: &mut Types, key: CallSiteKey, observed: CallSiteAnswer) -> bool {
         let mut summary = match observed {
-            CallSiteResolution::Resolved(summary) => summary,
-            CallSiteResolution::Unresolved(answer) => return self.define_unresolved(key, answer),
+            CallSiteAnswer::Resolved(summary) => summary,
+            CallSiteAnswer::Unresolved(answer) => return self.define_unresolved(key, answer),
         };
         summary.coalesce_targets(types);
-        let summary = CallSiteResolution::Resolved(summary);
+        let summary = CallSiteAnswer::Resolved(summary);
         self.slots.insert(key, summary.clone()).as_ref() != Some(&summary)
     }
 
@@ -2739,7 +2672,7 @@ impl CallSiteMap {
         match self.slots.entry(key) {
             Entry::Occupied(mut slot) => slot.get_mut().take_unnamed_answer(answer),
             Entry::Vacant(slot) => {
-                slot.insert(CallSiteResolution::Unresolved(answer));
+                slot.insert(CallSiteAnswer::Unresolved(answer));
                 true
             }
         }
@@ -2750,36 +2683,7 @@ impl CallSiteMap {
     }
 
     pub fn resolved(&self, key: &CallSiteKey) -> Option<&CallSiteSummary> {
-        self.get(key).and_then(CallSiteResolution::resolved)
-    }
-}
-
-impl CallSiteTargetsMap {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// See [`CallSiteMap::define`]: same lattice, and a resolved membership set
-    /// replaces rather than joins, exactly as it always did.
-    pub fn define(&mut self, key: CallSiteKey, observed: CallSiteMembership) -> bool {
-        if observed.is_unresolved() {
-            if self.slots.contains_key(&key) {
-                return false;
-            }
-            self.slots.insert(key, observed);
-            return true;
-        }
-        let changed = self.slots.get(&key) != Some(&observed);
-        self.slots.insert(key, observed);
-        changed
-    }
-
-    pub fn get(&self, key: &CallSiteKey) -> Option<&CallSiteMembership> {
-        self.slots.get(key)
-    }
-
-    pub fn resolved(&self, key: &CallSiteKey) -> Option<&CallSiteTargets> {
-        self.get(key).and_then(CallSiteResolution::resolved)
+        self.get(key).and_then(CallSiteAnswer::resolved)
     }
 }
 

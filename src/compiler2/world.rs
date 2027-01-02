@@ -69,11 +69,10 @@ use super::runtime::{self, RuntimeModuleCode};
 use super::scope::ScopeSnapshot;
 use super::semantic::{
     ActivationAnalysis, ActivationInput, ActivationInputAlternatives, ActivationInputMap, ActivationInputRow,
-    ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteMembership, CallSiteResolution,
-    CallSiteSummary, CallSiteTargets, CallSiteTargetsMap, CallableConstructionKey, CallableConstructionTarget,
-    CallableConstructionTargetsKey, ContributionMap, ContributionReplace, ExecutableRuntimeDemand, JoinContribution,
-    PathResult, RuntimeDemand, RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution,
-    UnseenCaller,
+    ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteSummary, CallableConstructionKey,
+    CallableConstructionTarget, CallableConstructionTargetsKey, ContributionMap, ContributionReplace,
+    ExecutableRuntimeDemand, JoinContribution, PathResult, RuntimeDemand, RuntimeDemandInputMap,
+    RuntimeDemandTypeProjection, TargetDemandContribution, UnseenCaller,
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
@@ -237,7 +236,6 @@ pub struct World {
     activations: ActivationMap,
     activation_inputs: ActivationInputMap<Job>,
     callsites: CallSiteMap,
-    callsite_targets: CallSiteTargetsMap,
     executable_facts: HashMap<ExecutableKey, std::rc::Rc<super::executable_facts::ExecutableFacts>>,
     callable_construction_targets: HashMap<CallableConstructionTargetsKey, Box<[CallableConstructionTarget]>>,
     unseen_callers: HashMap<CallableConstructionKey, UnseenCaller>,
@@ -499,7 +497,6 @@ impl World {
             activations: ActivationMap::new(),
             activation_inputs: ActivationInputMap::new(),
             callsites: CallSiteMap::new(),
-            callsite_targets: CallSiteTargetsMap::new(),
             executable_facts: HashMap::default(),
             callable_construction_targets: HashMap::default(),
             unseen_callers: HashMap::default(),
@@ -1535,13 +1532,10 @@ impl World {
         self.callsites.get(key)
     }
 
-    pub fn define_callsite_targets(&mut self, key: CallSiteKey, targets: CallSiteMembership) -> bool {
-        self.callsite_targets.define(key, targets)
-    }
-
-    /// See [`World::callsite_summary`].
-    pub fn callsite_targets(&self, key: &CallSiteKey) -> Option<&CallSiteTargets> {
-        self.callsite_targets.resolved(key)
+    pub(crate) fn callsite_activations(&self, key: &CallSiteKey) -> impl Iterator<Item = &ActivationKey> + use<'_> {
+        self.callsite_summary(key)
+            .into_iter()
+            .flat_map(CallSiteSummary::activations)
     }
 
     pub(crate) fn executable_facts(
@@ -4335,7 +4329,6 @@ impl World {
             | FactKey::ActivationAnalyzed(_)
             | FactKey::ReturnType(_)
             | FactKey::ReturnForInputs(..)
-            | FactKey::CallSiteTargets(_)
             | FactKey::Executable(_)
             | FactKey::ExecutableFacts(_)
             | FactKey::CallableConstructionTargets(_)
@@ -4597,12 +4590,6 @@ fn claims_a_rebase_drops(
 /// re-publishes another's. A callee the publisher knows it no longer feeds
 /// (`JobEffects::withdrawn_activations`) is filtered from the conclusion's
 /// outputs by the caller of this function, not kept here.
-///
-/// `CallSiteTargets` is NOT here: every callsite the walk reaches defines its
-/// answer, unresolved and all
-/// ([`CallSiteResolution`](super::semantic::CallSiteResolution)), so silence
-/// about one is knowledge — the walk no longer reaches it — and nothing about
-/// it is preservable.
 fn preserved_analysis_claims(job: &Job, previous_output_keys: &OrderedSet<FactKey>) -> Vec<FactKey> {
     if !matches!(job, Job::AnalyzeActivation(_)) {
         return Vec::new();
@@ -5109,7 +5096,7 @@ impl World {
     }
 
     pub fn define_callsite_summary(&mut self, key: CallSiteKey, mut resolution: CallSiteAnswer) -> bool {
-        if let CallSiteResolution::Resolved(summary) = &mut resolution {
+        if let CallSiteAnswer::Resolved(summary) = &mut resolution {
             for target in &mut summary.targets {
                 self.types.address_inputs(&mut target.surface_inputs);
             }
