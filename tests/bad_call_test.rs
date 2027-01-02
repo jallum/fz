@@ -65,7 +65,7 @@ def spawned(value) do
       {:DOWN, ^ref, :process, ^pid, reason} -> {:spawned, reason}
     end
   rescue
-    _error -> :refused
+    _error in ArgumentError -> :refused
   end
 end
 
@@ -274,12 +274,9 @@ fn calling_one_of_two_functions_of_different_arities_raises_badarity_for_the_one
     );
 }
 
-/// A function value reaches the runtime without a compiled call when a process
-/// is spawned from it. A function of no arguments that arrived in a message
-/// runs and ends normally; a value that is no function, or a function that
-/// takes an argument, is refused by the caller with an error it can rescue,
-/// and nothing is started. (Elixir refuses with `ArgumentError`; fz's refusal
-/// is the spawn function's own parameter check, the same on every door.)
+/// A zero-argument callback received in a message runs under a monitor and
+/// ends normally. With any other received value, `spawn_monitor/1` raises
+/// `ArgumentError` in the caller, so the test can continue without a child.
 #[test]
 fn spawning_a_value_that_arrived_in_a_message_runs_a_function_of_no_arguments_and_refuses_the_rest() {
     prints(
