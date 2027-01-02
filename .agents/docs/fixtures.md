@@ -192,7 +192,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02570-02589` | Bugs and Cleanup (the `02550-02559` block is full) |
 | `02590-02599` | Remediation (fz-xfu.24) |
 | `02600-02609` | fz-mue.177 (spawn monitor and link callback parity) |
-| `02610-02619` | fz-ub4.15 (bitstring integer match range, `02610-02611`), fz-q5m (wide integer construction, `02612-02613`), fz-q5m.1 (runtime width transport, `02614`) |
+| `02610-02619` | fz-ub4.15 (bitstring integer match range, `02610-02611`), fz-q5m (wide integer construction, `02612-02613`), fz-q5m.1 (runtime width transport, `02614`), fz-ub4.40 (strict option negation, `02615`) |
 | `02620-02639` | Bugs and Cleanup (the `02570-02589` block is full) |
 | `02640-02649` | fz-9zq.62.127 (a closure that captures its own kind settles) |
 | `02650-02669` | Bugs and Cleanup (the `02620-02639` block is full) |
