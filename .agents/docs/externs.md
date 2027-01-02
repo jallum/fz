@@ -634,7 +634,7 @@ Opaque    a pid or a reference: one word in an integer register. A pid is
           destination's lane (`stored_out`, the one answerer of
           `struct_field::answer`), and a parameter is the word of the
           binding's `stored_parts`, read without building a ref. A call
-          whose argument is outside the declared `ref` is refused by the
+          whose argument is outside the declared `reference` is refused by the
           extern's entry dispatch, so the parameter's kind is not read.
 Any       one opaque fz value word         Unit   maps to 0 on return
 Binary    under "C": *const u8 to the bytes, no NUL guarantee (caller passes
@@ -1181,8 +1181,8 @@ The library wrapper carries the proof forward:
 (`01928_a_map_function_given_a_non_map_raises_badmap_and_a_put_loop_keeps_the_map_proof.fz`,
 `compiler2_native_put_loop_over_a_proven_map_asks_no_kind_question`).
 
-The entry test for `pid` and `ref` reads the value's kind: a pid passes
-`pid` and a reference passes `ref`, and no integer, float, atom, binary or list
+The entry test for `pid` and `reference` reads the value's kind: a pid passes
+`pid` and a reference passes `reference`, and no integer, float, atom, binary or list
 passes either. A C pointer is held as an integer word with no kind of its own,
 so the test for `c_pointer` admits every integer and nothing else
 (`holds_c_pointer` in `Types::runtime_type_predicate`): a list, an atom or any
@@ -1465,7 +1465,7 @@ cleanup itself. The claim and payload read are one non-yielding runtime-library
 operation today; resource users must not expose a raw payload to application
 code before they own it.
 
-`is_reference/1` is specced `ref | resource` to `true`, so a resource answers
+`is_reference/1` is specced `reference() | resource` to `true`, so a resource answers
 true in a guard, in a body and through `&is_reference/1`, as on the BEAM.
 `claim_resource/1` guards on a private spec-form predicate over
 `resource(integer | c_pointer)`, so a non-resource raises `FunctionClauseError`.

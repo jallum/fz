@@ -490,7 +490,7 @@ and a guard ask the same question.
 An extern's entry row takes the same shape: wildcard patterns and one
 precondition per fixed parameter, from the contract's entry domain
 (`extern_entry_preconditions`). An unproven argument that fails one raises the
-same `FunctionClauseError`. The test for a `pid`, `ref` or `c_pointer`
+same `FunctionClauseError`. The test for a `pid`, `reference` or `c_pointer`
 parameter admits every value.
 
 A guard helper's clauses are kept as facts over the helper's own parameters
