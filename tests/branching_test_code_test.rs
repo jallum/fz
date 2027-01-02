@@ -174,6 +174,6 @@ fn a_map_pattern_key_is_tested_without_asking_the_runtime_for_equality() {
     );
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "7");
     let dump = read_to_string(&clif).expect("the clif dump");
-    let calls: Vec<_> = dump.lines().filter(|line| line.contains("fz_value_eq_ref")).collect();
+    let calls: Vec<_> = dump.lines().filter(|line| line.contains("fz_op_identical")).collect();
     assert!(calls.is_empty(), "the program asks the runtime for equality: {calls:?}");
 }

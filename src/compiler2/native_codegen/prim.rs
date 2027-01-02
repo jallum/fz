@@ -49,8 +49,8 @@ use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
     fz_list_cons_stored, fz_map_dest_put, fz_map_named_schema_ref, fz_map_read, fz_map_update_copy,
-    fz_map_update_store, fz_pinned_binary_segment_size, fz_value_cmp_cold, fz_value_cmp_raw_const,
-    fz_value_eq_raw_const, fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_map_update_store, fz_op_eq, fz_op_identical, fz_pinned_binary_segment_size, fz_value_cmp_cold,
+    fz_value_cmp_raw_const, fz_value_eq_raw_const,
 };
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
@@ -1884,7 +1884,7 @@ where
 /// value — a literal, a monomorphized parameter, a projected tag, etc.) and
 /// an opaque `AnyValueRef`-repr value skip building a reference for the
 /// unboxed side just to call the
-/// fully generic `fz_value_eq_ref`. Instead the runtime checks the dynamic
+/// fully generic `fz_op_identical`. Instead the runtime checks the dynamic
 /// side's actual tag against the known kind and compares raw payloads
 /// directly — `fz_value_eq_raw_const` — with no allocation on either side.
 /// Float is deliberately excluded: widening equality equates signed zeros,
@@ -2138,13 +2138,9 @@ where
         // one as well, or the widening leaks into pinned matches,
         // `Enum.member?/2` and `--`.
         let eq = if widen_numerics {
-            runtime_call1!(
-                body,
-                fz_value_eq_widening_ref,
-                [process, a_word, a_kind, b_word, b_kind]
-            )
+            runtime_call1!(body, fz_op_eq, [process, a_word, a_kind, b_word, b_kind])
         } else {
-            runtime_call1!(body, fz_value_eq_ref, [process, a_word, a_kind, b_word, b_kind])
+            runtime_call1!(body, fz_op_identical, [process, a_word, a_kind, b_word, b_kind])
         };
         let eq_bool = body.b.ins().icmp_imm_s(IntCC::NotEqual, eq, 0);
         let cmp = if is_eq {

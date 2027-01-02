@@ -182,7 +182,7 @@ pub(crate) const FALSE_BITS: i64 = FALSE_BITS_RAW as i64;
 // a clause per operand pair, and the dynamic remainder asks fz_value_cmp_ref.
 // `==` widens numerics (`1 == 1.0` is true, and recursively so for containers);
 // structural identity -- a pinned match, `Enum.member?/2`, `--`, a map key --
-// stays strict and uses fz_value_eq_ref.
+// stays strict and uses fz_op_identical.
 
 #[cfg(test)]
 #[path = "support_test.rs"]

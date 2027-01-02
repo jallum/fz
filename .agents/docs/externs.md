@@ -167,8 +167,9 @@ value as a float. All of them are total, so each also keeps a trailing
 `fz_op_identical` or `fz_op_not_identical`, and an ordering calls
 `Kernel.compare/2`, whose `fz_value_cmp_ref` answers by the total term order.
 All five answer two integers or two atoms from the stored words they are given,
-without decoding either (`stored_scalar_order`/`stored_scalar_equal`,
-`runtime/src/term.rs`); any other pair is the `TermComparator`'s.
+without decoding either (`stored_scalar_order`/`stored_equal`,
+`runtime/src/term.rs`), and the four equality functions answer two binaries
+there too; any other pair is the `TermComparator`'s.
 Each of these takes both operands as `stored_value`, so a number of a kind the
 compiler cannot see crosses without a box.
 Each of the eight also carries a `binary`/`binary` clause, after its numeric
@@ -695,10 +696,9 @@ stored_value)`, and `Map.delete` and `Map.has_key?` take their key the same
 way, as do `fz_inspect`, `fz_inspect_with` (its value; the options stay a
 reference), `fz_value_cmp_ref`, the equality externs `fz_op_eq`,
 `fz_op_neq`, `fz_op_identical` and `fz_op_not_identical`, and the raise
-primitives `fz_panic`, `fz_throw` and `fz_exit`, and `fz_send` (its message). The runtime
-entries `fz_value_eq_ref` and `fz_value_eq_widening_ref`, which compiled code
-calls for `===` and `==` of two values it cannot type, take both operands as
-the same words. The helper rebuilds each value with `Stored::value`
+primitives `fz_panic`, `fz_throw` and `fz_exit`, and `fz_send` (its message).
+A guard's or a pattern's `==` and `===` of two values codegen cannot type call
+the same `fz_op_eq` and `fz_op_identical` the operators declare. The helper rebuilds each value with `Stored::value`
 (`runtime/src/any_value.rs`). Natively the pair is
 `native_codegen::stored_parts`: a value whose kind codegen knows gives its
 word and a constant kind, and any other is read through its reference. The

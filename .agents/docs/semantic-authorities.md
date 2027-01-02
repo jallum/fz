@@ -65,11 +65,12 @@ and SchemaRegistry. `NumericMode` selects the semantic question:
     so `1 == 1.0`, `[1] == [1.0]` and `%{a: 1} == %{a: 1.0}` are all true —
     while `%{1 => :a} == %{1.0 => :a}` is false, because widening applies to
     values and never to the keys that decide which entries line up. Entry
-    points `fz_value_eq_widening_ref`, `interp_operator_eq`, and IR
+    points `fz_op_eq`/`fz_op_neq`, `interp_operator_eq`, and IR
     `BinOp::Eq`/`Neq`.
   * `Strict` is STRUCTURAL IDENTITY: `===`, a pinned match, a map key,
     `Enum.member?/2`, `--`, and every kind of pattern matching. `1` and `1.0`
-    are different values, as are the two signed floating zeros. Entry points `fz_value_eq_ref`, `interp_value_eq`,
+    are different values, as are the two signed floating zeros. Entry points
+    `fz_op_identical`/`fz_op_not_identical`, `interp_value_eq`,
     and IR `BinOp::Identical`.
 
 The IR ops are the load-bearing part. One `BinOp::Eq` used to serve both, with
@@ -83,8 +84,8 @@ question from the op, so a call site cannot get it wrong.
 **Equality is asked, not derived from order.** `TermComparator::equal` answers
 exactly `compare(..) == Equal` and is the one implementation of the question:
 `fz_op_eq`/`fz_op_neq`/`fz_op_identical`/`fz_op_not_identical`,
-`fz_value_eq_widening_ref`, `fz_value_eq_ref`, map-literal key deduplication and
-`map_view_delete` all call it. It settles two integers, two atoms (by id, so
+map-literal key deduplication and `map_view_delete` all call it. An operator, a
+guard and a pattern ask the same four functions, compiled and interpreted. It settles two integers, two atoms (by id, so
 an atom is equal to itself without a registered name; ordering two different
 unregistered atoms still panics), two pids or references, two identical floats
 and two bitstrings (bit length, then bytes, ignoring the padding past the last
@@ -94,12 +95,13 @@ everything else, including an integer against a float, goes to `compare`.
 after its entry asserts.
 
 **Two integers or two atoms are answered from their stored words** by one
-pair of functions, `stored_scalar_order` and `stored_scalar_equal`
+pair of functions, `stored_scalar_order` and `stored_equal`
 (`runtime/src/term.rs`, beside `stored_key_order`). Integers order as `i64`,
 atoms by `Node::cmp_atom_ids` (one id is equal to itself, any two others
 order by name), and equality is word equality; the numeric mode never
 matters for these pairs, and any other pair (a float, a heap value, two
-kinds) is `None`. `fz_value_cmp_ref`, `fz_op_eq`, `fz_op_neq`, `fz_op_identical`
+kinds) is `None`, except that `stored_equal` also compares two binaries by
+their bits. `fz_value_cmp_ref`, `fz_op_eq`, `fz_op_neq`, `fz_op_identical`
 and `fz_op_not_identical` ask them on the words they receive, before decoding
 either operand or touching the registry; `fz_value_cmp_raw_const` asks them on
 its two decoded operands; `TermComparator::order`, `equal` and `key_order` ask

@@ -41,7 +41,7 @@ use crate::process::Process;
 use crate::resource::{ResourceHandle, ResourceStub, alloc_resource};
 use crate::sched::{ReceiveStep, reach_receive};
 use crate::scheduler_hooks::YIELD_PTR;
-use crate::term::{NumericMode, TermComparator, stored_scalar_equal, stored_scalar_order};
+use crate::term::{NumericMode, TermComparator, stored_equal, stored_scalar_order};
 use crate::{write_output, write_warning};
 use std::slice::from_raw_parts;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -2537,7 +2537,7 @@ pub extern "C" fn fz_closure_set_capture_atom(process: *mut Process, closure_ref
 /// unboxed (a literal, a monomorphized parameter, a projected pattern tag,
 /// etc. — e.g. matching a `:cont`/`:halt` protocol tag, or an `Enum.member?`
 /// scan against an int argument) without first proving the other side's
-/// static type — the proof `fz_value_eq_ref`'s generic path would otherwise
+/// static type — the proof `fz_op_identical`'s generic path would otherwise
 /// need before it could compare without building a reference for the
 /// unboxed side.
 #[unsafe(no_mangle)]
@@ -2677,7 +2677,7 @@ macro_rules! ref_equality_export {
                 word: right_word,
                 kind: right_kind,
             };
-            if let Some(equal) = stored_scalar_equal(left, right) {
+            if let Some(equal) = stored_equal(left, right) {
                 return u64::from(equal == $expected);
             }
             let left = left.value("runtime equality lhs");
@@ -2687,6 +2687,9 @@ macro_rules! ref_equality_export {
     };
 }
 
+// The four equality questions of two values whose kinds are only known when the
+// program runs. An operator, a guard, a pattern and the interpreter all ask
+// these. `==` widens numbers recursively; map keys remain strict.
 ref_equality_export!(fz_op_eq, NumericMode::Widening, true);
 ref_equality_export!(fz_op_neq, NumericMode::Widening, false);
 ref_equality_export!(fz_op_identical, NumericMode::Strict, true);
@@ -2739,43 +2742,6 @@ pub extern "C" fn fz_value_cmp_raw_const(
         return order as i64;
     }
     compare_values(process, left, right, NumericMode::Widening) as i64
-}
-
-/// Widen numeric values recursively for `==`; map keys remain strict.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_value_eq_widening_ref(
-    process: *mut Process,
-    a_word: u64,
-    a_kind: u64,
-    b_word: u64,
-    b_kind: u64,
-) -> u64 {
-    let a = Stored {
-        word: a_word,
-        kind: a_kind,
-    }
-    .value("fz_value_eq_widening_ref lhs");
-    let b = Stored {
-        word: b_word,
-        kind: b_kind,
-    }
-    .value("fz_value_eq_widening_ref rhs");
-    u64::from(values_equal(process, a, b, NumericMode::Widening))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_value_eq_ref(process: *mut Process, a_word: u64, a_kind: u64, b_word: u64, b_kind: u64) -> u64 {
-    let a = Stored {
-        word: a_word,
-        kind: a_kind,
-    }
-    .value("fz_value_eq_ref lhs");
-    let b = Stored {
-        word: b_word,
-        kind: b_kind,
-    }
-    .value("fz_value_eq_ref rhs");
-    u64::from(values_equal(process, a, b, NumericMode::Strict))
 }
 
 // UTF-8 runtime support.

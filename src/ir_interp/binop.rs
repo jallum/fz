@@ -4,15 +4,13 @@ use fz_runtime::any_value::{
     AnyValue as RuntimeAnyValue, Stored, TRUE_ATOM_ID, ValueKind, closure_arity, closure_captured_count, closure_fn_ptr,
 };
 use fz_runtime::bits::Bin;
-use fz_runtime::ir_runtime::{
-    fz_closure_get_capture, fz_op_eq_bb, fz_value_cmp_ref, fz_value_eq_ref, fz_value_eq_widening_ref,
-};
+use fz_runtime::ir_runtime::{fz_closure_get_capture, fz_op_eq, fz_op_identical, fz_value_cmp_ref};
 use fz_runtime::process::Process;
 use std::ptr::null_mut;
 
 pub(super) fn eval_binop(proc: *mut Process, op: BinOp, a: AnyValue, b: AnyValue) -> Result<AnyValue, String> {
     // fz-5xp.18 — ordering asks the same runtime function native asks, the way
-    // equality already asks `fz_value_eq_ref`. Two hand-rolled implementations
+    // equality already asks `fz_op_identical`. Two hand-rolled implementations
     // of one question is why the doors disagreed on `2 >= 1.0`.
     macro_rules! float_cmp {
         ($op:tt) => {{
@@ -69,8 +67,7 @@ fn boolean_operand(value: AnyValue, operator: &str) -> Result<bool, String> {
 ///
 /// One implementation, shared by the `fz_op_eq`/`fz_op_neq` externs and by
 /// `BinOp::Eq` -- which is what a GUARD lowers to. Two numbers are compared as
-/// numbers; everything else recurses through the runtime's widening
-/// comparator.
+/// numbers; everything else asks `fz_op_eq`, which compiled code asks too.
 pub(super) fn interp_operator_eq(proc: *mut Process, a: AnyValue, b: AnyValue) -> Result<bool, String> {
     Ok(match (a, b) {
         (AnyValue::Int(left), AnyValue::Int(right)) => left == right,
@@ -79,18 +76,14 @@ pub(super) fn interp_operator_eq(proc: *mut Process, a: AnyValue, b: AnyValue) -
             fz_runtime::term::compare_int_float(integer, float).is_eq()
         }
         _ => {
-            if let Some((left, right)) = binary_pair(proc, a, b)? {
-                return Ok(fz_op_eq_bb(proc, left, right) != 0);
-            }
             let [a_word, a_kind] = stored_words(proc, a)?;
             let [b_word, b_kind] = stored_words(proc, b)?;
-            fz_value_eq_widening_ref(proc, a_word, a_kind, b_word, b_kind) != 0
+            fz_op_eq(proc, a_word, a_kind, b_word, b_kind) != 0
         }
     })
 }
 
-/// The tagged words of `a` and `b` when both are binaries or bitstrings, which
-/// the `fz_op_*_bb` functions compare.
+/// The tagged words of `a` and `b` when both are binaries or bitstrings.
 fn binary_pair(proc: *mut Process, a: AnyValue, b: AnyValue) -> Result<Option<(u64, u64)>, String> {
     let binary_word = |value: AnyValue| -> Result<Option<u64>, String> {
         Ok(match value.value(proc)? {
@@ -138,12 +131,9 @@ pub(super) fn interp_value_eq(proc: *mut Process, a: AnyValue, b: AnyValue) -> R
         (AnyValue::Atom(a), AnyValue::Atom(b)) => Ok(a == b),
         (AnyValue::EmptyList, AnyValue::EmptyList) => Ok(true),
         (a, b) => {
-            if let Some((left, right)) = binary_pair(proc, a, b)? {
-                return Ok(fz_op_eq_bb(proc, left, right) != 0);
-            }
             let [a_word, a_kind] = stored_words(proc, a)?;
             let [b_word, b_kind] = stored_words(proc, b)?;
-            Ok(fz_value_eq_ref(proc, a_word, a_kind, b_word, b_kind) != 0)
+            Ok(fz_op_identical(proc, a_word, a_kind, b_word, b_kind) != 0)
         }
     }
 }
