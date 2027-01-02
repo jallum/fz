@@ -223,15 +223,9 @@ pub(super) fn define_module(
                 scope.namespace(),
                 surface,
             )?,
-            ModuleSourceKind::ProtocolImpl(impl_source) => source_publish::publish_protocol_impl_surface(
-                world,
-                tel,
-                products,
-                source.owner,
-                module_id,
-                scope.namespace(),
-                impl_source,
-            )?,
+            ModuleSourceKind::ProtocolImpl(impl_source) => {
+                source_publish::publish_protocol_impl_surface(world, tel, products, scope, &source, impl_source)?
+            }
         };
         return match result {
             ScopePublication::Complete {

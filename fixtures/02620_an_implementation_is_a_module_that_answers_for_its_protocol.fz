@@ -1,0 +1,64 @@
+#---
+# purpose: "a defimpl body is a module body: an attribute set between two clauses of a callback, @protocol and @for, an alias, an import, a private function, a macro, a module, an overridable callback, a callback a macro defines and a statement each mean there what they mean in a module"
+# oracle: self
+# oracle.stamp: 3e3c8616d6cada1d
+#---
+defmodule Fragments do
+  defmacro describe_as(word) do
+    quote do
+      def describe(value), do: {unquote(word), value}
+    end
+  end
+end
+
+defprotocol Describe do
+  def describe(value)
+end
+
+defimpl Describe, for: Integer do
+  @moduledoc false
+  @kind :zero
+  def describe(0), do: @kind
+
+  @kind :number
+  def describe(value), do: {@kind, value, @protocol, @for, __MODULE__}
+end
+
+defimpl Describe, for: BitString do
+  alias String, as: Text
+  import Kernel, except: [abs: 1]
+
+  defmacro twice(value), do: quote(do: {unquote(value), unquote(value)})
+  defp abs(value), do: Text.upcase(value)
+
+  def describe(value), do: twice(abs(value))
+end
+
+defimpl Describe, for: Atom do
+  defmodule Words do
+    def of(true), do: "yes"
+    def of(_), do: "no"
+  end
+
+  def describe(value), do: Words.of(value)
+  defoverridable describe: 1
+  def describe(value), do: {:atom, super(value)}
+end
+
+defimpl Describe, for: List do
+  require Fragments
+  IO.puts("defining Describe.List")
+  Fragments.describe_as(:list)
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(Describe.describe(0))
+    IO.inspect(Describe.describe(7))
+    IO.inspect(Describe.describe("ab"))
+    IO.inspect(Describe.describe(true))
+    IO.inspect(Describe.describe([1, 2]))
+  end
+end
+
+Main.main()

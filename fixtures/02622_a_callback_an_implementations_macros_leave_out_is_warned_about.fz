@@ -1,0 +1,24 @@
+#---
+# purpose: "an implementation that defines callbacks through a macro is asked for the ones it lacks once the macro has run: the callback the macro defines is not missing, and the one nothing defines is"
+# oracle: self
+# oracle.stamp: 76e1570df5a3abc4
+#---
+defmodule Fragments do
+  defmacro define_size() do
+    quote do
+      def size(value), do: value
+    end
+  end
+end
+
+defprotocol Shape do
+  def size(value)
+  def name(value)
+end
+
+defimpl Shape, for: Integer do
+  require Fragments
+  Fragments.define_size()
+end
+
+IO.inspect(Shape.size(3))
