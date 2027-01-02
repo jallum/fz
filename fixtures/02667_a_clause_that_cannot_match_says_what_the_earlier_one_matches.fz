@@ -1,0 +1,32 @@
+#---
+# purpose: "A clause that cannot match says whether the earlier one matches anything or only the same pattern."
+# oracle: self
+# oracle.stamp: 6499a105306ec6a7
+#---
+defmodule M do
+  def g(x), do: x
+  def g(1), do: :never
+
+  def h({:a, x}), do: x
+  def h({:a, y}), do: y
+
+  def same(x, x), do: x
+  def same(y, y), do: y
+
+  def k(x) do
+    case x do
+      _ -> :any
+      1 -> :never
+    end
+  end
+
+  def l(x) do
+    case x do
+      1 -> :one
+      1 -> :never
+      _ -> :any
+    end
+  end
+end
+
+IO.inspect({M.g(1), M.h({:a, 2}), M.same(3, 3), M.k(1), M.l(1)})

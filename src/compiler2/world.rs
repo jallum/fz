@@ -44,7 +44,7 @@ use super::env_projection::{self, CallSite};
 use super::identity::{
     ActivationKey, CycleSeat, DeclaredCallableKind, ExecutableKey, ExecutableNeed, ExpandedFunctionSourceMap,
     FunctionBody, FunctionId, FunctionMap, FunctionRef, FunctionSource, KeySlot, ModuleId, ModuleMap, ModuleSourceKind,
-    ModuleState, NameableModules, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap,
+    ModuleState, NameableModules, NotedCallback, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap,
     SourceDeclarationMap, SourceDeclarations, TypeDeclMap, TypeName, TypeRefMap,
 };
 use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot, ReturnReceiver, ReturnReceivers};
@@ -76,9 +76,7 @@ use super::semantic::{
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
-use super::structdef::{
-    StructDef, StructDefMap, StructExpectationMap, StructFieldExpectation, StructReferenceExpectation,
-};
+use super::structdef::{StructDef, StructDefMap, StructExpectationMap, StructReferenceExpectation};
 use super::transport::{
     BoundaryDescr, BoundaryId, CallableDescr, CallableId, LaneDescr, LaneId, ShapeDescr, ShapeId, TransportLayout,
     TransportStore,
@@ -2135,6 +2133,25 @@ impl World {
         self.struct_defs.get(module).map(|def| def.fields.as_slice())
     }
 
+    /// What to say of each of `written` that `module`'s struct does not
+    /// declare. Only a published struct can answer.
+    pub(crate) fn undeclared_struct_fields<'a>(
+        &self,
+        module: ModuleId,
+        written: impl Iterator<Item = &'a str>,
+    ) -> Vec<String> {
+        let Some(declared) = self.struct_def_fields(module) else {
+            return Vec::new();
+        };
+        written
+            .filter(|field| !declared.iter().any(|declared| declared == field))
+            .map(|field| {
+                let name = self.diagnosed_module_name(module);
+                format!("struct `{name}` has no field `{field}`")
+            })
+            .collect()
+    }
+
     /// Records that `module` was used as a struct from `requester`, even when
     /// the reference named no fields. `unresolved_struct_issue` uses this
     /// module-level obligation to report a non-struct module at the reference
@@ -2903,7 +2920,8 @@ impl World {
         declares_type
             || surface.forms.iter().any(|form| {
                 let root = match form {
-                    super::quoted_surface::ScopeForm::Function(function) => &function.source,
+                    super::quoted_surface::ScopeForm::Function(function)
+                    | super::quoted_surface::ScopeForm::Callback(function) => &function.source,
                     super::quoted_surface::ScopeForm::MacroCall(call) => &call.source,
                     _ => return false,
                 };
@@ -2944,6 +2962,14 @@ impl World {
                 None => return false,
             }
         }
+    }
+
+    /// Whether `module`'s definition starts after `position`, in one source
+    /// text. Positions in two texts, as of code a macro wrote, have no order.
+    pub(crate) fn module_is_written_after(&self, module: ModuleId, position: Span) -> bool {
+        self.modules.get(module).source().is_some_and(|source| {
+            source.span.source_version == position.source_version && source.span.start > position.start
+        })
     }
 
     /// Whether `module` is `scope` or defined inside it, in `owner`'s source:
@@ -3833,7 +3859,7 @@ impl World {
     }
 
     /// A protocol's own declared callback surface, read from its indexed
-    /// `defprotocol` body -- the same forms `publish_protocol_surface` walks
+    /// `defprotocol` body -- the same forms `ScopeSession::publish_protocol` walks
     /// to build the protocol's callables. Indexing runs for a whole source
     /// submission before any of it scopes, so this answers as soon as the
     /// protocol's file has been submitted, independent of where the
@@ -4060,8 +4086,12 @@ impl World {
     /// struct, a call's qualifier, a capture, a type's prefix. As in Elixir,
     /// the first segment is looked up in scope and the rest are walked from
     /// what it binds; a first segment nothing binds means the name is the
-    /// root module spelled that way.
+    /// root module spelled that way. A path written from `Elixir` asks the
+    /// scope nothing.
     pub(crate) fn resolve_module_name(&mut self, head: Namespace, path: &ModuleName) -> ModuleId {
+        if let Some(module) = path.written_from_root() {
+            return self.reference_module(module);
+        }
         match self.bound_module_path(head, path) {
             Some(module) => module,
             None => self.reference_module(path.clone()),
@@ -4845,6 +4875,7 @@ fn code_surface_function_match(
             | ScopeForm::Alias(_)
             | ScopeForm::Import(_)
             | ScopeForm::Require(_)
+            | ScopeForm::Callback(_)
             | ScopeForm::Module(_)
             | ScopeForm::Protocol(_)
             | ScopeForm::ProtocolImpl(_)
@@ -5310,35 +5341,6 @@ impl World {
         self.struct_defs.define(module, def)
     }
 
-    pub(crate) fn note_struct_field_expectation(
-        &mut self,
-        module: ModuleId,
-        field: String,
-        requester: InterfaceRequester,
-    ) {
-        self.struct_expectations
-            .record_field(module, StructFieldExpectation { field, requester });
-    }
-
-    fn struct_field_diagnostics(&self, module: ModuleId) -> Vec<Diagnostic> {
-        let Some(def) = self.struct_defs.get(module) else {
-            return Vec::new();
-        };
-        self.struct_expectations
-            .field_expectations(module)
-            .iter()
-            .filter(|expectation| !def.fields.iter().any(|field| field == &expectation.field))
-            .map(|expectation| {
-                let module_name = self.diagnosed_module_name(module);
-                Diagnostic::error(
-                    codes::RESOLVE_UNKNOWN_STRUCT_FIELD,
-                    format!("struct `{}` has no field `{}`", module_name, expectation.field),
-                    expectation.requester.span,
-                )
-            })
-            .collect()
-    }
-
     pub(crate) fn define_protocol_dispatch(&mut self, protocol: ModuleId, dispatch: ProtocolDispatch) -> bool {
         self.protocol_dispatches.define(protocol, dispatch)
     }
@@ -5374,8 +5376,12 @@ impl World {
         self.functions.note(function, source)
     }
 
-    pub(crate) fn note_declared_callback(&mut self, owner: SourceOwner, callback: super::identity::NotedCallback) {
-        self.source_declarations.note_callback(owner, callback);
+    pub(crate) fn define_callbacks(&mut self, owner: SourceOwner, module: ModuleId, callbacks: Vec<NotedCallback>) {
+        self.source_declarations.define_callbacks(owner, module, callbacks);
+    }
+
+    pub(crate) fn declared_callbacks(&self, owner: SourceOwner) -> impl Iterator<Item = &NotedCallback> {
+        self.source_declarations.callbacks(owner)
     }
 
     pub(crate) fn note_declared_type(&mut self, owner: SourceOwner, name: &TypeName) {
@@ -5874,29 +5880,6 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
             self.emit_world_key(&["fz", "compiler2", "struct_def", "defined"], &module);
         }
         changed
-    }
-
-    pub(crate) fn note_struct_field_expectation(
-        &mut self,
-        module: ModuleId,
-        field: String,
-        requester: InterfaceRequester,
-    ) -> Result<(), FatalError> {
-        self.world.note_struct_field_expectation(module, field, requester);
-        if self.world.struct_def(module).is_some() {
-            self.validate_struct_field_expectations(module)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn validate_struct_field_expectations(&self, module: ModuleId) -> Result<(), FatalError> {
-        let diagnostics = self.world.struct_field_diagnostics(module);
-        if diagnostics.is_empty() {
-            Ok(())
-        } else {
-            emit_through(self.telemetry, &diagnostics);
-            Err(FatalError)
-        }
     }
 
     pub(crate) fn refresh_protocol_dispatch(&mut self, protocol: ModuleId) -> bool {

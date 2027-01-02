@@ -80,6 +80,14 @@ defines it has finished. The diagnostic is `resolve/module-not-loaded` at the
 `require`/`import` span. A module defined earlier outside the requiring
 `defmodule` is required normally.
 
+The body of a `def`, `defp` or `defmacro` is not the module's body
+(`DirectivePlace`): a module nested above the function is loaded by then, so it
+can be imported and required there. One nested below it is refused
+(`World::module_is_written_after`), and so is one named in an attribute's value,
+which the module's body runs. A definition a macro or an `unquote` wrote
+follows the same rule: expansion leaves its inside as written, and the function
+it defines expands its own body. Fixtures `02660` to `02663`.
+
 A struct of a module that is still being defined is refused the same way, with
 Elixir's text (`cannot access struct M, the struct was not yet defined or the
 struct is being accessed in the same context that defines it`) at the struct
@@ -149,7 +157,15 @@ the prefix of a dotted type (`Geo.Pt.t`). The rule is Elixir's:
   `Foo.Bar.Baz`; a nested `defmodule Inner` binds `Inner` in its parent);
 - a first segment nothing binds means the name is the root module spelled
   that way. `Enum.count(x)` needs no alias, and a root `defmodule Geo.Pt` is
-  reached by `Geo.Pt.f()` though nothing binds `Geo`.
+  reached by `Geo.Pt.f()` though nothing binds `Geo`;
+- a path written from `Elixir` spells the module's atom, so it asks the scope
+  nothing (`ModuleName::written_from_root`). Inside a module that binds
+  `String`, `Elixir.String` is still the root `String`, and `Elixir` alone is
+  the atom `Elixir`. `alias`, `import` and `require` read such a path the same
+  way, and `require Elixir.A.B` binds no name. A declaration does too:
+  `defmodule Elixir.Top` inside `M` defines `Top`, not `M.Top`, and binds
+  nothing in `M`. No `alias` or `as:` can take the name `Elixir`
+  (`resolve/alias-name`). Fixtures `02655` and `02656` pin these.
 
 `__MODULE__` is the one exception to "adds nothing", and it is a binding like
 any other: `World::scope_module` scopes a module (a `defmodule`, a
@@ -534,11 +550,15 @@ declared later in the same scope:
    `@type` name (as `Type`), and every child module / protocol name, so forward
    references resolve in both value and type positions.
 2. **Apply, in source order.** Resolve `alias`, `import`, and `require`.
-   Exact `only:` imports/requires can mint `FunctionId`s lazily by recording
-   interface expectations and binding `Callable` placeholders immediately.
-   Set-valued `import M` / `import M, except: ...` and the corresponding
-   `require` forms wait on `FactKey::ModuleInterface(module)`, because they
-   need the provider's full exported callable set before they can bind names.
+   An `import` or `require`, whatever it selects, waits on
+   `FactKey::ModuleInterface(module)` and binds what the interface exports. A
+   scope is walked again each time something it needs arrives, so a name must
+   bind the same way on every walk: a binding that changed would change the
+   source of each expression below it, those that already ran included
+   (fixture `02627`). The prelude's `import Kernel, only: [...]` is the one
+   exception. `Kernel` is defined on top of the prelude, so the prelude cannot
+   wait for it and always binds `Callable` references that `Kernel`'s interface
+   is expected to answer (`ScopeDirective::bind_expected_imports`).
    An import of a module the scope already imports replaces what the earlier
    one brought in (`NamespaceStore::replace_imports_of` pushes an
    `ImportsReplaced` entry, then the selected callables bind again), with one
@@ -864,7 +884,8 @@ as its value. Fixture `02579` holds this.
 `<>` concatenation, another attribute, a bracketless keyword list
 (`@doc since: "1.0"`), `false` and `nil` all work. The value must be a binary,
 `false`, `nil` or a list, or the definition is refused with
-`lower/invalid-documentation`; the compiler keeps no documentation text. A
+`lower/invalid-documentation`, which shows the value as `inspect/1` gives it
+(fixture `02669`); the compiler keeps no documentation text. A
 keyword list adds metadata and is not what the attribute reads as.
 
 `@doc` belongs to the next definition of any kind: `ScopeSession::take_doc`

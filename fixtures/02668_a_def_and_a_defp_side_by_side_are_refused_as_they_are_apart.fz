@@ -1,0 +1,10 @@
+#---
+# purpose: "A def and a defp of one function are refused in the same words side by side as apart."
+# expect: diagnostic
+#---
+defmodule M do
+  def g(1), do: 1
+  defp g(x), do: x
+end
+
+IO.inspect(M.g(1))

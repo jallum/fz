@@ -1,0 +1,34 @@
+#---
+# purpose: "a module body that runs an expression under an import with only: and then needs a library module nothing has loaded yet runs each expression once and is defined, whether the import brings in a function or a macro and whether the later expression uses it"
+# oracle: self
+# oracle.stamp: 0ccf2fa8f5447d88
+#---
+defmodule Words do
+  defmacro two(), do: 2
+end
+
+defmodule UsesTheImport do
+  import List, only: [first: 1]
+  IO.puts("before")
+  IO.inspect(first([3]))
+
+  def f(), do: first([:f])
+end
+
+defmodule IgnoresTheImport do
+  import Map, only: [keys: 1]
+  @word String.upcase("x")
+  IO.inspect(Integer.parse("7"))
+
+  def f(), do: keys(%{@word => 1})
+end
+
+defmodule ImportsAMacro do
+  import Words, only: [two: 0]
+  1 + 1
+  IO.inspect(two())
+
+  def f(), do: two()
+end
+
+IO.inspect({UsesTheImport.f(), IgnoresTheImport.f(), ImportsAMacro.f()})

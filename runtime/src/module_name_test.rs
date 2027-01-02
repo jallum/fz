@@ -10,6 +10,24 @@ fn a_module_name_is_the_atom_under_the_elixir_root() {
     assert_eq!(name(&["Foo", "Bar"]).atom_name(), "Elixir.Foo.Bar");
 }
 
+/// A path that starts with `Elixir` spells the atom itself, so it names that
+/// atom's module. Only the first `Elixir` is the root.
+#[test]
+fn a_path_written_from_the_root_names_the_module_of_the_atom_it_spells() {
+    let from_root = |segments: &[&str]| name(segments).written_from_root().map(|module| module.atom_name());
+    assert_eq!(
+        name(&["Elixir", "Foo", "Bar"]).written_from_root(),
+        Some(name(&["Foo", "Bar"]))
+    );
+    assert_eq!(from_root(&["Elixir"]).as_deref(), Some("Elixir"));
+    assert_eq!(
+        from_root(&["Elixir", "Elixir", "Foo"]).as_deref(),
+        Some("Elixir.Elixir.Foo")
+    );
+    assert_eq!(from_root(&["Foo", "Elixir"]), None);
+    assert_eq!(ModuleName::bare_atom("Elixir").written_from_root(), None);
+}
+
 #[test]
 fn every_module_name_atom_prints_back_as_its_alias() {
     for segments in [&["RuntimeError"][..], &["Foo", "Bar"], &["Foo_9", "B2"]] {

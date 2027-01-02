@@ -1293,8 +1293,14 @@ has to stop where it started.
 - **Questions.** `Descr::is_empty`, `is_subtype` and `is_disjoint` keep one
   table of questions (`Recursion::questions`) once any recursive type exists
   and only for descriptors whose children reach one (`TyAttrs::recursive`).
-  A borrowed structural key looks up a root-local slot. A miss stores the key
-  once. Closing uses the slot directly. Returning to an open question assumes it holds.
+  A structural key looks up a root-local slot. Intersections can reach the
+  same tuple constraints in a different order before interning. For lookup,
+  `proof_operand` orders the positive and negative factors separately, then
+  orders the tuple alternatives. Tuple positions and equality links stay intact.
+  This order uses handles local to the proof table because unfinished equations
+  can refer back to one another. The proof walks the original descriptor.
+  An ordered operand is borrowed. A reordered copy becomes the stored key
+  on a miss. Closing uses the slot directly. Returning to an open question assumes it holds.
   A frame records which open questions its answer used, including assumptions
   inherited from a cached answer. For example, if B used A, a second request
   for B can reuse either verdict while A is open. If A closes false, B must

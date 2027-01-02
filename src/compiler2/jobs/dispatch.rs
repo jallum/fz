@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use super::super::dispatch_reachability::{pinned_ty, project_subject};
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
-use super::super::identity::{FunctionId, FunctionSource};
+use super::super::identity::{FunctionId, FunctionOrigin, FunctionSource};
 use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::types::Ty;
 use super::super::world::{BareUser, World};
@@ -27,7 +27,7 @@ use crate::dispatch_matrix::pattern::{
 };
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
-use fz_engine::FatalError;
+use fz_engine::{FactUse, FatalError};
 
 #[derive(Debug, Clone)]
 pub(super) struct GuardCall {
@@ -74,7 +74,7 @@ pub(super) fn reify_guard_dispatch(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits: waits.into_iter().collect(),
             ..JobEffects::default()
         });
     }
@@ -127,7 +127,7 @@ pub(super) fn plan_entry_dispatch(
         if world.has_fact(&contract) {
             reads.push(contract);
         } else {
-            waits.insert(contract);
+            waits.insert(FactUse::current(contract));
         }
     }
     for clause in &surface.clauses {
@@ -156,12 +156,12 @@ pub(super) fn plan_entry_dispatch(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits: waits.into_iter().collect(),
             ..JobEffects::default()
         });
     }
 
-    let denotation = world.function_ref(function);
+    let denotation = world.function_ref(function).denotation.clone();
     let (module, name) = denotation.elixir_module_and_name();
     let no_clause = LastResort::function_clause(module, name, denotation.arity as u32);
     let source_patterns = entry_source_patterns(world, function, &source, &surface).raising(no_clause);
@@ -185,12 +185,20 @@ pub(super) fn plan_entry_dispatch(
             &plan,
             &mut resolver,
         );
+        let written_name = match &denotation.origin {
+            FunctionOrigin::Named { name, .. } => Some(name.as_str()),
+            FunctionOrigin::Generated { .. } => None,
+        };
         for redundant in redundant_rows {
-            let always_matches_span = surface.clauses[redundant.always_matches].span;
-            let always_matches_line = world.source_map().borrow().locate(always_matches_span).line;
+            let covering_span = surface.clauses[redundant.covered_by].span;
+            let covering = super::super::source_diagnostics::CoveringClause {
+                line: world.source_map().borrow().locate(covering_span).line,
+                always_matches: source_patterns.rows[redundant.covered_by].always_matches(),
+            };
             let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
                 surface.clauses[redundant.row].span,
-                always_matches_line,
+                &covering,
+                written_name.map(|name| (name, surface.arity())),
             );
             super::super::drive::ExecutionContext::new(world, tel).emit_warning_once(diagnostic);
         }
@@ -215,7 +223,7 @@ fn collect_declared_type_requirements(
     world: &World,
     function: FunctionId,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) {
     let type_facts = world
         .function_type_refs(function)
@@ -231,7 +239,7 @@ fn collect_declared_type_requirements(
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
-            waits.insert(fact);
+            waits.insert(FactUse::current(fact));
         }
     }
 }
@@ -241,7 +249,7 @@ fn collect_requirements(
     tel: &impl crate::telemetry::Telemetry,
     function: FunctionId,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
     seen: &mut HashSet<FunctionId>,
     stack: &mut Vec<FunctionId>,
 ) -> Result<(), FatalError> {
@@ -255,7 +263,7 @@ fn collect_requirements(
         return require_guard_callee(world, tel, function, reads, waits);
     }
     let Some(_) = world.function_defined_revision(function) else {
-        waits.insert(FactKey::FunctionDefined(function));
+        waits.insert(FactUse::current(FactKey::FunctionDefined(function)));
         return Ok(());
     };
     reads.push(FactKey::FunctionDefined(function));
@@ -267,7 +275,7 @@ fn collect_requirements(
         if world.has_fact(&contract) {
             reads.push(contract);
         } else {
-            waits.insert(contract);
+            waits.insert(FactUse::current(contract));
         }
         return Ok(());
     }

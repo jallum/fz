@@ -1,2 +1,2 @@
-error[parse/mixed-function-visibility]: quoted function group `size/1` mixes `def` and `defp` heads
+error[resolve/duplicate-function]: defp size/1 already defined as def
   --> fixtures/02621_an_implementation_that_defines_a_callback_twice_over_is_refused_where_it_is_written.fz:7:3

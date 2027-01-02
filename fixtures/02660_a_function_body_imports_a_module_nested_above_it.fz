@@ -1,0 +1,62 @@
+#---
+# purpose: "A nested module is loaded once it ends, so a function below it can import or require it."
+# oracle: self
+# oracle.stamp: 1ffeb47e615dd18d
+#---
+defmodule M do
+  defmodule In do
+    def a(), do: 1
+    defmacro m(), do: 2
+  end
+
+  defmodule H do
+    defmodule Deep do
+      def d(), do: 3
+      defmacro e(), do: 4
+    end
+  end
+
+  def all() do
+    import In
+    {a(), m()}
+  end
+
+  def chosen() do
+    import In, only: [m: 0]
+    import H.Deep, except: [e: 0]
+    {m(), d()}
+  end
+
+  def required() do
+    require In
+    require H.Deep, as: D
+    {In.m(), D.e()}
+  end
+
+  def inside(x) do
+    f = fn ->
+      import In
+      a()
+    end
+
+    if x do
+      import H.Deep, only: :functions
+      {f.(), d()}
+    end
+  end
+
+  defmacro expanded() do
+    import In
+    a()
+  end
+
+  def own(), do: expanded()
+end
+
+defmodule N do
+  require M
+  def f(), do: M.expanded()
+end
+
+IO.inspect({M.all(), M.chosen(), M.required(), M.inside(true)})
+IO.inspect({M.own(), N.f()})

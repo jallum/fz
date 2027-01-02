@@ -896,6 +896,32 @@ pub(crate) fn current_uses<F>(facts: impl IntoIterator<Item = F>) -> Vec<FactUse
     facts.into_iter().map(FactUse::current).collect()
 }
 
+/// What a job waits for before it may refuse a program for what `reads` told
+/// it. An edit moves one fact at a time, so until each is settled the job may
+/// be holding the text of one edition against the definitions of another.
+/// Empty once the refusal stands.
+pub(crate) fn unsettled_grounds(world: &World, reads: &[FactKey]) -> Vec<FactUse<FactKey>> {
+    settled_uses(reads.iter().filter(|fact| !world.fact_is_settled(fact)).cloned())
+}
+
+/// Refuses the program with `diagnostic`, once what the job read is settled.
+pub(crate) fn refuse_when_settled(
+    world: &World,
+    tel: &impl crate::telemetry::Telemetry,
+    reads: Vec<FactKey>,
+    diagnostic: Diagnostic,
+) -> Result<JobEffects, FatalError> {
+    let waits = unsettled_grounds(world, &reads);
+    if waits.is_empty() {
+        return Err(emit_job_diagnostic(tel, diagnostic));
+    }
+    Ok(JobEffects {
+        reads: current_uses(reads),
+        waits,
+        ..JobEffects::default()
+    })
+}
+
 pub(crate) fn settled_uses<F>(facts: impl IntoIterator<Item = F>) -> Vec<FactUse<F>> {
     facts.into_iter().map(FactUse::settled).collect()
 }

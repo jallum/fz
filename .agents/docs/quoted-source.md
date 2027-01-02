@@ -404,14 +404,13 @@ old entry goes and the new one is put first).
   considered as an operator. That ordering keeps runtime structs such as
   `%Range{}` on the struct path after `Range.new` or the `%Range{}` literal has
   been introduced by source sugar rewriting.
-- Exact `import Mod, only: [...]` may reserve placeholder function bindings
-  before `Mod` is defined, but a demanded body that calls such a binding waits
+- The prelude's `import Kernel, only: [...]` reserves placeholder function
+  bindings before `Kernel` is defined, and a demanded body that calls one waits
   for the provider `ModuleDefined` fact before staged expansion can continue.
-  Once the provider surface is known, import binds the real exported symbol
-  kind. Invoking an imported macro reads its retained `RootBackendProduct`.
+  Every other `import` waits for the provider's interface and binds the real
+  exported symbol kind. Invoking an imported macro reads its retained `RootBackendProduct`.
 - `require Mod` selects the requested macro exports from `ModuleInterface`
-  (`only:` or all macros minus `except:`). An exact `only:` list can reserve
-  macro identities before the interface is ready. It binds those function ids as
+  (`only:` or all macros minus `except:`). It binds those function ids as
   required-macro entries in the lexical namespace. It does not import bare names;
   only required remote macro calls such as `Mod.m(...)` are available to source
   expansion. An `import Mod` of any shape also permits every `Mod.m(...)` macro

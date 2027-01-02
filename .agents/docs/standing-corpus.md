@@ -50,10 +50,11 @@ a compile that spends no CPU and never ends. The rows go to `target/corpus/run.t
   PR from the two `run.tsv` files.
 - The cap is CPU the compile spends, so a loaded host does not turn slow compiles into
   `capped`: the test `test_each_way_a_compile_ends_is_counted_under_its_own_name` passes 20 of 20
-  at load above 50, where the earlier wall-clock cap counted every compile as capped. One clock is
-  left: `fz2`'s own drive limit is 15 s of wall clock (`FZ2_COMPILER_DRIVE_TIMEOUT`). A compile
-  whose wall time runs past 1.5 times its CPU time meets that limit before the 10 CPU-second cap
-  and counts as `limit`, so quote the load the summary prints and read a `limit` count with it.
+  at load above 50, where the earlier wall-clock cap counted every compile as capped. `fz2`'s own
+  drive limit counts the drive thread's CPU too (15 s, `FZ2_COMPILER_DRIVE_TIMEOUT`), and the drive's
+  CPU cannot pass the process's, so the default 10 CPU-second cap ends a compile first: `limit`
+  appears only when `--cap` is raised above 15, and the load the summary prints moves neither
+  `capped` nor `limit`.
   Make no timing claim from the corpus: cycles come from the bench host.
 - Compare the debug build (`CARGO_PROFILE_DEV_OPT_LEVEL=1`), the profile the baseline was taken
   with; a release build ends more programs within the cap.

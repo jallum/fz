@@ -4459,6 +4459,155 @@ fn an_edit_and_its_revert_each_move_the_facts_they_change() {
     }
 }
 
+/// Compiles `versions` one after the other in one compiler and returns what
+/// `main/0` halts with after each, beside what a fresh compiler makes of it.
+fn kept_and_fresh(versions: &[Vec<(&str, String)>]) -> Vec<(Result<i64, String>, Result<i64, String>)> {
+    let submit = |compiler: &mut Compiler2<ConfiguredTelemetry>, files: &[(&str, String)]| {
+        for (name, text) in files {
+            compiler.submit_code(CodeSubmission {
+                name: Some((*name).into()),
+                text: text.clone(),
+            });
+        }
+    };
+    let run = |compiler: &mut Compiler2<ConfiguredTelemetry>, root| {
+        compiler.run_root_interp(root).map_err(|error| format!("{error:?}"))
+    };
+    let mut kept = Compiler2::new(ConfiguredTelemetry::new());
+    let kept_root = main_root(&mut kept);
+    versions
+        .iter()
+        .map(|files| {
+            submit(&mut kept, files);
+            let mut fresh = Compiler2::new(ConfiguredTelemetry::new());
+            let fresh_root = main_root(&mut fresh);
+            submit(&mut fresh, files);
+            (run(&mut kept, kept_root), run(&mut fresh, fresh_root))
+        })
+        .collect()
+}
+
+/// A struct is what its module's body declares now. A compiler kept across an
+/// edit must replace what it knew of one, whether the edit is to the
+/// `defstruct`, to a value it computes from another file, or to both the
+/// fields and the code that names them.
+#[test]
+fn an_edited_struct_replaces_the_one_before_it() {
+    let held = "defmodule Held do\n  @held Seed.value()\n  defstruct by_default: @held\nend\n\
+                def main(), do: %Held{}.by_default\n";
+    let seed = |value: i64| format!("defmodule Seed do\n  def value(), do: {value}\nend\n");
+    assert_eq!(
+        kept_and_fresh(&[
+            vec![("seed.fz", seed(7)), ("held.fz", held.to_string())],
+            vec![("seed.fz", seed(8)), ("held.fz", held.to_string())],
+            vec![("seed.fz", seed(7)), ("held.fz", held.to_string())],
+        ]),
+        [7, 8, 7].map(|value| (Ok(value), Ok(value))),
+        "the default is computed from another file"
+    );
+
+    let point =
+        |fields: &str, main: &str| format!("defmodule Point do\n  defstruct {fields}\nend\ndef main(), do: {main}\n");
+    let versions = [
+        point("x: 1", "%Point{}.x"),
+        point("x: 2", "%Point{}.x"),
+        point("x: 2, y: 3", "%Point{x: 4}.y"),
+        point("y: 5, x: 6", "%Point{x: 4}.y + %Point{}.x"),
+        point("z: 9", "%Point{z: 8}.z"),
+    ];
+    assert_eq!(
+        kept_and_fresh(&versions.map(|text| vec![("point.fz", text)])),
+        [1, 2, 3, 11, 8].map(|value| (Ok(value), Ok(value))),
+        "the `defstruct` is edited"
+    );
+}
+
+/// The field a struct declares and the code that names it are edited together.
+/// Neither is held to the other's last edition, wherever the field is named
+/// and whichever file is submitted first.
+#[test]
+fn a_struct_and_the_code_that_names_its_field_are_edited_together() {
+    let named_in = [
+        (
+            "a literal and a parameter",
+            "def main(), do: read(%Point{FIELD: 5})\ndef read(%Point{FIELD: n}), do: n\n",
+        ),
+        (
+            "a `case`",
+            "def main() do\n  case %Point{FIELD: 5} do\n    %Point{FIELD: n} -> n\n  end\nend\n",
+        ),
+        (
+            "a closure",
+            "def main(), do: (fn %Point{FIELD: n} -> n end).(%Point{FIELD: 5})\n",
+        ),
+        (
+            "a `@spec`",
+            "@spec make() :: %Point{FIELD: integer}\ndef make(), do: %Point{FIELD: 5}\ndef main(), do: make().FIELD\n",
+        ),
+        (
+            "a `@callback`",
+            "defmodule Use do\n  @callback make() :: %Point{FIELD: integer}\nend\ndef main(), do: %Point{FIELD: 5}.FIELD\n",
+        ),
+        (
+            "a `@type`",
+            "defmodule Use do\n  @type t :: %Point{FIELD: integer}\n  @spec make() :: t\n  def make(), do: %Point{FIELD: 5}\nend\n\
+             def main(), do: Use.make().FIELD\n",
+        ),
+    ];
+    for (place, user) in named_in {
+        for order in [["point.fz", "main.fz"], ["main.fz", "point.fz"], ["both.fz", ""]] {
+            let edition = |field: &str| {
+                let point = format!("defmodule Point do\n  defstruct [:{field}]\nend\n");
+                let user = user.replace("FIELD", field);
+                order
+                    .into_iter()
+                    .filter(|name| !name.is_empty())
+                    .map(|name| match name {
+                        "point.fz" => (name, point.clone()),
+                        "main.fz" => (name, user.clone()),
+                        both => (both, format!("{point}{user}")),
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                kept_and_fresh(&[edition("x"), edition("y"), edition("x")]),
+                [5, 5, 5].map(|value| (Ok(value), Ok(value))),
+                "named in {place}, submitted as {order:?}"
+            );
+        }
+    }
+}
+
+/// An edit to a struct alone leaves the code that names its old field wrong.
+/// Waiting for an edit to settle does not lose that.
+#[test]
+fn a_field_an_edit_removed_is_refused_where_the_unedited_code_names_it() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "diag", "error"]);
+    let mut compiler = Compiler2::new(tel);
+    let root = main_root(&mut compiler);
+    let submit = |compiler: &mut Compiler2<ConfiguredTelemetry>, name: &str, text: &str| {
+        compiler.submit_code(CodeSubmission {
+            name: Some(name.into()),
+            text: text.into(),
+        });
+    };
+    submit(&mut compiler, "point.fz", "defmodule Point do\n  defstruct [:x]\nend\n");
+    submit(&mut compiler, "main.fz", "def main(), do: %Point{x: 5}.x\n");
+    assert_eq!(compiler.run_root_interp(root).expect("the first edition runs"), 5);
+
+    submit(&mut compiler, "point.fz", "defmodule Point do\n  defstruct [:y]\nend\n");
+    assert!(compiler.run_root_interp(root).is_err(), "`main/0` still names `x`");
+    let refused = capture
+        .events()
+        .iter()
+        .filter_map(|event| event.diagnostic.as_ref())
+        .map(|diagnostic| diagnostic.message.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(refused, vec!["struct `Point` has no field `x`".to_string()]);
+}
+
 fn helpers_module(seven: &str, twice: &str) -> CodeSubmission {
     CodeSubmission {
         name: Some("helpers.fz".into()),

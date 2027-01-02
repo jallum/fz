@@ -14,7 +14,7 @@ use super::super::quoted_surface::{
     read_scope_surface,
 };
 use super::super::scope::ScopeSnapshot;
-use super::super::scope_directives::{ScopeDirective, advance_scope};
+use super::super::scope_directives::{DirectivePlace, ScopeDirective, advance_scope};
 use super::super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceRoot};
 use super::super::source_publish::{self, ScopePublication};
 use super::super::world::World;
@@ -215,14 +215,9 @@ pub(super) fn define_module(
             ModuleSourceKind::Body(surface) => {
                 source_publish::publish_scope(world, tel, products, source.owner, scope, surface)?
             }
-            ModuleSourceKind::Protocol(surface) => source_publish::publish_protocol_surface(
-                world,
-                tel,
-                source.owner,
-                module_id,
-                scope.namespace(),
-                surface,
-            )?,
+            ModuleSourceKind::Protocol(surface) => {
+                source_publish::publish_protocol_surface(world, tel, products, source.owner, scope, surface)?
+            }
             ModuleSourceKind::ProtocolImpl(impl_source) => {
                 source_publish::publish_protocol_impl_surface(world, tel, products, scope, &source, impl_source)?
             }
@@ -536,12 +531,14 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for Functi
             .function_source(self.function)
             .expect("a function being expanded has its source")
             .owner;
+        let place = DirectivePlace::of_body(self.world, self.function);
         advance_scope(
             ScopeDirective {
                 world: &mut *self.world,
                 telemetry: self.telemetry,
                 current_module: self.current_module,
                 source_owner,
+                place,
                 reads: &mut self.reads,
                 namespace: scope.namespace(),
             },

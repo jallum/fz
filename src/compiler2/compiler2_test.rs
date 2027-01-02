@@ -608,7 +608,7 @@ fn compiler2_root_drive_timeout_reports_the_configured_limit() {
         .run_root_interp(root)
         .expect_err("zero drive timeout should abort before compiler work runs");
     assert!(
-        error.to_string().contains("exceeded 0 ms drive limit after 0 jobs"),
+        error.to_string().contains("exceeded 0 ms CPU drive limit after 0 jobs"),
         "timeout should report the configured compiler drive limit, got: {error}"
     );
 }
@@ -1467,12 +1467,8 @@ fn compiler_reports_mixed_def_visibility_at_the_conflicting_clause() {
         .iter()
         .find_map(|event| event.diagnostic.as_ref())
         .expect("mixed def visibility should emit a diagnostic");
-    assert_eq!(diagnostic.code.0, "parse/mixed-function-visibility");
-    assert!(
-        diagnostic.message.contains("mixes `def` and `defp`"),
-        "{}",
-        diagnostic.message
-    );
+    assert_eq!(diagnostic.code.0, "resolve/duplicate-function");
+    assert_eq!(diagnostic.message, "defp same/1 already defined as def");
     assert_eq!(
         diagnostic.primary.span.source_version,
         compiler.world().source_version(code).expect("submitted source version")

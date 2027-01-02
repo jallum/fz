@@ -937,3 +937,70 @@ fn a_block_cut_from_a_returned_span_never_ends_where_another_block_starts() {
     }
     pool_drain_for_test();
 }
+
+/// The table entry at least `bytes`.
+fn table_entry_at_least(bytes: usize) -> usize {
+    *SIZE_TABLE
+        .iter()
+        .find(|&&c| c >= bytes)
+        .expect("a table entry that large")
+}
+
+/// A young tip whose own class has no idle block takes the smallest warm idle
+/// block of a larger class: its pages are resident already, where fresh space
+/// would fault in every page it touches.
+#[test]
+fn a_page_worthy_young_tip_takes_a_warm_idle_block_of_a_larger_class_before_fresh_space() {
+    let before = start();
+    let warm = table_entry_at_least(1 << 20);
+    let p = pool_alloc(warm, Age::Young);
+    pool_free(p, warm);
+
+    let tip = pool_alloc_at_least(table_entry_at_least(256 << 10), Age::Young);
+
+    assert_eq!((tip.start, tip.capacity), (p, warm), "the tip is the warm idle block");
+    assert_eq!(
+        pool_footprint().idle_bytes,
+        before.idle_bytes,
+        "nothing idle is left behind"
+    );
+    tip.release();
+    pool_drain_for_test();
+}
+
+/// With no larger warm block, a young tip takes the largest smaller one before
+/// fresh space: the young generation already climbs through as many blocks as
+/// its budget needs, so a smaller warm block is room like any other.
+#[test]
+fn a_page_worthy_young_tip_takes_a_smaller_warm_block_when_no_larger_one_rests_idle() {
+    start();
+    let warm = table_entry_at_least(256 << 10);
+    let p = pool_alloc(warm, Age::Young);
+    pool_free(p, warm);
+
+    let tip = pool_alloc_at_least(table_entry_at_least(1 << 20), Age::Young);
+
+    assert_eq!((tip.start, tip.capacity), (p, warm));
+    tip.release();
+    pool_drain_for_test();
+}
+
+/// Below `TRIM_FROM_CAPACITY` a block is a page or two: a fresh one costs no
+/// more than a warm one of another class, so a small tip is always its own
+/// class and takes the path it always took.
+#[test]
+fn a_small_young_tip_is_its_own_class_however_warm_a_larger_block_rests() {
+    start();
+    let warm = table_entry_at_least(1 << 20);
+    let p = pool_alloc(warm, Age::Young);
+    pool_free(p, warm);
+    let small = table_entry_at_least(16 << 10);
+    assert!(small < TRIM_FROM_CAPACITY);
+
+    let tip = pool_alloc_at_least(small, Age::Young);
+
+    assert_eq!(tip.capacity, small);
+    assert_ne!(tip.start, p);
+    tip.release();
+    pool_drain_for_test();
+}

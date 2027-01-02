@@ -18,8 +18,8 @@ use super::pull::{ProductKey, ProductSessions, ProductValue};
 use super::quote_imports::{QuoteSite, annotated_definition_head, annotated_parts, is_definition_head};
 use super::quoted_function::decode_standalone_expr;
 use super::quoted_surface::{
-    MacroCallForm, ScopeForm, ScopeSurface, is_function_definition_head, is_scope_definition_head,
-    read_compiler_fragment_surface, read_scope_directive,
+    MacroCallForm, ScopeForm, ScopeSurface, is_scope_definition_head, read_compiler_fragment_surface,
+    read_scope_directive,
 };
 use super::scope::ScopeSnapshot;
 use super::source::{
@@ -649,31 +649,10 @@ pub(crate) trait QuotedExpansionCtx {
         if scope.is_body() && is_scope_directive_head(&head) {
             return self.expand_lone_directive(owner, cursor, scope).map(Some);
         }
+        // What a definition holds is expanded with the function or the module it
+        // defines, in the scope that has then been reached.
         if is_scope_definition_head(&head) {
-            let args = self.call_args(&node.tail)?;
-            let mut expanded = Vec::with_capacity(args.len());
-            // A function's head names what it defines, so it is no call to
-            // expand: the function's own expansion reads its parameters.
-            let head_is_signature = is_function_definition_head(&head);
-            for (index, arg) in args.iter().enumerate() {
-                if index == 0 && head_is_signature {
-                    expanded.push(arg.root());
-                    continue;
-                }
-                let arg_scope = if head_is_signature { scope.in_body() } else { scope };
-                let value = self.expand_cursor_with_root_sugar(owner, arg, arg_scope, depth, index != 0)?;
-                match value {
-                    ExpandedValue::Complete(value) => expanded.push(value),
-                    ExpandedValue::Blocked(effects) => return Ok(Some(ExpandedValue::Blocked(effects))),
-                }
-            }
-            if expanded.iter().copied().eq(args.iter().map(QuotedSourceCursor::root)) {
-                return Ok(Some(ExpandedValue::Complete(cursor.root())));
-            }
-            let builder = owner.builder();
-            let tail = builder.list(&expanded);
-            let rebuilt = builder.tuple(&[node.head.root(), node.meta.root(), tail]);
-            return Ok(Some(ExpandedValue::Complete(rebuilt)));
+            return Ok(Some(ExpandedValue::Complete(cursor.root())));
         }
         let symbol = self.local_call_symbol(node, scope, &head, arity)?;
         let Some(symbol) = symbol else {

@@ -348,6 +348,11 @@ bytes that hold a bitstring, so <code>byte_size(&lt;&lt;1::3&gt;&gt;)</code>
 is <code>1</code>, and <code>bit_size</code> counts its bits, so
 <code>bit_size(&lt;&lt;1::3&gt;&gt;)</code> is <code>3</code>.</p>
 
+<p>In construction, a field wider than 64 bits extends the existing
+integer with zero bits for a non-negative value or one bits for a negative
+value. Big-endian fields place those bits first, and little-endian fields
+place them after the low word.</p>
+
 <p>An integer field matches when its decoded value fits Fz's signed
 64-bit range, including fields wider than 64 bits. For example,
 <code>&lt;&lt;x::unsigned-64&gt;&gt;</code> does not match a word with its
@@ -487,8 +492,10 @@ flagged (Elixir stays silent there); a guard that is more than a type test
 (<code>f(x) when x &gt; 0</code>) covers nothing, and a type-test guard that
 actually partitions the input (<code>f(x) when is_integer(x)</code> beside
 <code>f(x) when is_atom(x)</code>) is never mistaken for overlap. The warning is <code>type/redundant-clause</code>,
-worded the way Elixir words the same warning: "this clause cannot match
-because a previous clause at line N always matches".</p>
+in Elixir's words: "this clause for g/1 cannot match because a previous clause
+at line N always matches" after a clause that takes anything, and "this clause
+cannot match because a previous clause at line N matches the same pattern as
+this clause" after one that does not.</p>
 
 <p>Receive is the odd-looking one only because the scheduler has to run
 the dispatch plan against mailbox messages over time. The decision language

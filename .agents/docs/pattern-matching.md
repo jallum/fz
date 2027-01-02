@@ -294,8 +294,9 @@ struct types and guard-helper dispatch. Compiler2's `SourcePatternResolver`
 uses the definition's World namespace and owner to resolve `ModuleTarget` to
 `ModuleId`, then constructs the existing tagged-record type with unconstrained
 fields. Definition diagnostics use that same identity resolver without needing
-physical layout. Entry, guard-helper, and body jobs record the source pattern's
-ordinary struct-reference and field obligations before executable planning.
+physical layout. Entry, guard-helper, and body jobs wait for the struct each
+source pattern names and check the pattern's fields against it before
+executable planning.
 
 This rule is the reason the matrix carries branch evidence rather than letting
 lowering freely materialize paths from syntax.
@@ -1238,8 +1239,12 @@ type facts too (`int` and `float`).
 `plan_entry_dispatch` (function clauses) and `compile_match_dispatch` (`case`
 and `with` arms) each run this check once, right after their own plan
 compiles, skipping it when there is only one row. The warning is
-`type/redundant-clause`, worded the way Elixir words the same warning: "this
-clause cannot match because a previous clause at line N always matches".
+`type/redundant-clause`, in Elixir's words. When the earlier clause matches
+whatever it is given (`PatternRow::always_matches`): "this clause for g/1 cannot
+match because a previous clause at line N always matches", where a `case`, a
+`fn` and every other form without a name leaves out "for g/1". When it asks
+something of its input: "this clause cannot match because a previous clause at
+line N matches the same pattern as this clause". Fixture `02667` holds both.
 
 Diagnostics should not reimplement matching with syntax walkers. If a warning
 depends on dispatch reachability, ask the reachability calculator.

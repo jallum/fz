@@ -1,4 +1,4 @@
-warning[type/redundant-clause]: this clause cannot match because a previous clause at line 4 always matches
+warning[type/redundant-clause]: this clause for classify/1 cannot match because a previous clause at line 4 always matches
   --> fixtures/00151_wildcard_makes_unreachable.fz:2:1
    |
 2 | def classify(0), do: :zero

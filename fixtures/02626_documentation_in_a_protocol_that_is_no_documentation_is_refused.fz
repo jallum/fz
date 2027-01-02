@@ -1,0 +1,15 @@
+#---
+# purpose: "a protocol runs the value of each attribute it sets, so a @doc that is neither text, false, nil nor a keyword list is refused there as it is in a module"
+# expect: diagnostic
+# diagnostic.code: lower/invalid-documentation
+#---
+defprotocol Measure do
+  @doc 3
+  def size(value)
+end
+
+defimpl Measure, for: Integer do
+  def size(value), do: value
+end
+
+IO.inspect(Measure.size(3))

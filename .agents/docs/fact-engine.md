@@ -1048,7 +1048,15 @@ With no recorded call, the report says ``module `M` is not available: it is
 still being defined``.
 
 **Errors are not facts.** A job returning `FatalError` aborts the whole drive;
-the diagnostic goes out through telemetry. A disjoint call spec found during
+the diagnostic goes out through telemetry. An edit moves one fact at a
+time, so in a kept compiler a job can hold one edition's text against another
+edition's definitions, and what it would refuse is in neither program. A job
+that refuses a program for what it read therefore waits until each of those
+facts is settled (`drive::unsettled_grounds`, `drive::refuse_when_settled`).
+A field its struct does not declare, and a type a `@type`, `@spec` or
+`@callback` names that cannot be resolved, are refused this way; other
+refusals abort from whatever the job has read.
+A disjoint call spec found during
 activation analysis is held by that job until the agenda settles. A rerun
 replaces its diagnostics and retiring the job withdraws them. The public
 `fz.compiler2.refusal.held` and `withdrawn` events identify

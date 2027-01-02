@@ -13,6 +13,7 @@ use super::namespace::ENCLOSING_MODULE;
 use super::quoted_expander::{attribute_read_name, variable_name};
 use super::quoted_function::{decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom};
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
+use super::source_diagnostics::defined_as_another_kind;
 use super::structdef::StructDef;
 use super::token_payload;
 use crate::literal_term::LiteralTerm;
@@ -60,6 +61,8 @@ pub enum ScopeForm {
     Require(ImportForm),
     CompilerService(CompilerServiceForm),
     Function(FunctionForm),
+    /// A protocol's `def name(args)`: a function its implementations define.
+    Callback(FunctionForm),
     Module(ModuleForm),
     Protocol(ProtocolForm),
     ProtocolImpl(ProtocolImplForm),
@@ -513,16 +516,11 @@ fn read_surface(
                 let entry = match groups.entry(key) {
                     Entry::Occupied(group) => {
                         if group.get().kind != head_name.as_str() {
+                            let FunctionGroupKey { name, arity } = group.key();
                             return Err(QuotedSourceError::user(
-                                crate::diag::codes::PARSE_MIXED_FUNCTION_VISIBILITY,
+                                crate::diag::codes::RESOLVE_DUPLICATE_FUNCTION,
                                 node.span,
-                                format!(
-                                    "quoted function group `{}/{}` mixes `{}` and `{}` heads",
-                                    group.key().name,
-                                    group.key().arity,
-                                    group.get().kind,
-                                    head_name
-                                ),
+                                defined_as_another_kind(&head_name, name, *arity, &group.get().kind),
                             ));
                         }
                         group.into_mut()
@@ -642,8 +640,11 @@ fn build_definition_form(
     sources: &SourceMap,
 ) -> Result<ScopeForm, QuotedSourceError> {
     Ok(match head {
+        "def" if matches!(function_context, FunctionFormContext::ProtocolCallback) => {
+            ScopeForm::Callback(parse_function_form(source, function_context, sources)?)
+        }
         head if is_function_definition_head(head) => {
-            ScopeForm::Function(parse_function_form(source, function_context, sources)?)
+            ScopeForm::Function(parse_function_form(source, FunctionFormContext::Definition, sources)?)
         }
         "defmodule" => ScopeForm::Module(parse_module_form(source, sources)?),
         "defprotocol" => ScopeForm::Protocol(parse_protocol_form(source, sources)?),
@@ -1468,11 +1469,6 @@ pub(crate) fn validate_protocol_callback_clause(
     sources: &SourceMap,
 ) -> Result<(AtomName, usize), QuotedSourceError> {
     let definition_head = node.head.atom_name()?;
-    if definition_head != "def" {
-        return Err(QuotedSourceError::new(format!(
-            "protocol callback must use `def`, got `{definition_head}`"
-        )));
-    }
     let mut args = node.tail.list_iter();
     let (Some(head), None) = (args.next(), args.next()) else {
         return Err(QuotedSourceError::new(format!(

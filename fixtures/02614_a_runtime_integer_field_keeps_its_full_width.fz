@@ -1,0 +1,14 @@
+#---
+# purpose: "a mailbox-supplied width reaches construction with its 33rd bit intact"
+# oracle: self
+# oracle.stamp: 34286d6f930c37cc
+#---
+defmodule WideField do
+  def main() do
+    send(self(), 4294967296)
+    width = receive do n -> n end
+    IO.inspect(bit_size(<<1::size(width)>>))
+  end
+end
+
+WideField.main()

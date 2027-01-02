@@ -12,7 +12,6 @@ pub const PARSE_EXPECTED_TOKEN: DiagCode = DiagCode("parse/expected-token");
 pub const PARSE_EMPTY_CLAUSE_BODY: DiagCode = DiagCode("parse/empty-clause-body");
 pub const PARSE_DANGLING_FUNCTION_ATTR: DiagCode = DiagCode("parse/dangling-function-attr");
 pub const PARSE_INVALID_FUNCTION_DEFINITION: DiagCode = DiagCode("parse/invalid-function-definition");
-pub const PARSE_MIXED_FUNCTION_VISIBILITY: DiagCode = DiagCode("parse/mixed-function-visibility");
 pub const PARSE_SPEC_NAME_MISMATCH: DiagCode = DiagCode("parse/spec-name-mismatch");
 pub const PARSE_SPEC_ARITY_MISMATCH: DiagCode = DiagCode("parse/spec-arity-mismatch");
 /// A `def`, `fn` or capture written with more arguments than a function takes.
@@ -51,6 +50,8 @@ pub const RESOLVE_MODULE_NOT_LOADED: DiagCode = DiagCode("resolve/module-not-loa
 pub const RESOLVE_MODULE_REDEFINED: DiagCode = DiagCode("resolve/module-redefined");
 /// A clause written apart from the other clauses of its name and arity.
 pub const RESOLVE_UNGROUPED_CLAUSES: DiagCode = DiagCode("resolve/ungrouped-clauses");
+/// An `alias` or `as:` that would rename `Elixir`, the root of every module.
+pub const RESOLVE_ALIAS_NAME: DiagCode = DiagCode("resolve/alias-name");
 pub const RESOLVE_TYPE_ALIAS: DiagCode = DiagCode("resolve/type-alias");
 pub const RESOLVE_UNKNOWN_STRUCT_FIELD: DiagCode = DiagCode("resolve/unknown-struct-field");
 pub const RESOLVE_NOT_A_STRUCT: DiagCode = DiagCode("resolve/not-a-struct");

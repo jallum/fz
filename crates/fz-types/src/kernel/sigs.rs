@@ -9,7 +9,7 @@ use super::cell::ConsSig;
 use super::conj::Conj;
 use super::{CallableValueKind, MapKey, Sigma, Ty, TyCtx, Types};
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct TupleSig {
     pub elems: Vec<Ty>,

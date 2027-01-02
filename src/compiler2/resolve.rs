@@ -284,6 +284,7 @@ fn check_declared_variables(
         match spec.constraints.iter().find(|(declared, _)| *declared == name) {
             None => {
                 return Err(TypeExprError {
+                    code: codes::RESOLVE_TYPE_ALIAS,
                     msg: format!(
                         "type variable `{name}` is not declared; declare it in `when`, as `{name}: var` when it links two positions or `{name}: term()` when it does not"
                     ),
@@ -292,6 +293,7 @@ fn check_declared_variables(
             }
             Some((_, bound)) if bound.declares_no_bound() && count == 1 => {
                 return Err(TypeExprError {
+                    code: codes::RESOLVE_TYPE_ALIAS,
                     msg: format!(
                         "type variable `{name}` is used only once; a `var` links two positions, so a variable used once is written `{name}: term()`"
                     ),
@@ -340,6 +342,7 @@ impl World {
         for ((name, decl), ty) in members.iter().zip(&solved) {
             if self.types().is_empty(ty) {
                 return Err(TypeExprError {
+                    code: codes::RESOLVE_TYPE_ALIAS,
                     msg: format!(
                         "type `{}` has no values: every way through it names `{}` again",
                         name.name, name.name
@@ -413,6 +416,7 @@ impl World {
         for (var_name, body) in &spec.constraints {
             let Some(&id) = scope.vars.get(var_name) else {
                 return Err(TypeExprError {
+                    code: codes::RESOLVE_TYPE_ALIAS,
                     msg: format!("constraint references unknown type variable `{}`", var_name),
                     span: body.0.first().map(|token| token.span).unwrap_or(Span::DUMMY),
                 });
@@ -510,18 +514,17 @@ impl World {
                 }
                 Ok(acc)
             }
-            TypeExpr::StructRecord { module, fields, .. } => {
+            TypeExpr::StructRecord { module, span, fields } => {
                 let module_name = ModuleName::from_segments(module.clone());
                 let module_id = self.resolve_module_name(namespace, &module_name);
-                // The durable `defstruct` store. Every consumer that reaches
-                // this arm — `@type` (`note_pending_types`), `@spec`, and
-                // param annotations (`record_function_type_refs`) — records
-                // its `%Mod{...}` field obligations and its `StructDefined`
-                // wait at publish time, so by the time this runs the wait is
-                // satisfied and the schema is present; a field the schema
-                // does not declare is diagnosed through that obligation,
-                // never dropped here. This read only asks for what the
-                // schema says exists.
+                let named = fields.iter().map(|(name, _)| name.as_str());
+                if let Some(msg) = self.undeclared_struct_fields(module_id, named).into_iter().next() {
+                    return Err(TypeExprError {
+                        code: codes::RESOLVE_UNKNOWN_STRUCT_FIELD,
+                        msg,
+                        span: *span,
+                    });
+                }
                 let mut written = Vec::with_capacity(fields.len());
                 for (name, field) in fields {
                     written.push((name.clone(), self.resolve_ty(namespace, field, scope)?));
@@ -578,6 +581,7 @@ impl World {
         scope: &mut TypeScope<'_>,
     ) -> Result<Ty, TypeExprError> {
         let name_error = |msg: &str| TypeExprError {
+            code: codes::RESOLVE_TYPE_ALIAS,
             msg: format!("{} `{}`", msg, path.join(".")),
             span,
         };
@@ -597,6 +601,7 @@ impl World {
                 if let Some(binder) = scope.binder_of(&type_name) {
                     if !self.passes_own_parameters(&arg_tys) {
                         return Err(TypeExprError {
+                            code: codes::RESOLVE_TYPE_ALIAS,
                             msg: format!(
                                 "a recursive type must pass its own parameters, in order, where it names itself; `{}` does not",
                                 path.join(".")
@@ -693,6 +698,7 @@ impl World {
                 let key = self.resolve_ty(namespace, key_expr, scope)?;
                 let Some(kinds) = self.types_mut().map_key_kinds(&key) else {
                     return Err(TypeExprError {
+                        code: codes::RESOLVE_TYPE_ALIAS,
                         msg: "a map type key must be a literal or a type of keys; \
                               a type variable or a protocol is not a kind of key"
                             .to_string(),

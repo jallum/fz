@@ -363,7 +363,9 @@ defines <code>M</code> and then says <code>require M</code> or
 requires a module nested inside itself, is refused with
 <code>module M is not loaded but was defined</code>, as in Elixir. Calling
 <code>M.f()</code> or aliasing <code>M</code> needs neither, and a separate
-<code>defmodule</code> may require a module defined before it.</p>
+<code>defmodule</code> may require a module defined before it. So may a
+function: inside <code>def</code>, <code>defp</code> or <code>defmacro</code>,
+<code>import In</code> works for a module nested above the function.</p>
 
 <p>The directives also work inside a function body, where they cover the rest
 of the enclosing block and no further:</p>

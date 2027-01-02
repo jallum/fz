@@ -39,7 +39,7 @@ use super::quoted_surface::{
     read_struct_fields, reads_attribute, reserved_source_definition, written_structs,
 };
 use super::scope::ScopeSnapshot;
-use super::scope_directives::{ScopeDirective, advance_scope};
+use super::scope_directives::{DirectivePlace, ScopeDirective, advance_scope};
 use super::source::{QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot};
 use super::structdef::StructDef;
 use super::type_expr::{NominalKind, TypeDefBody, TypeExpr, parse_type_def_body, parse_type_expr};
@@ -189,6 +189,7 @@ struct ScopeSession<'world, 'tel, T: crate::telemetry::Telemetry> {
     callables: Vec<ModuleInterfaceCallable>,
     revision_floor: u64,
     struct_form_seen: bool,
+    callbacks: Vec<NotedCallback>,
     pending_doc: Option<PendingDoc>,
     /// How many definition-time expressions this walk has evaluated.
     definition_time_evaluations: usize,
@@ -263,6 +264,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for ScopeS
                 telemetry: self.telemetry,
                 current_module: self.current_module,
                 source_owner: self.source_owner,
+                place: DirectivePlace::ModuleBody,
                 reads: &mut self.reads,
                 namespace: scope.namespace(),
             },
@@ -307,85 +309,12 @@ pub(crate) fn publish_scope(
 pub(crate) fn publish_protocol_surface(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
+    products: Option<&ProductSessions>,
     source_owner: SourceOwner,
-    module_id: ModuleId,
-    namespace: Namespace,
+    scope: ScopeSnapshot,
     surface: &ScopeSurface,
 ) -> Result<ScopePublication, FatalError> {
-    let mut scope = namespace;
-    let protocol_t = TypeName {
-        module: module_id,
-        name: "t".to_string(),
-        arity: 0,
-    };
-    scope = world.bind_namespace(scope, "t".to_string(), NamespaceSymbol::Type(protocol_t.clone()));
-    note_protocol_domain_type(world, tel, protocol_t, scope, Vec::new());
-    note_protocol_domain_type(
-        world,
-        tel,
-        TypeName {
-            module: module_id,
-            name: "t".to_string(),
-            arity: 1,
-        },
-        scope,
-        vec!["a".to_string()],
-    );
-
-    let mut outputs = Vec::new();
-    let mut changed = Vec::new();
-    let mut callables = Vec::new();
-    for form in &surface.forms {
-        let ScopeForm::Function(callback) = form else {
-            continue;
-        };
-        let function = world.reference_function(module_id, callback.name.clone(), callback.arity);
-        super::drive::ExecutionContext::new(world, tel).define_protocol_callback(&function, &module_id);
-        let symbol = NamespaceSymbol::Function(function);
-        scope = world.bind_namespace(scope, callback.name.clone(), symbol.clone());
-        callables.push(ModuleInterfaceCallable {
-            function,
-            reference: world.function_ref(function).clone(),
-            kind: InterfaceCallableKind::PublicFunction,
-            variadic: false,
-        });
-    }
-
-    let module_name = world
-        .module_name(module_id)
-        .ok_or_else(|| {
-            emit_internal_surface_error(
-                tel,
-                "protocol modules should have reverse names before publication".to_string(),
-            )
-        })?
-        .to_string();
-    let function = build_module_info_function(&callables, &module_name);
-    let function_id = world.reference_function(module_id, function.name.clone(), function.arity);
-    scope = world.bind_namespace(scope, function.name.clone(), NamespaceSymbol::Function(function_id));
-    let publication = publish_function_source(world, tel, source_owner, module_id, scope.into(), &function);
-    outputs.push(FactKey::FunctionSource(publication.function));
-    if publication.source_changed {
-        changed.push(FactKey::FunctionSource(publication.function));
-    }
-    if let Some(callable) = publication.callable {
-        callables.push(callable);
-    }
-
-    outputs.push(FactKey::ProtocolDispatch(module_id));
-    if super::drive::ExecutionContext::new(world, tel).refresh_protocol_dispatch(module_id) {
-        changed.push(FactKey::ProtocolDispatch(module_id));
-    }
-    Ok(ScopePublication::Complete {
-        namespace: scope,
-        revision_floor: 0,
-        reads: Vec::new(),
-        product_reads: Vec::new(),
-        derivations: Vec::new(),
-        outputs,
-        changed,
-        interface: ModuleInterface::new(callables),
-    })
+    ScopeSession::new(world, tel, products, source_owner, scope).publish_protocol(surface)
 }
 
 pub(crate) fn publish_protocol_impl_surface(
@@ -603,6 +532,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             callables: Vec::new(),
             revision_floor: 0,
             struct_form_seen: false,
+            callbacks: Vec::new(),
             pending_doc: None,
             definition_time_evaluations: 0,
             body_bindings: Vec::new(),
@@ -819,6 +749,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                         context.functions_are_new,
                     );
                 }
+                ScopeForm::Callback(callback) => {
+                    let function =
+                        self.world
+                            .reference_function(self.current_module, callback.name.clone(), callback.arity);
+                    self.namespace = self.world.bind_namespace(
+                        self.namespace,
+                        callback.name.clone(),
+                        NamespaceSymbol::Function(function),
+                    );
+                }
                 ScopeForm::Module(module) => {
                     let module_id = reference_declared_module(self.world, self.current_module, &module.name);
                     self.namespace =
@@ -927,20 +867,17 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 self.current_module,
                 &mut refs,
             )?;
-            self.world.note_declared_callback(
-                self.source_owner,
-                NotedCallback {
-                    spec: spec.clone(),
-                    namespace: self.namespace,
-                    types: refs.types,
-                    structs: refs.structs,
-                },
-            );
+            self.callbacks.push(NotedCallback {
+                spec: spec.clone(),
+                namespace: self.namespace,
+                types: refs.types,
+                structs: refs.structs,
+            });
         }
         Ok(())
     }
 
-    fn note_pending_types(&mut self) -> Result<(), FatalError> {
+    fn note_pending_types(&mut self) {
         let pending = std::mem::take(&mut self.pending_types);
         for PendingType {
             name,
@@ -951,14 +888,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         {
             let requester = self.interface_requester(span);
             let mut refs = TypeReferences::default();
-            collect_type_references(
-                self.world,
-                self.telemetry,
-                self.namespace,
-                &body.inner,
-                &requester,
-                &mut refs,
-            )?;
+            collect_type_references(self.world, self.namespace, &body.inner, &requester, &mut refs);
             super::drive::ExecutionContext::new(self.world, self.telemetry).record_type_def_refs(&name, refs.types);
             self.world.record_type_def_struct_refs(name.clone(), refs.structs);
             self.world.note_declared_type(self.source_owner, &name);
@@ -973,7 +903,6 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 },
             );
         }
-        Ok(())
     }
 
     fn apply_ordered_forms(
@@ -1278,7 +1207,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         }
         self.reserve_types(&surface.attrs)?;
         self.reserve_local_forms(&surface.forms, context)?;
-        self.note_pending_types()?;
+        self.note_pending_types();
         self.note_callbacks(&surface.attrs)?;
         self.apply_ordered_forms(&surface.forms, context)
     }
@@ -1289,6 +1218,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             telemetry: self.telemetry,
             current_module: self.current_module,
             source_owner: self.source_owner,
+            place: DirectivePlace::ModuleBody,
             reads: &mut self.reads,
             namespace: self.namespace,
         };
@@ -1310,6 +1240,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 Ok(None)
             }
             ScopeForm::Function(function) => self.apply_function(function),
+            ScopeForm::Callback(callback) => {
+                self.apply_callback(callback)?;
+                Ok(None)
+            }
             ScopeForm::Module(module) => {
                 let module_id = reference_declared_module(self.world, self.current_module, &module.name);
                 self.world.scope_module(module_id, self.namespace);
@@ -1349,7 +1283,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             Evaluated::Value(value) => value,
             Evaluated::Blocked(effects) => return Ok(Some(*effects)),
         };
-        self.require_documentation_value(attribute, &value)?;
+        if let Some(effects) = self.refuse_undocumenting_value(attribute, &value)? {
+            return Ok(Some(effects));
+        }
         let kind = value.cursor().root().value_kind();
         if is_documentation_attribute(&attribute.name) && kind == ValueKind::LIST {
             return Ok(None);
@@ -1431,25 +1367,33 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
 
     /// A documentation attribute holds a binary, `false`, `nil` or a keyword
     /// list; any other value is the author's error, reported as Elixir does.
-    fn require_documentation_value(
-        &self,
+    fn refuse_undocumenting_value(
+        &mut self,
         attribute: &AttributeForm,
         value: &QuotedSourceRoot,
-    ) -> Result<(), FatalError> {
+    ) -> Result<Option<JobEffects>, FatalError> {
         if !is_documentation_attribute(&attribute.name) {
-            return Ok(());
+            return Ok(None);
         }
         let valid = is_documentation_value(&value.cursor())
             .map_err(|error| emit_surface_read_error(self.telemetry, "documentation attribute read failed", &error))?;
         if valid {
-            return Ok(());
+            return Ok(None);
         }
+        let inspected = match self.evaluate_at_definition(value, INSPECT, attribute.span)? {
+            Evaluated::Value(inspected) => inspected,
+            Evaluated::Blocked(effects) => return Ok(Some(*effects)),
+        };
+        let inspected = inspected
+            .cursor()
+            .utf8_binary_text()
+            .map_err(|error| emit_surface_read_error(self.telemetry, "inspected value read failed", &error))?;
         Err(emit_job_diagnostic(
             self.telemetry,
             Diagnostic::error(
                 codes::LOWER_INVALID_DOCUMENTATION,
                 format!(
-                    "@{} is a built-in module attribute for documentation. It should be either false, nil, a string, or a keyword list",
+                    "@{} is a built-in module attribute for documentation. It should be either false, nil, a string, or a keyword list, got: {inspected}",
                     attribute.name
                 ),
                 attribute.span,
@@ -1775,66 +1719,28 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// `FactKey::StructDefined` alongside `ModuleDefined`/`ModuleInterface`
     /// when this module body settles — the same co-output timing those two
     /// facts already use (`define_module`'s `ScopePublication::Complete`
-    /// branch). Mirrors `TypeDefined`'s store shape. Once published, this is
-    /// the validate-on-settle half of the struct obligation store: every
-    /// field expectation recorded on `module` so far (including one this same
-    /// module body's own `@type t` recorded against itself, one inch above in
-    /// source order) is checked against the freshly defined schema, mirroring
-    /// `jobs::source::define_module`'s `validate_module_interface_expectations`
-    /// call.
+    /// branch). Mirrors `TypeDefined`'s store shape.
     ///
-    /// fz's grammar is one `defstruct` per module (mirroring Elixir). A
-    /// second `defstruct` in the same module body is diagnosed at its own
-    /// span rather than silently overwriting the first: `StructDefMap::define`
-    /// is a plain `HashMap::insert` (last-wins), so without this guard a
-    /// malformed duplicate-defstruct module would silently flip which struct
-    /// "wins" from one publish to the next, with no diagnostic either way.
+    /// A module defines one struct, as in Elixir. A second `defstruct` the walk
+    /// reaches in the same body, written there or made by a macro, is an error
+    /// at its own span, whether or not it repeats the first one's fields. What
+    /// an earlier run stored is no second `defstruct`: this run's replaces it.
     fn publish_struct_def(&mut self, def: &StructDef) -> Result<(), FatalError> {
         let module = self.current_module;
         if module.is_global() {
             return Err(self.struct_outside_module_diagnostic(def.span));
         }
-        // A second `defstruct` form reached while publishing THIS module
-        // body -- one `ScopeSession` covers exactly one execution of one
-        // body, including every `defstruct` a macro expansion applies into
-        // it (`apply_item_macro_call` recurses back into `apply_scope_form`
-        // without ever changing `self.current_module`) -- is always a
-        // genuine duplicate, independent of whether its fields happen to
-        // agree with the first. That content-independence matters because a
-        // macro invoked twice from a literal (non-`unquote`) `defstruct`
-        // template carries no source span of its own (the validated AST read
-        // returns absent provenance for metadata without a `__fz_span__` entry),
-        // so two macro-emitted defstructs in one module compare
-        // span-and-fields-EQUAL whenever the macro's argument happens to
-        // repeat the same fields -- exactly the case the fields-comparison
-        // check below cannot see. Checking occurrence count first, before
-        // ever comparing content, catches that case without relying on span
-        // or fields at all.
         if self.struct_form_seen {
             return Err(self.duplicate_struct_diagnostic(module, def.span));
         }
         self.struct_form_seen = true;
-        // A job re-running this same module body (incremental recompute,
-        // multiple demanders) starts a fresh `ScopeSession` and re-publishes
-        // the byte-identical `defstruct` every time -- that is idempotent,
-        // not a duplicate. A genuine second `defstruct` from an EARLIER
-        // execution's stored definition DIFFERS from the incoming one, so we
-        // compare the whole `StructDef` rather than the span alone: any
-        // difference against an already-recorded struct is diagnosed here,
-        // before `define_struct_def` could overwrite the kept-first
-        // definition.
-        if let Some(existing) = self.world.struct_def(module)
-            && existing != def
-        {
-            return Err(self.duplicate_struct_diagnostic(module, def.span));
-        }
         let changed =
             super::drive::ExecutionContext::new(self.world, self.telemetry).define_struct_def(module, def.clone());
         self.outputs.push(FactKey::StructDefined(module));
         if changed {
             self.changed.push(FactKey::StructDefined(module));
         }
-        super::drive::ExecutionContext::new(self.world, self.telemetry).validate_struct_field_expectations(module)
+        Ok(())
     }
 
     /// Elixir: `cannot invoke defstruct/1 outside module`.
@@ -2129,7 +2035,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 self.telemetry,
                 super::source_diagnostics::not_a_protocol_diagnostic(span, &self.module_display(protocol)),
             )),
-            ProtocolCallbackSurface::Declared(surface) => Ok(Evaluated::Value(public_functions_written_in(surface))),
+            ProtocolCallbackSurface::Declared(surface) => Ok(Evaluated::Value(callbacks_written_in(surface))),
         }
     }
 
@@ -2169,6 +2075,71 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             .module_name(module)
             .expect("a referenced module has a name")
             .to_string()
+    }
+
+    /// Publishes a protocol as the module it is. What it adds to one is the
+    /// type `t` of the values it is implemented for, its callbacks, and the
+    /// dispatch they go through. A `@doc` no callback follows is no warning in
+    /// one, as in Elixir.
+    fn publish_protocol(mut self, surface: &ScopeSurface) -> Result<ScopePublication, FatalError> {
+        self.declare_protocol_domain(&surface.attrs);
+        // No file's discovery reaches into a protocol, so the walk indexes the
+        // modules written in this one.
+        let context = FragmentPublicationContext::expanded_fragment();
+        if let Some(blocked) = self.apply_surface_fragment(surface, &context)? {
+            return Ok(ScopePublication::Blocked(Box::new(blocked)));
+        }
+        if let Some(blocked) = self.publish_module_info()? {
+            return Ok(ScopePublication::Blocked(Box::new(self.blocked_effects(blocked))));
+        }
+        self.refresh_protocol_dispatch(self.current_module);
+        Ok(self.complete())
+    }
+
+    /// Declares the protocol's `t` and `t(a)`, each unless the protocol
+    /// declares its own.
+    fn declare_protocol_domain(&mut self, attrs: &[Attribute]) {
+        for params in [Vec::new(), vec!["a".to_string()]] {
+            let is_declared = attrs.iter().any(|attr| {
+                matches!(attr, Attribute::TypeAlias(decl) if decl.name == "t" && decl.params.len() == params.len())
+            });
+            if is_declared {
+                continue;
+            }
+            let name = TypeName {
+                module: self.current_module,
+                name: "t".to_string(),
+                arity: params.len(),
+            };
+            self.namespace =
+                self.world
+                    .bind_namespace(self.namespace, "t".to_string(), NamespaceSymbol::Type(name.clone()));
+            note_protocol_domain_type(self.world, self.telemetry, name, self.namespace, params);
+        }
+    }
+
+    fn apply_callback(&mut self, callback: &FunctionForm) -> Result<(), FatalError> {
+        self.take_doc(callback)?;
+        let function = self
+            .world
+            .reference_function(self.current_module, callback.name.clone(), callback.arity);
+        super::drive::ExecutionContext::new(self.world, self.telemetry)
+            .define_protocol_callback(&function, &self.current_module);
+        self.callables.retain(|callable| callable.function != function);
+        self.callables.push(ModuleInterfaceCallable {
+            function,
+            reference: self.world.function_ref(function).clone(),
+            kind: InterfaceCallableKind::PublicFunction,
+            variadic: false,
+        });
+        Ok(())
+    }
+
+    fn refresh_protocol_dispatch(&mut self, protocol: ModuleId) {
+        self.outputs.push(FactKey::ProtocolDispatch(protocol));
+        if super::drive::ExecutionContext::new(self.world, self.telemetry).refresh_protocol_dispatch(protocol) {
+            self.changed.push(FactKey::ProtocolDispatch(protocol));
+        }
     }
 
     /// Publishes an implementation as the module it is, run by
@@ -2248,13 +2219,12 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             &source.target,
             callbacks,
         );
-        self.outputs.push(FactKey::ProtocolDispatch(source.protocol));
-        if super::drive::ExecutionContext::new(self.world, self.telemetry).refresh_protocol_dispatch(source.protocol) {
-            self.changed.push(FactKey::ProtocolDispatch(source.protocol));
-        }
+        self.refresh_protocol_dispatch(source.protocol);
     }
 
     fn complete(self) -> ScopePublication {
+        self.world
+            .define_callbacks(self.source_owner, self.current_module, self.callbacks);
         ScopePublication::Complete {
             namespace: self.namespace,
             revision_floor: self.revision_floor,
@@ -2277,6 +2247,18 @@ fn writes_every_definition(body: &ScopeSurface) -> bool {
             ScopeForm::MacroCall(_) | ScopeForm::CompilerService(_) | ScopeForm::Fragment(_)
         )
     })
+}
+
+/// The `(name, arity)` of each callback a protocol's `surface` declares.
+fn callbacks_written_in(surface: &ScopeSurface) -> Vec<(String, usize)> {
+    surface
+        .forms
+        .iter()
+        .filter_map(|form| match form {
+            ScopeForm::Callback(callback) => Some((callback.name.clone(), callback.arity)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The `(name, arity)` of each public function written in `surface`.
@@ -2329,6 +2311,9 @@ fn build_script_main(statements: &[StatementForm], span: Span) -> FunctionForm {
 /// as Elixir's `Kernel.Utils.defstruct` does.
 const DEFSTRUCT_FIELDS: Evaluation = Evaluation::Escape("Kernel.Utils", "defstruct_fields");
 const MACRO_ESCAPE: Evaluation = Evaluation::Escape("Macro", "escape");
+/// A string is its own quoted code, so the text `inspect/1` gives is read back
+/// as it is.
+const INSPECT: Evaluation = Evaluation::Escape("Kernel", "inspect");
 
 /// The function a program's first process starts in.
 pub(crate) const PROGRAM_ENTRY: &str = "__entry__";
@@ -2481,10 +2466,7 @@ fn module_info_match_clause(
 fn defined_again(later: &FunctionForm, later_kind: &str, first: &FunctionForm, first_kind: &str) -> Diagnostic {
     Diagnostic::error(
         codes::RESOLVE_DUPLICATE_FUNCTION,
-        format!(
-            "{later_kind} {}/{} already defined as {first_kind}",
-            later.name, later.arity
-        ),
+        super::source_diagnostics::defined_as_another_kind(later_kind, &later.name, later.arity, first_kind),
         later.span,
     )
     .with_secondary(first.span, "first defined here")
@@ -2613,16 +2595,15 @@ pub(super) struct TypeReferences {
 /// where each reference is written, so a name that never resolves is
 /// reported under it. Builtins, free type variables and unresolvable bare
 /// names are not references: resolution decides them, under their own
-/// spans. A `%Mod{...}` record also obliges `Mod` to be a struct with the
-/// fields it names, from `requester` (the enclosing declaration).
+/// spans. A `%Mod{...}` record is remembered as a use of `Mod` as a struct, so
+/// a module that defines none is reported there.
 pub(super) fn collect_type_references(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     scope: Namespace,
     expr: &TypeExpr,
     requester: &InterfaceRequester,
     refs: &mut TypeReferences,
-) -> Result<(), FatalError> {
+) {
     match expr {
         TypeExpr::Name { path, args, span } => {
             if let Some(type_name) = world.reference_type(scope, path, args.len()) {
@@ -2637,20 +2618,20 @@ pub(super) fn collect_type_references(
                 refs.types.push(type_name);
             }
             for arg in args {
-                collect_type_references(world, tel, scope, arg, requester, refs)?;
+                collect_type_references(world, scope, arg, requester, refs);
             }
         }
-        TypeExpr::List(inner) => collect_type_references(world, tel, scope, inner, requester, refs)?,
+        TypeExpr::List(inner) => collect_type_references(world, scope, inner, requester, refs),
         TypeExpr::Tuple(elems) | TypeExpr::Union(elems) => {
             for elem in elems {
-                collect_type_references(world, tel, scope, elem, requester, refs)?;
+                collect_type_references(world, scope, elem, requester, refs);
             }
         }
         TypeExpr::Arrow { params, result } => {
             for param in params {
-                collect_type_references(world, tel, scope, param, requester, refs)?;
+                collect_type_references(world, scope, param, requester, refs);
             }
-            collect_type_references(world, tel, scope, result, requester, refs)?;
+            collect_type_references(world, scope, result, requester, refs);
         }
         TypeExpr::StructRecord { module, span, fields } => {
             let module_name = ModuleName::from_segments(module.clone());
@@ -2663,19 +2644,14 @@ pub(super) fn collect_type_references(
                     ..requester.clone()
                 },
             );
-            for (field, value) in fields {
-                super::drive::ExecutionContext::new(world, tel).note_struct_field_expectation(
-                    module_id,
-                    field.clone(),
-                    requester.clone(),
-                )?;
-                collect_type_references(world, tel, scope, value, requester, refs)?;
+            for (_, value) in fields {
+                collect_type_references(world, scope, value, requester, refs);
             }
         }
         TypeExpr::Map(pairs) => {
             for pair in pairs {
-                collect_type_references(world, tel, scope, &pair.key, requester, refs)?;
-                collect_type_references(world, tel, scope, &pair.value, requester, refs)?;
+                collect_type_references(world, scope, &pair.key, requester, refs);
+                collect_type_references(world, scope, &pair.value, requester, refs);
             }
         }
         TypeExpr::EmptyList
@@ -2684,7 +2660,6 @@ pub(super) fn collect_type_references(
         | TypeExpr::FloatLit(_)
         | TypeExpr::Wildcard => {}
     }
-    Ok(())
 }
 
 /// Walks every type-position of a spec: each parameter, the result, and each
@@ -2738,7 +2713,8 @@ fn collect_body_references(
         module,
         span: type_expr_body_span(body),
     };
-    collect_type_references(world, tel, scope, &expr, &requester, refs)
+    collect_type_references(world, scope, &expr, &requester, refs);
+    Ok(())
 }
 
 fn note_protocol_domain_type(
@@ -2767,14 +2743,15 @@ fn note_protocol_domain_type(
 /// declares it, as Elixir's `defmodule` does: a single-segment name binds
 /// itself to the declared module; a dotted name declared at the root binds
 /// nothing; a dotted name nested in a module binds its first segment to the
-/// parent's child of that segment, so `H.T.me()` inside `M` reaches `M.H.T`.
+/// parent's child of that segment, so `H.T.me()` inside `M` reaches `M.H.T`;
+/// a name written from `Elixir` binds nothing.
 fn declared_module_binding(
     world: &mut World,
     parent: ModuleId,
     name: &ModuleName,
     declared: ModuleId,
 ) -> Option<(String, ModuleId)> {
-    if name.is_bare_atom() {
+    if name.is_bare_atom() || name.written_from_root().is_some() {
         return None;
     }
     let first = name.segments().first()?.clone();
@@ -2802,6 +2779,9 @@ fn bind_declared_module(
 }
 
 fn reference_declared_module(world: &mut World, parent: ModuleId, name: &ModuleName) -> ModuleId {
+    if let Some(name) = name.written_from_root() {
+        return world.reference_module(name);
+    }
     let name = match world.module_name(parent) {
         Some(parent) if !name.is_bare_atom() => {
             ModuleName::from_segments(parent.segments().iter().chain(name.segments()).cloned().collect())

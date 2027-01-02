@@ -1,0 +1,36 @@
+#---
+# purpose: "runtime width and value can produce a wide integer field, including a unit, a partial byte and an append"
+# oracle: self
+# oracle.stamp: deb294d7c430fbf9
+#---
+defmodule Fields do
+  def big(value, size), do: <<value::integer-size(size)-unit(2)>>
+  def little(value, size), do: <<5::3, value::little-integer-size(size), 3::2>>
+  def append(prefix, value, size), do: <<prefix::binary, value::little-integer-size(size)>>
+
+  def show(bits) do
+    byte_count = div(bit_size(bits), 8)
+    tail_width = rem(bit_size(bits), 8)
+    <<bytes::binary-size(byte_count), tail::size(tail_width)>> = bits
+    show_bytes(bytes)
+    IO.inspect({tail_width, tail})
+  end
+
+  defp show_bytes(<<>>), do: :ok
+  defp show_bytes(<<byte, rest::binary>>) do
+    IO.write(Integer.to_string(byte) <> " ")
+    show_bytes(rest)
+  end
+
+  def main() do
+    send(self(), {0x0102030405060708, -2, 64, 67})
+    {positive, negative, units, bits} = receive do values -> values end
+    show(big(positive, units))
+    show(big(negative, units))
+    show(little(positive, bits))
+    show(little(negative, bits))
+    show(append("hi", positive, units * 2))
+  end
+end
+
+Fields.main()

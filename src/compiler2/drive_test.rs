@@ -3868,140 +3868,6 @@ fn compiler2_struct_type_expression_waits_for_struct_defined_and_resolves_precis
 }
 
 #[test]
-fn compiler2_struct_type_expression_diagnoses_unknown_field_instead_of_dropping_it() {
-    let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &[]);
-    let mut world = crate::compiler2::World::new();
-    let source_owner = world.submit_code(
-        Some("struct_type_expression_unknown_field.fz".to_string()),
-        concat!(
-            "defmodule Point do\n",
-            "  defstruct [:x, :y]\n",
-            "end\n",
-            "\n",
-            "defmodule Q do\n",
-            "  @type t :: %Point{x: integer, bogus: integer}\n",
-            "end\n",
-        )
-        .to_string(),
-    );
-
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "first drive should index both modules",
-    );
-    assert!(
-        world.demand(Job::ScopeCode(source_owner)),
-        "top-level scope should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "second drive should scope both modules",
-    );
-
-    let point = world.reference_module(module_name("Point"));
-    assert!(
-        world.demand(Job::DefineModule(point)),
-        "Point definition should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "third drive should define Point's defstruct",
-    );
-
-    let q = world.reference_module(module_name("Q"));
-    assert!(world.demand(Job::DefineModule(q)), "Q definition should be demandable");
-    assert!(
-        matches!(
-            super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-            DriveOutcome::Fatal { .. }
-        ),
-        "an unknown struct field named in a type expression should diagnose rather than silently resolve",
-    );
-
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected a compiler diagnostic for the unknown struct field");
-    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
-}
-
-#[test]
-fn compiler2_struct_type_expression_out_of_order_unknown_field_diagnoses_when_struct_settles() {
-    // Q references %Point{bogus: ...} before Point is even processed. The
-    // obligation is recorded against Point regardless -- diagnosing it must
-    // wait until Point's own `defstruct` settles (there is nothing to
-    // validate against yet), and it must not be lost in the meantime.
-    let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &[]);
-    let mut world = crate::compiler2::World::new();
-    let source_owner = world.submit_code(
-        Some("struct_type_expression_out_of_order_unknown_field.fz".to_string()),
-        concat!(
-            "defmodule Q do\n",
-            "  @type t :: %Point{bogus: integer}\n",
-            "end\n",
-            "\n",
-            "defmodule Point do\n",
-            "  defstruct [:x, :y]\n",
-            "end\n",
-        )
-        .to_string(),
-    );
-
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "first drive should index both modules",
-    );
-    assert!(
-        world.demand(Job::ScopeCode(source_owner)),
-        "top-level scope should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "second drive should scope both modules",
-    );
-
-    let q = world.reference_module(module_name("Q"));
-    assert!(world.demand(Job::DefineModule(q)), "Q definition should be demandable");
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "Q settling before Point exists should not itself fail -- there is nothing to validate yet",
-    );
-    assert!(
-        capture.find(&["fz", "diag", "error"]).is_empty(),
-        "no diagnostic should fire before Point settles"
-    );
-
-    let point = world.reference_module(module_name("Point"));
-    assert!(
-        world.demand(Job::DefineModule(point)),
-        "Point definition should be demandable"
-    );
-    assert!(
-        matches!(
-            super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-            DriveOutcome::Fatal { .. }
-        ),
-        "Point settling should validate Q's outstanding obligation and diagnose the unknown field",
-    );
-
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected a compiler diagnostic once Point settles");
-    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
-}
-
-#[test]
 fn compiler2_struct_spec_type_diagnoses_unknown_field_instead_of_dropping_it() {
     // The `@spec` consumer reaches the SAME shared `TypeExpr::StructRecord`
     // arm as `@type`, but through `derive_function_contract`
@@ -4557,15 +4423,11 @@ fn compiler2_struct_literal_and_pattern_lowering_wait_out_of_order_then_use_sche
 }
 
 #[test]
-fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously() {
+fn a_struct_literal_is_refused_for_every_field_its_struct_lacks() {
     // The struct-literal sibling of `compiler2_struct_param_annotation_diagnoses_unknown_field_instead_of_dropping_it`:
     // `bogus` is not one of `Point`'s declared fields.
-    // Lowering `make/0`'s literal never synchronously fails with the old
-    // `LOWER_UNSUPPORTED` "does not define field" check -- the obligation is
-    // recorded during the pre-pass and validated once `Point`'s defstruct
-    // settles, so the diagnostic that surfaces is the durable
-    // `RESOLVE_UNKNOWN_STRUCT_FIELD` from the obligation store, at the
-    // literal's own span, not a local synchronous check in `lower_struct_expr`.
+    // `Point` is defined below `B`, so lowering `make/0` waits for its struct
+    // and then refuses the field at the literal.
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -4574,7 +4436,7 @@ fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously(
         Some("struct_literal_unknown_field.fz".to_string()),
         concat!(
             "defmodule B do\n",
-            "  def make(), do: %Point{x: 1, bogus: 2}\n",
+            "  def make(), do: %Point{x: 1, bogus: 2, worse: 3}\n",
             "end\n",
             "\n",
             "defmodule Point do\n",
@@ -4610,26 +4472,26 @@ fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously(
         ),
         "an unknown field on a struct literal should diagnose once Point settles, not resolve cleanly",
     );
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected an unknown-struct-field diagnostic once Point settles");
-    assert_eq!(
-        metadata_str(&diagnostic, "code"),
-        codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0,
-        "the unknown field must be diagnosed through the durable obligation store, not the killed synchronous LOWER_UNSUPPORTED path"
-    );
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
+    let refused = capture
+        .find(&["fz", "diag", "error"])
+        .iter()
+        .map(|event| (metadata_str(event, "code"), metadata_str(event, "message")))
+        .map(|(code, message)| (code.to_string(), message.to_string()))
+        .collect::<Vec<_>>();
+    let lacks = |field: &str| {
+        (
+            codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0.to_string(),
+            format!("struct `Point` has no field `{field}`"),
+        )
+    };
+    assert_eq!(refused, vec![lacks("bogus"), lacks("worse")]);
 }
 
 #[test]
 fn compiler2_struct_pattern_unknown_field_diagnoses_at_settle_not_synchronously() {
     // The struct-pattern sibling of the literal test above: an unknown field
-    // named in a struct *pattern* is diagnosed through the same durable
-    // obligation store once `Point` settles, not by a local synchronous
-    // check in `lower_struct_pattern`.
+    // named in a struct *pattern* is refused at the pattern once `Point`'s
+    // struct is defined.
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -4677,11 +4539,7 @@ fn compiler2_struct_pattern_unknown_field_diagnoses_at_settle_not_synchronously(
     let diagnostic = capture
         .last(&["fz", "diag", "error"])
         .expect("expected an unknown-struct-field diagnostic once Point settles");
-    assert_eq!(
-        metadata_str(&diagnostic, "code"),
-        codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0,
-        "the unknown field must be diagnosed through the durable obligation store, not the killed synchronous LOWER_UNSUPPORTED path"
-    );
+    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
     assert_eq!(
         metadata_str(&diagnostic, "message"),
         "struct `Point` has no field `bogus`"
@@ -6632,6 +6490,8 @@ fn compiler2_lowering_rejects_unbound_local_function_refs_before_artifact_planni
 #[test]
 fn compiler2_import_only_exact_fn_refs_lower_as_function_ids_without_provider_bodies() {
     let tel = ConfiguredTelemetry::new();
+    let outputs = OutputCapture::new();
+    outputs.install(&tel);
     let bodies = LoweredBodyCapture::new();
     bodies.install(&tel);
     let functions = FunctionCapture::new();
@@ -6640,13 +6500,19 @@ fn compiler2_import_only_exact_fn_refs_lower_as_function_ids_without_provider_bo
     let mut compiler = Compiler2::new(tel);
     let source_owner = compiler.submit_code(CodeSubmission {
         name: Some("fixtures/import_only_exact_fn_ref.fz".to_string()),
-        text: "import Math, only: [add: 2]\ndef main(), do: &add/2\n".to_string(),
+        text: "defmodule User do\n  import Math, only: [add: 2]\n  def main(), do: &add/2\nend\ndefmodule Math do\n  def add(a, b), do: a + b\nend\n".to_string(),
     });
 
     assert_resolved(compiler.drive(), "first drive should index the exact fn-ref fixture");
+    let module_ids = module_indexed_ids(
+        &outputs
+            .take(Job::IndexCode(source_owner))
+            .expect("IndexCode job effects"),
+    );
+    let user_module = named_module_id(compiler.world(), &module_ids, "User");
     assert!(
-        compiler.demand(Job::ScopeCode(source_owner)),
-        "fixture scope should be demandable"
+        compiler.demand(Job::DefineModule(user_module)),
+        "the importing module should be demandable"
     );
     assert_resolved(compiler.drive(), "second drive should define the importing module");
 
@@ -22226,21 +22092,18 @@ fn compiler2_nested_modules_are_indexed_once_and_defined_on_demand() {
 }
 
 #[test]
-fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
+fn compiler2_import_only_defines_its_provider_and_compiles_none_of_its_bodies_until_one_is_called() {
     let tel = ConfiguredTelemetry::new();
     let outputs = OutputCapture::new();
     outputs.install(&tel);
     let functions = FunctionCapture::new();
     functions.install(&tel);
-    let modules = ModuleCapture::new();
-    modules.install(&tel);
 
     let mut compiler = Compiler2::new(tel);
     let source_owner = compiler.submit_code(CodeSubmission {
         name: Some("fixtures/import_only.fz".to_string()),
         text: include_str!("../../fixtures2/00045_import_only.fz").to_string(),
     });
-
     assert_resolved(compiler.drive(), "first drive should index import-only scope");
     let module_ids = module_indexed_ids(
         &outputs
@@ -22249,39 +22112,20 @@ fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
     );
     let user_module = named_module_id(compiler.world(), &module_ids, "User");
     assert!(
-        compiler.demand(Job::ScopeCode(source_owner)),
-        "explicit demand should enqueue root definition for import-only scope"
-    );
-    assert_resolved(compiler.drive(), "second drive should scope import-only modules");
-    assert_eq!(
-        functions
-            .all()
-            .into_iter()
-            .filter(|record| module_ids.contains(&record.module_id))
-            .count(),
-        0,
-        "root definition should not eagerly define project modules before their bodies are demanded"
-    );
-    assert!(
         compiler.demand(Job::DefineModule(user_module)),
-        "demanding User should enqueue the consumer module only"
+        "demanding User should enqueue the consumer module"
     );
-    assert_resolved(
-        compiler.drive(),
-        "third drive should define the consumer module without forcing the provider interface",
-    );
-    let mut names = functions
-        .all()
-        .into_iter()
-        .filter(|record| module_ids.contains(&record.module_id))
-        .filter(|record| !record.function_ref.is_named("__info__"))
-        .map(|record| (function_fq_name(&record, &modules), record.arity))
-        .collect::<Vec<_>>();
-    names.sort();
-    assert_eq!(
-        names,
-        vec![("User.run".to_string(), 0)],
-        "exact import-only publication should keep the provider lazy until a caller actually needs it: {names:?}"
+    assert_resolved(compiler.drive(), "the importing module should be defined");
+
+    let add = |arity| module_function_id(&functions, "Math", "add", arity);
+    let expanded = |function| {
+        !outputs
+            .stops_matching(|job| *job == Job::ExpandFunctionSource(function))
+            .is_empty()
+    };
+    assert!(
+        !expanded(add(1)) && !expanded(add(2)),
+        "an import reads the names its provider exports, not their bodies"
     );
 
     compiler.submit_root(RootSubmission {
@@ -22290,23 +22134,10 @@ fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
         arity: 0,
         need: ExecutableNeed::Value,
     });
-    assert_resolved(
-        compiler.drive(),
-        "rooting User.run should pull Math once the imported callable is actually needed",
-    );
-    let mut names = functions
-        .all()
-        .into_iter()
-        .filter(|record| module_ids.contains(&record.module_id))
-        .filter(|record| !record.function_ref.is_named("__info__"))
-        .map(|record| (function_fq_name(&record, &modules), record.arity))
-        .collect::<Vec<_>>();
-    names.sort();
+    assert_resolved(compiler.drive(), "User.run should compile the function it calls");
     assert!(
-        names.contains(&("Math.add".to_string(), 1))
-            && names.contains(&("Math.add".to_string(), 2))
-            && names.contains(&("User.run".to_string(), 0)),
-        "root demand should keep the exact imported callable lazy until use, then resolve it without guessing: {names:?}"
+        expanded(add(2)) && !expanded(add(1)),
+        "only the imported function that is called is compiled"
     );
 }
 
@@ -22975,7 +22806,7 @@ end
 }
 
 #[test]
-fn compiler2_import_only_missing_target_stays_lazy_until_interface_settlement() {
+fn compiler2_import_only_of_a_name_its_provider_does_not_export_is_refused_when_the_module_is_defined() {
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -23007,13 +22838,13 @@ fn compiler2_import_only_missing_target_stays_lazy_until_interface_settlement() 
         compiler.demand(Job::DefineModule(user_module)),
         "demanding User should enqueue the consumer module only"
     );
-    assert_resolved(
-        compiler.drive(),
-        "missing exact import should stay latent until some later job actually settles the provider interface",
+    assert!(
+        matches!(compiler.drive(), DriveOutcome::Fatal { .. }),
+        "the import is refused whether or not anything has loaded its provider before"
     );
     assert!(
-        !capture.contains(&["fz", "diag", "error"]),
-        "exact import expectations should defer missing-export diagnostics until interface settlement",
+        capture.contains(&["fz", "diag", "error"]),
+        "the refusal is reported where the import is written"
     );
 }
 

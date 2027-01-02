@@ -31,11 +31,15 @@ defimpl Enumerable, for: List do
 end
 ```
 
-The `def` in a protocol body is still lexed as an identifier. The protocol
-body reader accepts that identifier in its callback slot and the ordinary
-quoted-surface extractor derives the callback name and arity. `defp` is not a
-protocol callback form; callback declarations also require at least one
-parameter and accept neither a body nor a guard.
+A protocol body is a module body. `ScopeSession::publish_protocol`
+(`compiler2/source_publish.rs`) walks it as `publish` walks a module's, so an
+attribute's value is evaluated and checked, and aliases, imports, statements,
+types, a struct, private functions and macros mean there what they mean in a
+module. What it adds is the protocol: `t` and `t(a)` are declared before the
+walk, each unless the body declares its own, and a `def` is a callback
+(`ScopeForm::Callback`), which needs at least one parameter and accepts neither
+a body nor a guard. As in Elixir, a `@doc` no callback follows is no warning in
+a protocol. Fixtures `02625` and `02626`.
 
 An implementation body is a module body. `ScopeSession::publish_protocol_impl`
 (`compiler2/source_publish.rs`) walks it as `publish` walks a module's, so
@@ -272,8 +276,8 @@ not revised by `defimpl`.
 ## Where the facts live
 
 ```text
-jobs/source.rs       indexes defprotocol (define_protocol_surface ->
-                     define_protocol_callback)
+source_publish.rs    publish_protocol walks a defprotocol body; apply_callback
+                     records each callback (define_protocol_callback)
 source_publish.rs    register_protocol_impl (scope tier) hoists each defimpl to a
                      ModuleSourceKind::ProtocolImpl source for the module named Protocol.Target
                      (World::reference_protocol_impl_module), records the impl in

@@ -1,0 +1,75 @@
+#---
+# purpose: "Elixir.Foo.Bar is the module Foo.Bar whatever the scope calls Foo."
+# oracle: self
+# oracle.stamp: 84c7811ae8ffc9d3
+#---
+defmodule Geo.Pt do
+  defstruct x: 1
+  @type t :: %Elixir.Geo.Pt{x: integer}
+
+  def origin(), do: %Elixir.Geo.Pt{x: 0}
+  defmacro two(), do: 2
+end
+
+defprotocol Size do
+  def size(x)
+end
+
+defimpl Elixir.Size, for: Elixir.Integer do
+  def size(x), do: {x, __MODULE__}
+end
+
+defmodule Quoting do
+  defmacro up(), do: quote(do: {Elixir.String.upcase("x"), Elixir.String})
+end
+
+defmodule Shadowed do
+  defmodule String do
+    def upcase(_), do: :mine
+  end
+
+  alias List, as: Foo
+  require Quoting
+
+  def calls(), do: {String.upcase("a"), Elixir.String.upcase("a"), Quoting.up()}
+  def values(), do: {String, Elixir.String, Foo, Elixir.Foo, Elixir}
+  def guarded(x) when x == Elixir.Foo, do: :root
+  def guarded(x) when x == Foo, do: :list
+end
+
+defmodule Nesting do
+  defmodule Elixir.Top.In do
+    def a(), do: __MODULE__
+  end
+
+  def a(), do: {Top, Top.In.a(), In, Elixir.Nesting}
+end
+
+defmodule Directives do
+  alias Elixir.Geo.Pt, as: Point
+  alias Elixir.{Geo, String}
+  import Elixir.Geo.Pt, only: [origin: 0]
+  require Elixir.Geo.Pt
+
+  @spec x(Elixir.Geo.Pt.t()) :: integer
+  def x(%Elixir.Geo.Pt{x: x}), do: x
+
+  def a() do
+    f = &Elixir.Geo.Pt.origin/0
+    {Point, Geo.Pt.two(), Elixir.Geo.Pt.two(), String.upcase("q"), x(origin()), f.()}
+  end
+end
+
+IO.inspect(Shadowed.calls())
+IO.inspect(Shadowed.values())
+IO.inspect({Shadowed.guarded(List), Shadowed.guarded(Elixir.Foo)})
+IO.inspect(Nesting.a())
+IO.inspect(Directives.a())
+IO.inspect(Elixir.Size.size(1))
+IO.inspect({String == Elixir.String, Elixir.Elixir.String})
+
+try do
+  raise Elixir.ArgumentError, "boo"
+rescue
+  e in Elixir.ArgumentError -> IO.inspect(e.message)
+end
