@@ -88,6 +88,11 @@ which the module's body runs. A definition a macro or an `unquote` wrote
 follows the same rule: expansion leaves its inside as written, and the function
 it defines expands its own body. Fixtures `02660` to `02663`.
 
+A module cannot import or require itself, nor a module that encloses it, from
+its body or from a function: neither definition has ended. The diagnostic is
+`resolve/module-not-loaded`, with Elixir's text for each. Fixtures `02664` to
+`02666`.
+
 A struct of a module that is still being defined is refused the same way, with
 Elixir's text (`cannot access struct M, the struct was not yet defined or the
 struct is being accessed in the same context that defines it`) at the struct
