@@ -52,7 +52,8 @@ construction's semantic type; invocation target prefixes supply neither.
 **Truthiness** — owner `fz_truthy_ref` (`runtime/src/ir_runtime.rs`). The rule is
 "every value is true except `false` and `nil`". `fn_ctx::truthy_ref` calls
 it; the interpreter's `AnyValue::is_truthy` (`ir_interp/value.rs`) is the
-interp-side statement of the same rule.
+interp-side statement of the same rule. A guard does not ask it: a guard
+passes only on `true` (`pattern-matching.md`).
 
 **Equality — two questions, and the IR names both.** `TermComparator::compare`
 (`runtime/src/term.rs`) owns comparison over borrowed immutable values, Node,

@@ -1,0 +1,48 @@
+#---
+# purpose: "a guard passes only when it answers true: any other answer, however truthy, leaves the clause, wherever the guard is written and whatever computes it"
+# oracle: self
+# oracle.stamp: ad89fd4912c986fc
+#---
+defmodule M do
+  defguard ok(x) when x
+
+  def variable(x) when x, do: :taken
+  def variable(_), do: :skipped
+
+  def after_a_test(x) when is_atom(x) and x, do: :taken
+  def after_a_test(_), do: :skipped
+
+  def helper(x) when ok(x), do: :taken
+  def helper(_), do: :skipped
+
+  def first(list) when hd(list), do: :taken
+  def first(_), do: :skipped
+
+  def size(list) when length(list), do: :taken
+  def size(_), do: :skipped
+
+  def outer_name(flag) do
+    case 0 do
+      _ when flag -> :taken
+      _ -> :skipped
+    end
+  end
+
+  def received(flag) do
+    send(self(), 0)
+
+    receive do
+      _ when flag -> :taken
+      _ -> :skipped
+    end
+  end
+end
+
+for value <- [true, :yes, 1, "s", 1.5, [], nil, false] do
+  IO.inspect(
+    {value, M.variable(value), M.after_a_test(value), M.helper(value), M.first([value]), M.outer_name(value),
+     M.received(value)}
+  )
+end
+
+IO.inspect({M.size([]), M.size([1]), M.first([])})

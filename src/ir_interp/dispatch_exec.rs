@@ -675,7 +675,7 @@ impl<'a> Dispatch<'a> {
                 let Some(value) = or_miss(self.eval_guard(expr))? else {
                     return Ok(false);
                 };
-                return Ok(!(value.is_false() || value.is_nil()));
+                return Ok(value.is_atom_id(TRUE_ATOM_ID));
             }
             Region::Type(ty) => {
                 // The value is asked in the form it is held: a tuple delivered
