@@ -1,0 +1,47 @@
+#---
+# purpose: "An attribute belongs to the module that sets it: a module or a protocol implementation written inside another reads none of the outer one's, with Elixir's warning, and sets its own without changing the outer one's"
+# oracle: self
+# oracle.stamp: ece8c1a3ed4985b9
+#---
+defmodule Outer do
+  @size 1
+  @only_outer 2
+
+  defmodule Unset do
+    def size(), do: @size
+    IO.inspect(@only_outer, label: "in the nested body")
+  end
+
+  defmodule Own do
+    @size 10
+
+    defmodule Deeper do
+      def size(), do: @size
+    end
+
+    def size(), do: @size
+  end
+
+  def size(), do: {@size, @only_outer}
+end
+
+defprotocol Sized do
+  def size(x)
+end
+
+defmodule Host do
+  @size 3
+
+  defimpl Sized, for: Integer do
+    def size(x), do: {x, @size}
+  end
+
+  def size(), do: @size
+end
+
+IO.inspect(Outer.size())
+IO.inspect(Outer.Unset.size())
+IO.inspect(Outer.Own.size())
+IO.inspect(Outer.Own.Deeper.size())
+IO.inspect(Sized.size(7))
+IO.inspect(Host.size())

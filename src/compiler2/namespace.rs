@@ -389,6 +389,18 @@ impl NamespaceStore {
             .find_map(|(bound, symbol)| (bound == name).then_some(symbol))
     }
 
+    /// The value the module `head` stands in last set for the attribute bound
+    /// as `name`. An attribute is its module's own, so the search ends where
+    /// the module's scope starts, at its own name.
+    pub(crate) fn lookup_attribute(&self, head: Namespace, name: &str) -> Option<&QuotedSourceRoot> {
+        self.named(head)
+            .take_while(|(bound, symbol)| *bound != ENCLOSING_MODULE || !matches!(symbol, NamespaceSymbol::Module(_)))
+            .find_map(|(bound, symbol)| match symbol {
+                NamespaceSymbol::Splice(value) if bound == name => Some(value),
+                _ => None,
+            })
+    }
+
     /// Whether `require` made `macro_function` callable by its qualified name
     /// in the chain from `head`.
     pub fn is_required_macro(&self, head: Namespace, macro_function: FunctionId) -> bool {

@@ -321,7 +321,7 @@ pub(crate) trait QuotedExpansionCtx {
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
         let symbol = super::quoted_surface::attribute_symbol(name);
-        let Some(NamespaceSymbol::Splice(value)) = self.world().lookup_namespace(scope.namespace(), &symbol) else {
+        let Some(value) = self.world().lookup_attribute(scope.namespace(), &symbol) else {
             let warning = super::source_diagnostics::undefined_attribute_diagnostic(span.unwrap_or(Span::DUMMY), name);
             let (world, telemetry) = self.split();
             super::drive::ExecutionContext::new(world, telemetry).emit_warning_once(warning);
