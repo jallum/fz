@@ -141,7 +141,7 @@ struct Header {
     embedded: bool,
 }
 
-const HEADER_BYTES: usize = std::mem::size_of::<Header>();
+pub(crate) const HEADER_BYTES: usize = std::mem::size_of::<Header>();
 const _: () = assert!(HEADER_BYTES.is_multiple_of(16), "frames start 16-byte aligned");
 const _: () = assert!(HEADER_BYTES < REGION_CHUNK_BYTES / 4, "a chunk is mostly frames");
 
@@ -431,38 +431,34 @@ impl Region {
     }
 
     /// The push that does not fit `top`'s window: the frame goes at the start
-    /// of the next chunk, which is made when this is the first push or the
-    /// frames have reached the newest chunk, or when the next chunk is too
-    /// short for a frame this large.
+    /// of the chunk `chunk_for_frame` answers.
     pub fn push_slow(&mut self, size: usize) -> *mut u8 {
-        let len = chunk_bytes_for(size);
-        let (existing, behind) = self.chunk_for_next_frame();
-        let chunk = match existing {
-            Some(chunk) if chunk.len() >= len => chunk,
-            Some(chunk) if chunk.is_embedded() => {
-                Self::drop_after(chunk);
-                Self::append(Some(chunk), len)
-            }
-            Some(chunk) => Self::replace(chunk, len),
-            None => Self::append(behind, len),
-        };
+        let chunk = self.chunk_for_frame(chunk_bytes_for(size));
         self.top = chunk.top_after_first_frame(size);
         chunk.frames_start() as *mut u8
     }
 
-    /// The chunk the next frame starts, if there is one, and the chunk before it.
-    fn chunk_for_next_frame(&self) -> (Option<Chunk>, Option<Chunk>) {
+    /// The chunk a frame needing a chunk of `len` bytes starts: the chunk `top`
+    /// is in when nothing in it is live and the frame fits it, and otherwise
+    /// the next chunk, which is made when this is the first push or the frames
+    /// have reached the newest chunk, or when the next chunk is too short.
+    ///
+    /// The chunk `top` is in is never given back here, so a frame released just
+    /// before a push stays readable until the push returns: a receive outcome
+    /// is built from the parked frame it replaces. Its recorded end becomes
+    /// where its live frames end now.
+    fn chunk_for_frame(&self, len: usize) -> Chunk {
         let Some(mut at) = self.top_chunk() else {
-            return (None, None);
+            return Self::append(None, len);
         };
-        // Whatever comes next, `at` stops being where `top` is or holds nothing
-        // live, so its recorded end is where its live frames end now.
         at.set_used_end(self.live_end(at));
-        if self.top == at.frames_start() {
-            // Nothing of this chunk is live: a frame too large for its window starts it over.
-            (Some(at), at.older())
-        } else {
-            (at.newer(), Some(at))
+        if self.top == at.frames_start() && at.len() >= len {
+            return at;
+        }
+        match at.newer() {
+            Some(next) if next.len() >= len => next,
+            Some(next) => Self::replace(next, len),
+            None => Self::append(Some(at), len),
         }
     }
 

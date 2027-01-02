@@ -543,3 +543,30 @@ fn a_large_frame_pushed_onto_an_emptied_embedded_chunk_is_the_only_live_frame() 
     region.free_all();
     unsafe { std::alloc::dealloc(base, layout) };
 }
+
+/// Intent: a push never gives back the chunk `top` is in, so a frame released
+/// just before a push is still whole when the push returns, even when it opened
+/// its chunk and the new frame is too large for that chunk. A receive outcome
+/// is copied out of the parked frame it replaces after exactly such a push.
+#[test]
+fn a_frame_released_at_its_chunks_start_is_whole_after_a_push_too_large_for_that_chunk() {
+    let mut region = Region::new();
+    push_frame(&mut region, 2);
+    let mut opener = push_frame(&mut region, 2);
+    while opener as usize % REGION_CHUNK_BYTES != HEADER_BYTES || region.chunk_count() < 2 {
+        opener = push_frame(&mut region, 2);
+    }
+    region.release(opener);
+
+    let large = push_frame(&mut region, 100);
+
+    assert_ne!(large, opener, "the large frame does not fit the released frame's chunk");
+    for word in 0..2 {
+        assert_eq!(
+            unsafe { continuation_word_slot(opener, word).read() },
+            word as u64,
+            "word {word} of the released frame"
+        );
+    }
+    region.free_all();
+}
