@@ -92,8 +92,8 @@ A struct of a module that is still being defined is refused the same way, with
 Elixir's text (`cannot access struct M, the struct was not yet defined or the
 struct is being accessed in the same context that defines it`) at the struct
 literal. It applies to code the body runs while the module is defined: an
-attribute's value (`@doc` included), a `defstruct`'s fields, and a `fn` written
-in either, whether or not the value is used. The module being defined
+expression in the body (fixture `02634`), an attribute's value (`@doc` included), a `defstruct`'s fields, and a `fn` written
+in any of them, whether or not the value is used. The module being defined
 (`%M{}`, `%__MODULE__{}`) and one defined inside it (`%In{}`, `%M.In{}`,
 `%__MODULE__.In{}`, an alias of it) are both refused
 (`World::module_is_being_defined_in`, the nested half being

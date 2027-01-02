@@ -1,0 +1,40 @@
+#---
+# purpose: "a module body calls a protocol implemented for the struct that module defines, above and below the defstruct and the defimpl"
+# oracle: self
+# oracle.stamp: 9d60e89787821b39
+#---
+defprotocol Area do
+  def area(x)
+end
+
+defimpl Area, for: Integer do
+  def area(x), do: x
+end
+
+defmodule Square do
+  above = Enum.map([1, :two], fn x -> to_string(x) end)
+  IO.inspect(Area.area(hd([5, :none])))
+
+  defstruct side: 3
+
+  defmodule Build do
+    def unit(), do: %Square{side: 1}
+  end
+
+  defimpl Area, for: Square do
+    def area(square), do: square.side * square.side
+  end
+
+  defimpl String.Chars, for: Square do
+    def to_string(square), do: "square of #{square.side}"
+  end
+
+  IO.inspect(above)
+  IO.inspect(Area.area(Build.unit()))
+  IO.puts(to_string(Build.unit()))
+
+  def new(), do: %Square{}
+end
+
+IO.inspect(Area.area(Square.new()))
+IO.puts(to_string(Square.new()))

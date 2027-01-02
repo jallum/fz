@@ -1,0 +1,13 @@
+#---
+# purpose: "an expression a module body runs cannot build the struct that module defines, as in Elixir"
+# expect: diagnostic
+# diagnostic.code: resolve/module-not-loaded
+#---
+defmodule Square do
+  defstruct side: 3
+  IO.inspect(%Square{})
+
+  def sides(), do: 4
+end
+
+IO.inspect(Square.sides())
