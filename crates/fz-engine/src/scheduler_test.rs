@@ -4089,18 +4089,25 @@ fn a_started_job_either_runs_or_is_reparked_under_its_starting_reason() {
     assert_eq!(scheduler.work_start_tally(), ledger.ran);
 }
 
-/// A job whose run failed changed nothing: it goes back on the agenda under
-/// the cause that queued it, so the next drive runs it again, and its new
-/// entry is counted as started so `started = ran` still holds once it runs.
+/// A failed run changed nothing and says nothing: the job waits for a question
+/// that stands on its answer, then runs again under the cause that queued it,
+/// counted as started again so `started = ran` holds.
 #[test]
-fn a_job_whose_run_failed_is_queued_again_under_the_cause_that_queued_it() {
+fn a_failed_job_runs_again_only_for_a_question_that_stands_on_it() {
     let mut scheduler = TestScheduler::new();
     assert!(scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded)));
     let popped = scheduler.pop().unwrap();
     scheduler.record_run_start(&popped.1);
-    scheduler.return_failed_run(popped);
+    scheduler.set_aside_failed(popped);
+    complete_waiting(&mut scheduler, 2, "ground", waits_answered_by(1, [current("one")]));
 
-    assert!(scheduler.is_queued(&1), "the failed job is pending, not lost");
+    assert_eq!(scheduler.pending_jobs(), 0, "nothing asks for its answer yet");
+    assert_eq!(scheduler.retry_failed_beneath([("other", Some(3))]), 0);
+    assert_eq!(
+        scheduler.retry_failed_beneath([("two", Some(2))]),
+        1,
+        "job 2 answers `two` and waits on job 1"
+    );
     let (job, cause) = scheduler.pop().unwrap();
     assert_eq!((job, cause.reason()), (1, WorkStart::Client(TestReason::Seeded)));
     scheduler.record_run_start(&cause);
@@ -4108,6 +4115,47 @@ fn a_job_whose_run_failed_is_queued_again_under_the_cause_that_queued_it() {
     let ledger = scheduler.work_ledger();
     let seeded = WorkStart::Client(TestReason::Seeded);
     assert_eq!((ledger.started[seeded], ledger.ran[seeded]), (2, 2));
+}
+
+/// What a failed job read has moved, so its next run may go another way: it is
+/// queued by that movement, and no question has to ask for it.
+#[test]
+fn a_failed_job_runs_again_when_what_it_read_moves() {
+    let mut scheduler = TestScheduler::new();
+    complete(
+        &mut scheduler,
+        1,
+        HashSet::from_iter([current("text")]),
+        HashSet::default(),
+        vec![],
+        vec![],
+    );
+    scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded));
+    let popped = scheduler.pop().unwrap();
+    scheduler.record_run_start(&popped.1);
+    scheduler.set_aside_failed(popped);
+
+    publish_changed(&mut scheduler, 2, "text");
+
+    assert!(!scheduler.has_failed(&1));
+    assert_eq!(popped_job(&mut scheduler), Some(1));
+}
+
+/// A drive that asks nothing in particular runs every failed job again.
+#[test]
+fn a_drive_with_no_question_retries_every_failed_job() {
+    let mut scheduler = TestScheduler::new();
+    for job in [1, 2] {
+        scheduler.enqueue(job, WorkStart::Client(TestReason::Seeded));
+        let popped = scheduler.pop().unwrap();
+        scheduler.record_run_start(&popped.1);
+        scheduler.set_aside_failed(popped);
+    }
+    assert_eq!(scheduler.retry_every_failed(), 2);
+    let mut retried = [popped_job(&mut scheduler), popped_job(&mut scheduler)];
+    retried.sort();
+    assert_eq!(retried, [Some(1), Some(2)]);
+    assert_eq!(scheduler.retry_every_failed(), 0);
 }
 
 /// A park is tallied under why the pop gate parked the job, apart from the
@@ -4658,6 +4706,71 @@ fn the_drain_leaves_a_job_whose_producer_can_still_answer() {
         "an external owner may still answer the producer's wait"
     );
     assert_eq!(popped_job(&mut scheduler), None);
+}
+
+/// `job` read `text` and waits for an answer of `producer`; `text` has moved
+/// since. The drain runs the job again only if the answer cannot come.
+fn job_whose_text_moved_waits_on(producer: u32) -> TestScheduler {
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        2,
+        "text",
+        waits_answered_by(producer, [current("answer")]),
+    );
+    publish_changed(&mut scheduler, 1, "text");
+    scheduler
+}
+
+/// A producer whose run failed answers nothing until something else moves.
+#[test]
+fn the_drain_runs_a_job_whose_producer_failed() {
+    let mut scheduler = job_whose_text_moved_waits_on(10);
+    scheduler.enqueue(10, WorkStart::Client(TestReason::Seeded));
+    let popped = scheduler.pop().unwrap();
+    scheduler.record_run_start(&popped.1);
+    scheduler.set_aside_failed(popped);
+    assert_eq!(started_jobs(&scheduler.start_dead_waiters_ordered(&TestOrder)), [2]);
+}
+
+/// A producer that finished without the answer will not give it later.
+#[test]
+fn the_drain_runs_a_job_whose_producer_finished_without_the_answer() {
+    let mut scheduler = job_whose_text_moved_waits_on(10);
+    complete(
+        &mut scheduler,
+        10,
+        HashSet::default(),
+        HashSet::default(),
+        vec!["something else"],
+        vec!["something else"],
+    );
+    assert_eq!(started_jobs(&scheduler.start_dead_waiters_ordered(&TestOrder)), [2]);
+}
+
+/// An external owner that stops when the agenda drains cannot answer either.
+#[test]
+fn the_drain_runs_a_job_whose_external_owner_has_stopped() {
+    struct Stopped;
+    impl crate::ExternalDependencyStates<&'static str> for Stopped {
+        fn external_state(&self, key: &&'static str) -> Option<crate::facts::FactState> {
+            (*key == "product").then_some(crate::facts::FactState {
+                revision: None,
+                settled: false,
+            })
+        }
+
+        fn answers_after_drain(&self, _key: &&'static str) -> bool {
+            false
+        }
+    }
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(&mut scheduler, 2, "text", external_waits([settled("product")]));
+    publish_changed(&mut scheduler, 1, "text");
+    assert_eq!(
+        started_jobs(&scheduler.start_dead_waiters_ordered_with_external(&Stopped, &TestOrder)),
+        [2]
+    );
 }
 
 /// A job that is blocked, not queued, and has every wait met was never woken:

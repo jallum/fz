@@ -11,6 +11,8 @@ mod cli;
 mod code;
 mod compiler;
 mod contract;
+#[cfg(test)]
+mod corrected_error_test;
 mod definition_cycle;
 mod definition_time;
 #[cfg(test)]

@@ -19,6 +19,12 @@ use crate::waits::{Answerer, StandingWaits};
 /// including when that dependency has no current value.
 pub trait ExternalDependencyStates<F> {
     fn external_state(&self, key: &F) -> Option<FactState>;
+
+    /// Whether the owner of `key` may still settle it once the agenda has
+    /// drained and nothing else moves.
+    fn answers_after_drain(&self, _key: &F) -> bool {
+        true
+    }
 }
 
 pub struct NoExternalDependencyStates;
@@ -628,6 +634,10 @@ struct QuietFlips<F> {
 #[derive(Debug)]
 pub struct Scheduler<P: Publisher, F> {
     agenda: Agenda<P::Run, StartCause<P::Reason, F>>,
+    /// The jobs whose last run failed, each with the cause that queued it. A
+    /// failed run says nothing, so a job stays here until something it read
+    /// moves or `retry_failed_beneath` finds a question standing on it.
+    failed: HashMap<P::Run, StartCause<P::Reason, F>>,
     facts: FactTable<P, F>,
     deps: DependencyIndex<P, F>,
     /// Jobs whose ground shifted: a fact they read changed in a way that can
@@ -828,6 +838,7 @@ where
     pub fn new() -> Self {
         Self {
             agenda: Agenda::new(),
+            failed: HashMap::default(),
             facts: FactTable::new(),
             deps: DependencyIndex::new(),
             rebased: HashSet::default(),
@@ -1219,6 +1230,7 @@ where
             self.ledger.already_pending[reason] += 1;
             return Admission::AlreadyPending;
         }
+        self.failed.remove(&job);
         self.ledger.started[reason] += 1;
         self.groups.get_mut().reopen(&job);
         Admission::Started
@@ -1243,15 +1255,83 @@ where
         self.ledger.ran[cause.reason()] += 1;
     }
 
-    /// A run that failed changed nothing, so `job` goes back on the agenda
-    /// under the cause that queued it and the next drive runs it again. Its
-    /// failed run is counted as `ran`, so the entry it places is counted as
-    /// `started` under that cause's reason, and the ledger's identities hold.
-    pub fn return_failed_run(&mut self, (job, cause): PoppedJob<P, F>) {
-        let reason = cause.reason();
-        if self.agenda.enqueue(job, || cause) {
-            self.ledger.started[reason] += 1;
+    /// Sets aside `job`, whose run failed and changed nothing.
+    pub fn set_aside_failed(&mut self, (job, cause): PoppedJob<P, F>) {
+        self.failed.insert(job, cause);
+    }
+
+    pub fn has_failed(&self, job: &P::Run) -> bool {
+        self.failed.contains_key(job)
+    }
+
+    /// Queues again every failed job an answer to one of `facts` stands on,
+    /// under the cause that queued it before, and returns how many. Each fact
+    /// comes with the job that answers it, if one is known. The walk goes from
+    /// a fact to the jobs that answer or publish it, and from a job to the
+    /// waits it stands on and the reads that can still move.
+    pub fn retry_failed_beneath(&mut self, facts: impl IntoIterator<Item = (F, Option<P::Run>)>) -> usize {
+        if self.failed.is_empty() {
+            return 0;
         }
+        let mut pending = facts.into_iter().collect::<Vec<_>>();
+        let mut seen_facts = HashSet::default();
+        let mut seen_jobs = HashSet::default();
+        let mut retried = Vec::new();
+        while let Some((fact, answerer)) = pending.pop() {
+            if let Some(job) = answerer {
+                self.step_beneath(&job, &mut seen_jobs, &mut retried, &mut pending);
+            }
+            if seen_facts.insert(fact.clone()) {
+                let publishers = self.facts.publishers(&fact).map(|publisher| publisher.run().clone());
+                for job in publishers.collect::<Vec<_>>() {
+                    self.step_beneath(&job, &mut seen_jobs, &mut retried, &mut pending);
+                }
+            }
+        }
+        let count = retried.len();
+        for job in retried {
+            let cause = self.failed.remove(&job).expect("a retried job had failed");
+            self.admit(job, cause.reason(), || cause);
+        }
+        count
+    }
+
+    /// Queues every failed job again, for a drive no request narrows.
+    pub fn retry_every_failed(&mut self) -> usize {
+        let failed = std::mem::take(&mut self.failed);
+        let count = failed.len();
+        for (job, cause) in failed {
+            self.admit(job, cause.reason(), || cause);
+        }
+        count
+    }
+
+    fn step_beneath(
+        &self,
+        job: &P::Run,
+        seen: &mut HashSet<P::Run>,
+        retried: &mut Vec<P::Run>,
+        pending: &mut Vec<(F, Option<P::Run>)>,
+    ) {
+        if !seen.insert(job.clone()) {
+            return;
+        }
+        if self.has_failed(job) {
+            retried.push(job.clone());
+            return;
+        }
+        pending.extend(self.deps.waits_for(job).iter().map(|(wait, answerer)| {
+            let answerer = match answerer {
+                Answerer::Job(producer) => Some(producer.clone()),
+                Answerer::External | Answerer::Nobody => None,
+            };
+            (wait.fact().clone(), answerer)
+        }));
+        pending.extend(
+            self.reads(job)
+                .filter(|read| !self.facts.is_quiet(read.fact()))
+                .map(|read| (read.fact().clone(), None)),
+        );
     }
 
     /// Charges a popped job's cause as parked again, and `park` as why: the
@@ -2112,7 +2192,7 @@ where
             .filter_map(|job| {
                 let cause = self
                     .unmet_waits(job, external)
-                    .filter(|(_, answerer)| self.is_dead_wait(*answerer, &mut producer_dead, external))
+                    .filter(|(wait, answerer)| self.is_dead_wait(wait.fact(), *answerer, &mut producer_dead, external))
                     .map(|(wait, _)| wait)
                     .min_by(|left, right| left.semantic_cmp(right, ctx))?;
                 Some((job.clone(), cause.clone()))
@@ -2205,7 +2285,7 @@ where
         assert!(
             self.deps
                 .blocked_jobs()
-                .filter(|job| !self.agenda.contains(job))
+                .filter(|job| !self.agenda.contains(job) && !self.has_failed(job))
                 .all(|job| !self.is_runnable_at_drain(job, external)),
             "a blocked job is satisfied-and-asleep: {:?}",
             self.deps
@@ -2219,8 +2299,8 @@ where
         for (key, publisher) in self.facts.dirty_claims() {
             let job = publisher.run();
             debug_assert!(
-                self.agenda.contains(job) || self.deps.blocked(job),
-                "dirty fact {key:?} has a publisher neither queued nor blocked: {publisher:?}"
+                self.agenda.contains(job) || self.deps.blocked(job) || self.has_failed(job),
+                "dirty fact {key:?} has a publisher neither queued, blocked nor failed: {publisher:?}"
             );
         }
     }
@@ -2235,7 +2315,7 @@ where
                 self.deps
                     .waits_for(job)
                     .producers()
-                    .all(|producer| self.has_run(producer) || self.is_queued(producer))
+                    .all(|producer| self.has_run(producer) || self.is_queued(producer) || self.has_failed(producer))
             }),
             "a blocked job stands on a producer nothing has demanded: {:?}",
             self.deps
@@ -2264,31 +2344,47 @@ where
         );
     }
 
-    /// A wait is dead when nothing will ever answer it: nobody names an
-    /// answer, or its producer job is dead (`is_dead_edge`). An external
-    /// owner may still publish, so a wait on one is live.
+    /// A wait is dead when nothing will answer it unless something else moves
+    /// first: nobody names an answer, its producer finished without one, its
+    /// producer is dead (`is_dead_edge`), or its external owner says it has
+    /// stopped too.
     fn is_dead_wait<'a>(
         &'a self,
+        fact: &F,
         answerer: Answerer<&'a P::Run>,
         producer_dead: &mut HashMap<&'a P::Run, bool>,
         external: &'a impl ExternalDependencyStates<F>,
     ) -> bool {
         match answerer {
             Answerer::Nobody => true,
-            Answerer::External => false,
-            Answerer::Job(producer) => self.is_dead_edge(producer, producer_dead, external),
+            Answerer::External => !external.answers_after_drain(fact),
+            Answerer::Job(producer) => {
+                self.finished_without(fact, producer) || self.is_dead_edge(producer, producer_dead, external)
+            }
         }
     }
 
-    /// A producer is dead when it is not queued and is itself blocked on a
-    /// dead wait or on a cycle of waits.
-    /// A queued, never-run or concluded producer keeps its edge live.
+    /// `producer` has run, will not run again as things stand, and published
+    /// no `fact`. At a drain no partner is climbing that could still add it.
+    fn finished_without(&self, fact: &F, producer: &P::Run) -> bool {
+        self.has_run(producer)
+            && !self.agenda.contains(producer)
+            && !self.deps.blocked(producer)
+            && self.facts.publishers(fact).next().is_none()
+    }
+
+    /// A producer is dead when its last run failed, or when it is not queued
+    /// and is itself blocked on a dead wait or on a cycle of waits. A queued,
+    /// never-run or concluded producer keeps its edge live.
     fn is_dead_edge<'a>(
         &'a self,
         producer: &'a P::Run,
         producer_dead: &mut HashMap<&'a P::Run, bool>,
         external: &'a impl ExternalDependencyStates<F>,
     ) -> bool {
+        if self.has_failed(producer) {
+            return true;
+        }
         if self.agenda.contains(producer) || !self.deps.blocked(producer) {
             return false;
         }
@@ -2299,7 +2395,7 @@ where
         producer_dead.insert(producer, true);
         let dead = self
             .unmet_waits(producer, external)
-            .any(|(_, answerer)| self.is_dead_wait(answerer, producer_dead, external));
+            .any(|(wait, answerer)| self.is_dead_wait(wait.fact(), answerer, producer_dead, external));
         producer_dead.insert(producer, dead);
         dead
     }

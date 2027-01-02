@@ -47,6 +47,9 @@
 //! inputs and no job derives them. Five more starts over five more pairs: 28
 //! starts over 26 pairs.
 //!
+//! Each of the two executables is materialized once, and `CheckSubmissions`
+//! gates on every source's own check and runs once: 31 starts over 29 pairs.
+//!
 //! Every other kind, and every other subject of a gated kind -- including
 //! every `SeedRoot` -- runs exactly once.
 
@@ -135,8 +138,8 @@ fn def_main_do_1_starts_each_job_once_per_subject() {
     };
     assert_eq!(
         runs.len(),
-        30,
-        "expected 30 job starts, saw {}:\n{:#?}",
+        31,
+        "expected 31 job starts, saw {}:\n{:#?}",
         runs.len(),
         subjects_and_kinds(),
     );
@@ -147,8 +150,8 @@ fn def_main_do_1_starts_each_job_once_per_subject() {
     }
     assert_eq!(
         per_subject.len(),
-        28,
-        "expected 28 distinct (kind, subject) pairs, saw {}",
+        29,
+        "expected 29 distinct (kind, subject) pairs, saw {}",
         per_subject.len(),
     );
 

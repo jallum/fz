@@ -1697,6 +1697,11 @@ impl ProductSessions {
         self.requested.remove(address);
     }
 
+    /// Whether something still asks for the product at `address`.
+    pub(crate) fn is_requested(&self, address: &ProductAddress) -> bool {
+        self.requested.contains(address)
+    }
+
     fn request(&mut self, address: ProductAddress) {
         if self.requested.insert(address.clone()) {
             self.pending_requests.enqueue(address, || ());
@@ -2052,6 +2057,12 @@ impl fz_engine::ExternalDependencyStates<DependencyKey> for ProductSessions {
                 |session| session.memo.external_state(&address.key),
             )),
         }
+    }
+
+    /// The drive drains only once every product request has stopped on a
+    /// fact, so a product moves again only after a job does.
+    fn answers_after_drain(&self, _key: &DependencyKey) -> bool {
+        false
     }
 }
 

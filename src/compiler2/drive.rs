@@ -250,6 +250,7 @@ pub enum Job {
     IndexCode(SourceOwner),
     ScopeCode(SourceOwner),
     CheckDeclarations(SourceOwner),
+    CheckSubmissions,
     DefineModule(ModuleId),
     DefineModuleInterface(ModuleId),
     ExpandFunctionSource(FunctionId),
@@ -347,6 +348,7 @@ fn job_order_rank(job: &Job) -> u8 {
         Job::DeriveTransportLayout(..) => 26,
         Job::DeriveUnseenCaller(_) => 27,
         Job::DeriveMaterializedExecutable(_) => 28,
+        Job::CheckSubmissions => 29,
     }
 }
 
@@ -357,6 +359,9 @@ pub enum FactKey {
     /// Every declaration a submitted source writes has been checked, whether
     /// or not anything reaches it.
     DeclarationsChecked(SourceOwner),
+    /// `DeclarationsChecked` holds of every source that has been submitted and
+    /// not replaced.
+    SubmissionsChecked,
     ModuleIndexed(ModuleId),
     ModuleDefined(ModuleId),
     ModuleInterface(ModuleId),
@@ -435,6 +440,7 @@ impl FactKey {
             FactKey::CodeIndexed(_) => "a source unit's index",
             FactKey::CodeScoped(_) => "a source unit's scope",
             FactKey::DeclarationsChecked(_) => "a source unit's declarations",
+            FactKey::SubmissionsChecked => "every source unit's declarations",
             FactKey::ModuleIndexed(_) => "a module's index",
             FactKey::ModuleDefined(_) => "a module definition",
             FactKey::ModuleInterface(_) => "a module's interface",
@@ -536,6 +542,7 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::ActivationInputs(_) => 2,
         FactKey::CallableConstructionTargets(_) => 36,
         FactKey::DeclarationsChecked(_) => 4,
+        FactKey::SubmissionsChecked => 5,
         FactKey::CodeIndexed(_) => 7,
         FactKey::CodeScoped(_) => 8,
         FactKey::EntryDispatch(_) => 9,
@@ -916,6 +923,14 @@ impl JobEffects {
             Self::wait_on_current(fact)
         }
     }
+
+    /// Adds to what a run read the `facts` it began from. A run that stops to
+    /// wait stands on them too: an edit to the text that named the wait runs
+    /// the job again, even when the wait is never met.
+    pub(crate) fn standing_on(mut self, facts: impl IntoIterator<Item = FactKey>) -> Self {
+        self.reads.extend(current_uses(facts));
+        self
+    }
 }
 
 /// A job that cannot go on reports why and fails: the diagnostic reaches
@@ -1240,6 +1255,7 @@ impl World {
             FactKey::LoweredBody(function) => Some(Job::LowerFunction(*function)),
             FactKey::CodeScoped(code) => Some(Job::ScopeCode(*code)),
             FactKey::DeclarationsChecked(code) => Some(Job::CheckDeclarations(*code)),
+            FactKey::SubmissionsChecked => Some(Job::CheckSubmissions),
             FactKey::ModuleInterface(module) => {
                 let module = *module;
                 Some(
@@ -1318,6 +1334,11 @@ impl World {
     }
 
     fn demand_producer_if_needed(&mut self, job: Job, target_fact: &FactKey, reason: WorkStartReason) -> bool {
+        if self.work_graph.has_failed(&job) {
+            // It runs again once the drive has nothing else to do that could
+            // change what it fails on (`retry_failed`).
+            return false;
+        }
         if !self.work_graph.has_run(&job) {
             // Never run: only a demand can start it. A missing gate
             // redirects that demand to the gate's own producer instead
@@ -1398,6 +1419,22 @@ impl World {
             None => work_graph.start_dead_waiters_ordered(types),
         };
         self.note_quiescence_step(step);
+    }
+
+    /// Queues again the failed jobs `asked` stands on, or every one of them
+    /// for a drive that asks nothing in particular.
+    pub(crate) fn retry_failed(&mut self, every: bool, asked: Vec<FactKey>) -> usize {
+        if every {
+            return self.work_graph.retry_every_failed();
+        }
+        let asked = asked
+            .into_iter()
+            .map(|fact| {
+                let producer = self.fact_producer(&fact);
+                (DependencyKey::Fact(fact), producer)
+            })
+            .collect::<Vec<_>>();
+        self.work_graph.retry_failed_beneath(asked)
     }
 
     /// A silent drain leaves no blocked job with every wait met.

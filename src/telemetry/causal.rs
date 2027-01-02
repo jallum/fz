@@ -173,6 +173,7 @@ impl CanonTables {
 
 const CANON_TYPE: &[&str] = &["fz", "compiler2", "canon", "type"];
 const CANON_FUNCTION: &[&str] = &["fz", "compiler2", "canon", "function"];
+const JOB: &[&str] = &["fz", "compiler2", "job"];
 const APPLIED: &[&str] = &["fz", "compiler2", "work_graph", "applied"];
 const QUIESCED: &[&str] = &["fz", "compiler2", "work_graph", "quiesced"];
 const PRODUCT_SETTLED: &[&str] = &["fz", "compiler2", "pull", "product", "settled"];
@@ -230,6 +231,9 @@ pub enum Cause {
     /// Nothing moved, but a fact the previous evaluation waited on concluded:
     /// the answer it would not use while unfinished became usable.
     Concluded,
+    /// No revision moved; new source was submitted and the submission itself
+    /// asked for the run.
+    Submitted,
     /// Nothing in the dependency set moved. Kept explicit so a causal gap is
     /// measured rather than silently assigned to an adjacent event.
     Uncaused,
@@ -245,6 +249,7 @@ pub struct FormulaWork {
     pub content_caused: u64,
     pub readiness_caused: u64,
     pub concluded_caused: u64,
+    pub submission_caused: u64,
     pub uncaused: u64,
     pub changed_outputs: u64,
     pub unchanged_outputs: u64,
@@ -262,6 +267,7 @@ impl FormulaWork {
         self.content_caused += work.content_caused;
         self.readiness_caused += work.readiness_caused;
         self.concluded_caused += work.concluded_caused;
+        self.submission_caused += work.submission_caused;
         self.uncaused += work.uncaused;
         self.changed_outputs += work.changed_outputs;
         self.unchanged_outputs += work.unchanged_outputs;
@@ -991,6 +997,8 @@ struct Replay {
     movements: HashMap<RawIdentity, Vec<Movement>>,
     settled_wakes: HashMap<RawIdentity, Vec<usize>>,
     concluded_wakes: HashMap<RawIdentity, Vec<usize>>,
+    /// The formulas whose latest run a submission started.
+    started_by_submission: HashSet<RawIdentity>,
     named_facts: HashMap<String, HashSet<RawIdentity>>,
     history: HashMap<RawIdentity, FormulaHistory>,
     formula_work: HashMap<RawIdentity, FormulaWork>,
@@ -1017,6 +1025,7 @@ impl Replay {
             movements: HashMap::default(),
             settled_wakes: HashMap::default(),
             concluded_wakes: HashMap::default(),
+            started_by_submission: HashSet::default(),
             named_facts: HashMap::default(),
             history: HashMap::default(),
             formula_work: HashMap::default(),
@@ -1079,6 +1088,8 @@ impl Replay {
             self.sessions
                 .entry(session)
                 .or_insert_with(|| SessionReplay::new(session));
+        } else if event.kind == EventKind::SpanStart && event.named(JOB) {
+            self.note_job_start(event);
         } else if event.named(APPLIED) {
             self.apply(position, event);
         } else if event.named(QUIESCED) || event.named(DEPENDENCIES_MOVED) {
@@ -1168,6 +1179,15 @@ impl Replay {
         }
     }
 
+    fn note_job_start(&mut self, event: &PublicEvent) {
+        let job = RawIdentity::new(&event.metadata["job"]);
+        if event.metadata["cause"]["reason"].as_str() == Some("ignition") {
+            self.started_by_submission.insert(job);
+        } else {
+            self.started_by_submission.remove(&job);
+        }
+    }
+
     fn apply(&mut self, position: usize, event: &PublicEvent) {
         let Some(completion) = event.metadata.get("completion") else {
             return;
@@ -1183,6 +1203,9 @@ impl Replay {
         let movement = previous.map(|previous| self.cause(previous, position, &deps));
         let cause = match movement {
             None => Cause::Initial,
+            Some(Cause::Readiness | Cause::Uncaused) if self.started_by_submission.contains(&raw_formula) => {
+                Cause::Submitted
+            }
             Some(Cause::Uncaused) if self.woken_in_window(&self.concluded_wakes, &raw_formula, position) => {
                 Cause::Concluded
             }
@@ -1212,6 +1235,7 @@ impl Replay {
             Cause::Content => work.content_caused += 1,
             Cause::Readiness => work.readiness_caused += 1,
             Cause::Concluded => work.concluded_caused += 1,
+            Cause::Submitted => work.submission_caused += 1,
             Cause::Uncaused => work.uncaused += 1,
         }
 

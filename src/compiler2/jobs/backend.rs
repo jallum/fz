@@ -131,10 +131,10 @@ pub(crate) fn produce_root_backend_product(
         .into_iter()
         .flatten();
     let declarations = match root_entry.kind {
-        RootKind::Runtime => world.submissions_checked(),
+        RootKind::Runtime => Some(FactKey::SubmissionsChecked),
         // A macro root compiles while the source that calls it is still
         // being scoped, so it cannot wait on that source's declarations.
-        RootKind::Macro => Vec::new(),
+        RootKind::Macro => None,
     };
     let keying_waits = std::iter::once(FactKey::RootEntry(root))
         .chain(keying_facts)

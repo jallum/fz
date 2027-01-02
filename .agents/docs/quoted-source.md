@@ -19,8 +19,15 @@ published, so an unchanged file moves none of its facts.
 `CodeMap` holds the owner state and its optional version, but does not copy the
 name or text. Materializing a reserved owner adds its text to `SourceMap` and
 records the resulting version in the same owner slot. The current ingestion API
-creates each ordinary owner together with its version; source replacement is
-not exposed.
+creates each ordinary owner together with its version.
+
+A named submission replaces the earlier one of the same name
+(`World::submit_code`). The replaced source's declarations are no longer
+checked, and a text replaced before it was scoped is never scoped: its jobs
+retire as `replaced_source`. What a replaced text already defined stays defined
+until something defines it again, so a module the new text leaves out can still
+be called. An unnamed submission replaces nothing.
+
 The front door receives that map and version and reads the registered name/text
 directly, so callers cannot pair a version with different source bytes.
 

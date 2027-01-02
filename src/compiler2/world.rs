@@ -206,8 +206,10 @@ pub struct World {
     expanded_function_sources: ExpandedFunctionSourceMap,
     type_decls: TypeDeclMap,
     source_declarations: SourceDeclarationMap,
-    /// Every submitted source, in submission order.
+    /// Every submitted source that no later one of the same name replaced, in
+    /// submission order.
     submissions: Vec<SourceOwner>,
+    replaced_submissions: HashSet<SourceOwner>,
     type_refs: TypeRefMap,
     type_defs: TypeDefMap,
     struct_defs: StructDefMap,
@@ -269,7 +271,6 @@ pub struct World {
     /// scoped into that run's world only, never the global Kernel bootstrap.
     extra_preludes: Vec<SourceOwner>,
     runtime_modules: HashMap<ModuleId, RuntimeModuleCode>,
-    reported_unresolved: HashSet<UnresolvedIssueKey>,
     map_warnings: HashMap<ActivationKey, Vec<Diagnostic>>,
     reported_warnings: HashSet<WarningDiagnosticKey>,
     warning_diagnostics: Vec<Diagnostic>,
@@ -309,6 +310,8 @@ pub(crate) enum RetirementGround {
     OrphanedLambda { function: FunctionId, owner: FunctionId },
     /// The job analyzes an activation no caller claims.
     UnclaimedActivation,
+    /// The job is about a source text a later one of the same name replaced.
+    ReplacedSource,
 }
 
 impl RetirementGround {
@@ -316,6 +319,7 @@ impl RetirementGround {
         match self {
             Self::OrphanedLambda { .. } => "orphaned_lambda",
             Self::UnclaimedActivation => "unclaimed_activation",
+            Self::ReplacedSource => "replaced_source",
         }
     }
 }
@@ -470,6 +474,7 @@ impl World {
             type_decls: TypeDeclMap::new(),
             source_declarations: SourceDeclarationMap::default(),
             submissions: Vec::new(),
+            replaced_submissions: HashSet::default(),
             type_refs: TypeRefMap::new(),
             type_defs: TypeDefMap::new(),
             struct_defs: StructDefMap::new(),
@@ -518,7 +523,6 @@ impl World {
             runtime_prelude,
             extra_preludes: Vec::new(),
             runtime_modules,
-            reported_unresolved: HashSet::default(),
             map_warnings: HashMap::default(),
             reported_warnings: HashSet::default(),
             warning_diagnostics: Vec::new(),
@@ -1045,10 +1049,6 @@ impl World {
     /// queue a job by reason, and what became of the entries it started.
     pub fn work_ledger(&self) -> WorkLedger {
         self.work_graph.work_ledger()
-    }
-
-    pub(crate) fn clear_unresolved_diagnostics(&mut self) {
-        self.reported_unresolved.clear();
     }
 
     pub(crate) fn clear_reported_warnings(&mut self) {
@@ -4389,6 +4389,7 @@ impl World {
             FactKey::CodeIndexed(_)
             | FactKey::CodeScoped(_)
             | FactKey::DeclarationsChecked(_)
+            | FactKey::SubmissionsChecked
             | FactKey::ProtocolDispatch(_)
             | FactKey::ProtocolImplProviders(_)
             | FactKey::NameableModules
@@ -5068,7 +5069,12 @@ impl World {
     }
 
     pub fn submit_code(&mut self, name: Option<String>, text: String) -> SourceOwner {
+        let replaced = name.as_deref().and_then(|name| self.submission_named(name));
         let source_owner = self.register_code(name, text);
+        if let Some(replaced) = replaced {
+            self.submissions.retain(|owner| *owner != replaced);
+            self.replaced_submissions.insert(replaced);
+        }
         self.activations.begin_submission(source_owner);
         self.work_graph
             .enqueue(Job::IndexCode(source_owner), WorkStartReason::Ignition);
@@ -5077,7 +5083,35 @@ impl World {
                 .enqueue(Job::ScopeCode(source_owner), WorkStartReason::Ignition);
         }
         self.submissions.push(source_owner);
+        if self.has_built_a_program() {
+            self.work_graph
+                .enqueue(Job::CheckSubmissions, WorkStartReason::Ignition);
+        }
         source_owner
+    }
+
+    /// Whether a runtime root has been asked for, so that source submitted
+    /// from now on is an edit to a program.
+    pub(crate) fn has_built_a_program(&self) -> bool {
+        self.work_graph.has_run(&Job::CheckSubmissions)
+    }
+
+    fn submission_named(&self, name: &str) -> Option<SourceOwner> {
+        let source_map = self.code.source_map();
+        let source_map = source_map.borrow();
+        self.submissions.iter().copied().find(|owner| {
+            self.code
+                .version(*owner)
+                .is_some_and(|version| source_map.name(version) == Some(name))
+        })
+    }
+
+    pub(crate) fn source_is_replaced(&self, owner: SourceOwner) -> bool {
+        self.replaced_submissions.contains(&owner)
+    }
+
+    pub(crate) fn code_is_scoped(&self, owner: SourceOwner) -> bool {
+        matches!(self.code.get(owner), CodeState::Scoped { .. })
     }
 
     pub fn submit_root(
@@ -5108,22 +5142,6 @@ impl World {
         // gate, the gate's own landing wakes it the ordinary way.
         self.demand_fact_producer(&FactKey::RootEntry(root_id), WorkStartReason::Ignition);
         root_id
-    }
-
-    fn take_unresolved_diagnostics(
-        &mut self,
-        waits: &[UnresolvedWait<Job, FactKey>],
-        cycle: Option<&DefinitionCycle>,
-    ) -> Vec<Diagnostic> {
-        let issues = self.unresolved_issues(waits, cycle);
-        let next = issues.iter().map(|issue| issue.key.clone()).collect::<HashSet<_>>();
-        let diagnostics = issues
-            .into_iter()
-            .filter(|issue| !self.reported_unresolved.contains(&issue.key))
-            .map(|issue| issue.diagnostic)
-            .collect();
-        self.reported_unresolved = next;
-        diagnostics
     }
 
     /// Records one drain step for the execution context to emit. A step that
@@ -5419,15 +5437,9 @@ impl World {
         self.source_declarations.note_type(owner, name);
     }
 
-    /// The facts a program built from this world stands on besides its own
-    /// code: every submitted source's declarations checked. A declaration
-    /// that cannot be checked is a fault in the source even when nothing the
-    /// program runs depends on it.
-    pub(crate) fn submissions_checked(&self) -> Vec<FactKey> {
-        self.submissions
-            .iter()
-            .map(|owner| FactKey::DeclarationsChecked(*owner))
-            .collect()
+    /// Every source submitted and not replaced, in submission order.
+    pub(crate) fn submissions(&self) -> impl Iterator<Item = SourceOwner> {
+        self.submissions.iter().copied()
     }
 
     /// What `owner`'s source declares so far; see [`SourceDeclarationMap`].
@@ -5568,17 +5580,9 @@ impl World {
             let mut pending = Vec::new();
             for source_owner in self.code.ids() {
                 match self.code.get(source_owner) {
-                    // A pending owner whose own `IndexCode` already ran and
-                    // failed will never reach `Indexed`: `CodeIndexed` is a
-                    // fact that will never move again, the same reason an
-                    // already-settled name is excluded elsewhere, so it is
-                    // left out of the wait instead of stalling every other
-                    // function behind one file that will never index.
-                    CodeState::Pending { .. } => {
-                        if !self.work_graph.has_run(&Job::IndexCode(source_owner)) {
-                            pending.push(FactKey::CodeIndexed(source_owner));
-                        }
-                    }
+                    // A replaced text that was never scoped defines nothing.
+                    CodeState::Pending { .. } | CodeState::Indexed { .. } if self.source_is_replaced(source_owner) => {}
+                    CodeState::Pending { .. } => pending.push(FactKey::CodeIndexed(source_owner)),
                     CodeState::Reserved => {}
                     CodeState::Indexed { source, .. } => {
                         match code_surface_function_match(source, &function_ref, &self.code.source_map().borrow())
@@ -5692,7 +5696,12 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         waits: &[UnresolvedWait<Job, FactKey>],
         cycle: Option<&DefinitionCycle>,
     ) {
-        let diagnostics = self.world.take_unresolved_diagnostics(waits, cycle);
+        let diagnostics = self
+            .world
+            .unresolved_issues(waits, cycle)
+            .into_iter()
+            .map(|issue| issue.diagnostic)
+            .collect::<Vec<_>>();
         if !diagnostics.is_empty() {
             emit_through(self.telemetry, &diagnostics);
         }

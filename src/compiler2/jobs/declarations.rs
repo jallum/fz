@@ -44,6 +44,7 @@ pub(super) fn check_declarations(
     if let Some(waits) = missing(world, &asked) {
         return Ok(waits);
     }
+    asked.extend(written_functions(world, owner));
     asked.extend(declarations(world, owner));
     if let Some(waits) = missing(world, &asked) {
         return Ok(waits);
@@ -56,6 +57,33 @@ pub(super) fn check_declarations(
         outputs: vec![FactKey::DeclarationsChecked(owner)],
         ..JobEffects::default()
     })
+}
+
+/// Every submitted source's own check, for the first answer. Once an answer
+/// stands, a new source takes it back, and only a run can do that.
+pub(super) fn check_submissions_gates(world: &World) -> Vec<FactKey> {
+    if world.has_fact(&FactKey::SubmissionsChecked) {
+        return Vec::new();
+    }
+    submission_checks(world)
+        .filter(|check| !world.has_fact(check))
+        .collect()
+}
+
+/// Every submitted source's declarations are checked. A program stands on this
+/// besides its own code: a declaration that cannot be checked is a fault in the
+/// source even when nothing the program runs depends on it.
+pub(super) fn check_submissions(world: &World) -> JobEffects {
+    let asked = submission_checks(world).collect::<Vec<_>>();
+    missing(world, &asked).unwrap_or_else(|| JobEffects {
+        reads: current_uses(asked),
+        outputs: vec![FactKey::SubmissionsChecked],
+        ..JobEffects::default()
+    })
+}
+
+fn submission_checks(world: &World) -> impl Iterator<Item = FactKey> {
+    world.submissions().map(FactKey::DeclarationsChecked)
 }
 
 /// Every module the source writes that declares something, defined: a
@@ -73,6 +101,24 @@ fn defined_modules(world: &World, owner: SourceOwner) -> Vec<FactKey> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// What says whether each function the source writes declares a contract
+/// (`World::function_declares_contract`): its definition once it has one, its
+/// text until then. An edit to either asks the question again.
+fn written_functions(world: &World, owner: SourceOwner) -> impl Iterator<Item = FactKey> {
+    world
+        .source_declarations(owner)
+        .into_iter()
+        .flat_map(|declared| declared.functions.iter())
+        .map(|function| {
+            let defined = FactKey::FunctionDefined(*function);
+            if world.has_fact(&defined) {
+                defined
+            } else {
+                FactKey::FunctionSource(*function)
+            }
+        })
 }
 
 /// The contract of every function that declares one, the definition of
@@ -117,9 +163,11 @@ fn check_callbacks(world: &mut World, owner: SourceOwner) -> Result<(), TypeExpr
 }
 
 /// The waits for whichever of `facts` are not yet present, if any are not.
+/// Those that are present are read: what is asked depends on them.
 fn missing(world: &World, facts: &[FactKey]) -> Option<JobEffects> {
-    let waits: Vec<FactKey> = facts.iter().filter(|fact| !world.has_fact(fact)).cloned().collect();
+    let (reads, waits): (Vec<FactKey>, Vec<FactKey>) = facts.iter().cloned().partition(|fact| world.has_fact(fact));
     (!waits.is_empty()).then(|| JobEffects {
+        reads: current_uses(reads),
         waits: current_uses(waits),
         ..JobEffects::default()
     })

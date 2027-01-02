@@ -163,7 +163,7 @@ fn retained_root_product<T: crate::telemetry::RawSpanTelemetry>(
     let scope = ProductScope::Root(root);
     with_retained_root_request(world, tel, sessions, scope, |world, tel, sessions, driver, retained| {
         let policy = agenda::AgendaPolicy {
-            before: retained && world.work_graph.pending_jobs() > 0,
+            before: (retained || world.has_built_a_program()) && world.work_graph.pending_jobs() > 0,
             after: true,
             timeout,
         };

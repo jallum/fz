@@ -771,22 +771,24 @@ definitions, and explicit compiler-service forms all use this same event.
 World-owned definition events share one schema instead of reconstructing each
 stored fact beside its owner. The observer-free `World` core mutates first; a
 typed `ExecutionContext::emit_*` helper runs only when that mutation reports a
-change. The raw callback receives `World` plus the stable
-key that addresses the result: `FunctionId`, `ModuleId`, `RootId`, `TypeName`,
-`ActivationKey`, or `CallSiteKey`. Generated-function publication adds its typed owning
+change. The raw callback receives `World` plus the stable key that addresses the
+result: `FunctionId`, `ModuleId`, `RootId`, `TypeName`, `ActivationKey`, or
+`CallSiteKey`. Generated-function publication adds its typed owning
 `FunctionId`. `[fz,compiler2,job,reparked]` carries a popped job the pop gate
 parked without running, its queue cause and its park cause (see "Job start and
-repark causes" below). `[fz,compiler2,job,retired]` carries a `JobRetirement` (the
-retired job and its ground: an orphaned generated function with its owner, or
-an unclaimed activation, whose retired job is its `AnalyzeActivation` or the
-`DeriveRuntimeDemand` of one of its executables), once for each job that
-concludes without running its body; the `reason` metadata is `orphaned_lambda` or `unclaimed_activation`. The
-completion of a retired job reports `derivations` 0, `reads_handed` 0 and
-`retired` true. `[fz,compiler2,activation_inputs,withdrawal_refused]` carries
-the publisher job and the callee whose withdrawal the guard refused. A
-handler reads the stored function source, contract, lowered body, dispatch,
-type, protocol wiring, activation analysis, or callsite summary from those
-authorities during the callback.
+repark causes" below). `[fz,compiler2,job,retired]` carries a `JobRetirement`
+(the retired job and its ground: a source a later one of the same name replaced,
+an orphaned generated function with its owner, or an unclaimed activation, whose
+retired job is its `AnalyzeActivation` or the `DeriveRuntimeDemand` of one of
+its executables), once for each job that concludes without running its body; the
+`reason` metadata is `replaced_source`, `orphaned_lambda` or
+`unclaimed_activation`. The completion of a retired job reports `derivations` 0,
+`reads_handed` 0 and `retired` true.
+`[fz,compiler2,activation_inputs,withdrawal_refused]` carries the publisher job
+and the callee whose withdrawal the guard refused. A handler reads the stored
+function source, contract, lowered body, dispatch, type, protocol wiring,
+activation analysis, or callsite summary from those authorities during the
+callback.
 
 Type-reference publication keeps the two owning key domains explicit.
 `[fz,compiler2,type,references,function,recorded]` carries raw `World` plus
