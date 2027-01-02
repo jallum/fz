@@ -1498,11 +1498,6 @@ pub enum BackendTail {
         dest: ControlDestination,
         return_flow: Option<BackendReturnFlow>,
     },
-    If {
-        cond: ValueId,
-        then_entry: ControlEntryId,
-        else_entry: ControlEntryId,
-    },
     Dispatch {
         inputs: Vec<ValueId>,
         bindings: DispatchBindings,
@@ -1547,12 +1542,6 @@ impl BackendTail {
             Self::DirectCall { dest, .. } | Self::ClosureCall { dest, .. } => {
                 delivered(dest, EntryTransfer::CallReturn)
             }
-            Self::If {
-                then_entry, else_entry, ..
-            } => vec![
-                (*then_entry, EntryTransfer::Direct),
-                (*else_entry, EntryTransfer::Direct),
-            ],
             Self::Dispatch { dispatch, .. } => dispatch.targets().map(|entry| (entry, EntryTransfer::Direct)).collect(),
             Self::Receive(receive) => receive
                 .outcomes

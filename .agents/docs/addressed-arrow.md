@@ -332,17 +332,9 @@ multi-clause `@spec`, and fz-kdt.218 owns closing them.
 The node unit is coarse in the other direction too: an unreadable node names
 every covariant variable beneath it, including one another position already
 determined (`an_uninhabited_arrow_clause_still_marks`). That costs precision,
-never soundness, and it is measured free — the corpus loses 1189 `Known`
-verdicts, and at the consumer that reads them 447 become ABSENT and 817 NOOP.
-Only 4 were narrowing a published return, and all 4 were the defect this rule
-removes.
-
-One interaction to hold in view: `FunctionContract::apply` unions the results of
-a contract's `Known` clauses, so a clause moving `Known → Underconstrained`
-REMOVES a term from a multi-clause contract's published result, which
-`refine_call_return` then meets into the observed return. That is fz-kdt.190's
-half-(a) mechanism. It does not fire on the corpus: no contract loses a term and
-no new narrowing of a published return appears.
+never soundness: a verdict's result answers only for an extern
+([`specs`](specs.md), "A caller reads what the body returned"), and one that is not `Known`
+leaves that extern's return unknown.
 
 The fold declares the shape. `reduce_cont([a], b, (a, b -> {:cont, b} | ..))
 :: {:done, b} | ..` gives `b` two covariant occurrences:

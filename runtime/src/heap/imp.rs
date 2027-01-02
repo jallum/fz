@@ -2,7 +2,7 @@
 
 use super::arena::{Age, Reservation, range};
 use super::block_pool::{
-    Block, SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity, pool_alloc, pool_alloc_at_least,
+    Block, SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity, pool_alloc, pool_alloc_warm,
     round_up_16,
 };
 use super::collected::{Collected, CollectedBlocks};
@@ -291,7 +291,7 @@ impl Heap {
         let mut fits = self.tip_room() / size;
         if fits == 0 {
             assert!(!self.parks_alone(size), "a record of a run fits a fresh tip");
-            self.climb_tip();
+            self.climb_tip(size);
             fits = self.tip_room() / size;
         }
         let count = fits.min(wanted);
@@ -344,7 +344,7 @@ impl Heap {
         if self.parks_alone(size) {
             return self.alloc_parked(size, Age::Young);
         }
-        self.climb_tip();
+        self.climb_tip(size);
         self.take_from_tip(size)
     }
 
@@ -383,9 +383,10 @@ impl Heap {
         start
     }
 
-    /// Park the tip and install a fresh tip one capacity step above it.
-    fn climb_tip(&mut self) {
-        self.park_tip_and_install(next_block_capacity(self.block_size), Age::Young);
+    /// Park the tip and install a fresh tip one capacity step above it, warm
+    /// where the pool has one that holds the `size` bytes it is climbed for.
+    fn climb_tip(&mut self, size: usize) {
+        self.park_tip_and_install(next_block_capacity(self.block_size), size, Age::Young);
     }
 
     /// Place `size` bytes (already a multiple of 16) for the collector's copy.
@@ -421,45 +422,30 @@ impl Heap {
         if size > self.overflow_step {
             self.alloc_parked(size, Age::Old)
         } else {
-            self.park_tip_and_install(self.overflow_step, Age::Old);
+            self.park_tip_and_install(self.overflow_step, size, Age::Old);
             self.overflow_step = next_block_capacity(self.overflow_step);
             self.take_from_tip(size)
         }
     }
 
     /// Place the collection's first copied object: in the to-space block the
-    /// guess sized, taken now, or parked alone when the object is larger than
-    /// the guess. A collection that copies nothing into to-space takes no block.
+    /// guess sized, taken now and warm where the pool has one that holds it
+    /// (`pool_alloc_warm`), or parked alone when the object is larger than the
+    /// guess. A collection that copies nothing into to-space takes no block.
     fn first_to_space(&mut self, size: usize) -> *mut u8 {
         if size > self.to_space_first_capacity {
             return self.alloc_parked(size, Age::Old);
         }
-        let start = pool_alloc(self.to_space_first_capacity, Age::Old);
-        self.install_block(Block {
-            start,
-            top: start,
-            capacity: self.to_space_first_capacity,
-        });
+        self.install_block(pool_alloc_warm(self.to_space_first_capacity, size, Age::Old));
         self.take_from_tip(size)
     }
 
-    /// Park the tip and install an empty tip of `capacity` and `age`. A young
-    /// tip prefers a warm idle block (`pool_alloc_at_least`); an old one, held
-    /// until a major collection, is always its own class.
-    fn park_tip_and_install(&mut self, capacity: usize, age: Age) {
+    /// Park the tip and install an empty tip of `capacity` and `age` for the
+    /// `size` bytes placed next, warm where the pool has one that holds them
+    /// (`pool_alloc_warm`).
+    fn park_tip_and_install(&mut self, capacity: usize, size: usize, age: Age) {
         self.park(self.current_block());
-        let block = match age {
-            Age::Young => pool_alloc_at_least(capacity, age),
-            Age::Old => {
-                let start = pool_alloc(capacity, age);
-                Block {
-                    start,
-                    top: start,
-                    capacity,
-                }
-            }
-        };
-        self.install_block(block);
+        self.install_block(pool_alloc_warm(capacity, size, age));
     }
 
     /// Park `block` among the young blocks: a tip allocation abandoned, a huge
@@ -1788,11 +1774,12 @@ impl Heap {
 
     /// Install the empty tip allocation continues in after a collection,
     /// sized to the collection budget, preferring a warm idle block
-    /// (`pool_alloc_at_least`): the budget, not the tip's capacity, decides when
-    /// the heap collects again.
+    /// (`pool_alloc_warm`): the budget, not the tip's capacity, decides when
+    /// the heap collects again. It is taken for no object yet (each allocation
+    /// that overruns it climbs), so any warm block may stand in.
     fn install_fresh_tip(&mut self) {
         let capacity = pick_tip_capacity(self.collection_budget().max(SIZE_TABLE[0]));
-        self.install_block(pool_alloc_at_least(capacity, Age::Young));
+        self.install_block(pool_alloc_warm(capacity, 0, Age::Young));
         self.reset_collect_room();
     }
 

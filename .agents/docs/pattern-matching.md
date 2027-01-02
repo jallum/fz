@@ -885,16 +885,30 @@ readings of "did this input arrive" cannot disagree quietly.
   consumes, such as `foo(x = 1)`, binds into the enclosing scope and yields the
   value. A pattern whose plan wins at its root, such as a bare name, binds
   directly with no decision.
+- A condition that is a question about a name is a guard. `if`, each `cond`
+  clause, the operands of `and`, `or` and `not` lower it as the
+  one row `names when condition`, so each side knows what the answer proves:
+  after `if is_integer(x)`, `x` is an integer in the `do` branch and is not one
+  in the `else` branch (fixtures 02478 and 02479). `jobs/condition.rs` says
+  which conditions are questions: type predicates of a name, comparisons of
+  names and literals, and `and`, `or`, `not` of these. None of them can raise, so a guard answers as the expression would. Any other condition, such
+  as `if ready?(x)` or `if rem(x, 2) == 0`, runs as written and is decided on
+  its value, as below. In `and`, `or` and `not` each operand that is a question
+  is decided as one and the rest run, so a condition that mixes the two still
+  proves what its questions do: `if rem(n, 2) == 0 and is_integer(x)` enters its
+  `do` branch with `x` an integer, because the join after the condition is
+  walked once per answer, each with what led to it.
 - `and`, `or` and `not` are decisions over a value; exhaustion raises
   `BadBooleanError` or `ArgumentError`. They are strict: only `true` and `false`
   are booleans to them.
-- A `cond` clause is one decision over its condition's value
+- An `if` and a `cond` clause are each one decision over the condition's value
   (`Lowerer::compile_truthiness_dispatch`), with the rows
   `nil -> miss; false -> miss; _ -> body`, so it enters its body on any value
   but `nil` and `false`, as in Elixir. The miss is the rest of the cond, or,
   after the last clause, `CondClauseError` raised in place. A condition whose
   type excludes `nil` and `false` is entered with no test, so a literal `true`
-  costs nothing; a boolean is asked only whether it is `false`.
+  costs nothing; a boolean is asked only whether it is `false`, and in native
+  code its own word answers that (`RegionOutcome::IsBoolean`).
 - A `with` binding `pattern when guard <- expr` is one row, its pattern and
   its guard, as a `case` clause is (`WithBinding::Match`); the guard expands
   in `Guard` and is checked as any guard is.

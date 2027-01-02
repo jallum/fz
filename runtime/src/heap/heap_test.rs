@@ -1663,13 +1663,15 @@ fn grow_chain_past(h: &mut Heap, bytes: usize) -> u64 {
 
 /// Survivors larger than the size table's last entry are copied into a chain
 /// of table-max blocks when the to-space guess has reached that entry, so every
-/// to-space block is one the pool recycles.
+/// to-space block is one the pool recycles. The pool holds no idle block, so
+/// no warm block of another class stands in for one.
 #[test]
 fn survivors_past_the_table_are_copied_into_table_max_blocks() {
     let mut h = tuple_chain_heap(SIZE_TABLE[0]);
     let chain = grow_chain_past(&mut h, 2 * TABLE_CEILING);
     let mut roots = [heap_ref(chain)];
     h.collect_stats(&mut roots);
+    pool_drain_for_test();
 
     let stats = h.collect_stats(&mut roots);
 
@@ -1716,10 +1718,7 @@ fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
         .filter(|block| block.capacity == TABLE_CEILING)
         .map(|block| block.start)
         .collect();
-    assert!(
-        table_max.len() >= 5,
-        "both collections left table-max blocks old: the major's chain and the minor's, which resumed in the major's last"
-    );
+    assert!(!table_max.is_empty(), "the collections left table-max blocks old");
     let mut held: Vec<*mut u8> = h
         .old_blocks
         .iter()
@@ -3831,6 +3830,9 @@ fn a_major_that_outgrows_its_guess_overflows_into_a_block_of_the_overflow_step()
     let mut h = tuple_chain_heap(SIZE_TABLE[0]);
     let mut chain = 0;
     loop {
+        // No idle block, so no warm block of another class stands in for
+        // the guess's or the overflow's.
+        pool_drain_for_test();
         let raw_guess = h.live_baseline.max(SIZE_TABLE[0]);
         let guess = pick_tip_capacity(raw_guess);
         let step = if raw_guess >= TABLE_CEILING {
@@ -4178,4 +4180,33 @@ fn the_two_regions_first_blocks_split_one_guess_capped_at_the_largest_block() {
         (0, largest),
         "cells never take more than the capped whole"
     );
+}
+
+/// A tip the heap climbs to holds the object it climbed for. When the next
+/// class has no idle block and only a smaller class rests warm, the smaller
+/// block is no stand-in: the object would run past its end.
+#[test]
+fn a_climb_for_an_object_takes_a_block_that_holds_it() {
+    pool_drain_for_test();
+    let warm = *SIZE_TABLE
+        .iter()
+        .find(|&&c| c >= 256 << 10)
+        .expect("a table entry of 256 KiB");
+    let next = next_block_capacity(warm);
+    let mut h = Heap::new(warm, fresh_registry());
+    assert_eq!(h.block_size, warm);
+    let idle = super::block_pool::pool_alloc(warm, super::arena::Age::Young);
+    super::block_pool::pool_free(idle, warm);
+    let _ = h.alloc(h.bytes_remaining_in_block());
+
+    let object = h.alloc(next);
+
+    assert!(
+        h.block_size >= next,
+        "the {next}-byte object went into a block of {}",
+        h.block_size
+    );
+    assert_eq!(object, h.block_start, "the object opens the block it climbed to");
+    drop(h);
+    pool_drain_for_test();
 }

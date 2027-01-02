@@ -134,10 +134,10 @@ program effects live.</p>
 </div>
 
 <div class="aside">
-The receive probe is allowed to be small on purpose. It doesn't allocate
-program objects, doesn't call externs, doesn't <code>receive</code>.
-The compiler enforces that on receive probe functions, so the same plan is
-safe to call from the scheduler when a message arrives.
+The receive probe is small on purpose. It tests patterns and guards, and never
+runs a clause's body, so the same plan is safe to run when a message arrives.
+The process that sends the message runs it. A tuple, list or map that a guard
+writes is built on that process's heap each time the guard is tried.
 </div>
 
 <!-- ─────────────────────────────── 3 ─────────────────────────────── -->
@@ -778,9 +778,9 @@ The body returns <code>:unknown</code>.</p>
   <li><strong>Receive stops at the decision point.</strong> The dispatch plan
       does not inline ordinary outcome code; it returns the chosen
       clause and bound values.</li>
-  <li><strong>Scheduler probes are cheap and pure.</strong> The receive probe
-      can be called from send arrival, initial mailbox scan, or
-      runtime code without allocating ordinary program objects.</li>
+  <li><strong>Receive probes are cheap.</strong> The receive probe runs when a
+      message is sent and when a process scans its own mailbox. What a guard
+      builds is garbage as soon as the guard has answered.</li>
   <li><strong>The closure is the handoff.</strong> On a hit, the
       receiver resumes through a normal closure shape containing only
       the values the winning body needs.</li>

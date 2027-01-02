@@ -42,14 +42,14 @@ const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 621,
+        runtime_demand_walks: 619,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00571_enum_predicate_search.fz",
         golden: "fixtures/00571_enum_predicate_search.fz",
-        runtime_demand_walks: 600,
+        runtime_demand_walks: 604,
         mainline_runtime_demand_walks: 6378,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
@@ -2496,17 +2496,17 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 657,
+            evaluations: 659,
             runtime_demand_evaluations: 59,
             initial: 526,
-            content_caused: 129,
+            content_caused: 131,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 607,
+            changed_outputs: 609,
             unchanged_outputs: 50,
             already_pending: 3,
-            blocked_completions: 121,
+            blocked_completions: 123,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2528,7 +2528,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         by_reason(ledger.ran),
         BTreeMap::from([
             ("blocked_waiter_expansion", 75),
-            ("changed_revision_wake", 397),
+            ("changed_revision_wake", 399),
             ("gate_expansion", 184),
             ("ignition", 1),
         ]),
@@ -2583,12 +2583,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (436, 4),
+        (438, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        444,
+        446,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();

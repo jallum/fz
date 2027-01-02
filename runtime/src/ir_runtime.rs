@@ -24,9 +24,9 @@
 
 use crate::any_value::debug::{InspectOptions, render_value, render_with_options};
 use crate::any_value::{
-    AnyValue, AnyValueRef, FALSE_ATOM_ID, ListCons, NIL_ATOM_ID, SlotLayout, Stored, ValueKind,
-    closure_addr_from_tagged, closure_arity, closure_captured_count, closure_denotation, closure_fn_ptr,
-    closure_halt_kind, map_addr_from_tagged, object_size, struct_is_shared,
+    AnyValue, AnyValueRef, ListCons, NIL_ATOM_ID, SlotLayout, Stored, ValueKind, closure_addr_from_tagged,
+    closure_arity, closure_captured_count, closure_denotation, closure_fn_ptr, closure_halt_kind, map_addr_from_tagged,
+    object_size, struct_is_shared,
 };
 use crate::bits::{Bin, SharedBin, SharedBinHandle, alloc_buffer_view, is_bitstring_like, referenced_byte_len};
 use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar_value, sign_extend};
@@ -236,16 +236,6 @@ pub extern "C" fn fz_type_of(ref_word: u64) -> u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_unbox_atom(ref_word: u64) -> u64 {
     ref_load_atom_impl(ref_word)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_truthy_ref(ref_word: u64) -> u8 {
-    let value = any_value_ref_from_word(ref_word, "fz_truthy_ref");
-    if value.tag() != ValueKind::ATOM {
-        return 1;
-    }
-    let atom = value.load_atom().expect("fz_truthy_ref atom");
-    (atom != FALSE_ATOM_ID as u64 && atom != NIL_ATOM_ID as u64) as u8
 }
 
 fn ref_load_atom_impl(ref_word: u64) -> u64 {

@@ -1,0 +1,22 @@
+#---
+# purpose: "A spec names a continuation that carries a one-field tuple, the body returns one that carries a list, and a caller matches the list"
+# kind: run
+# oracle: self
+# oracle.stamp: 5e96333c89963e56
+#---
+defmodule Main do
+  @spec step(integer) :: {any, any, any} | {:continue, {any}}
+  def step(0), do: {:continue, [1, 2]}
+  def step(n), do: {n, n, n}
+
+  def probe({:continue, [_ | rest]}), do: rest
+  def probe(_), do: :done
+
+  def main() do
+    for n <- [0, 1] do
+      stepped = step(n)
+      IO.inspect({probe(stepped), stepped})
+    end
+  end
+end
+Main.main()

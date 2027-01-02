@@ -18,15 +18,15 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Module};
 use fz_runtime::any_value::{
     AnyValueRef, BINARY_SHARED_MASK, CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET, CLOSURE_FLAGS_CAPTURED_MASK,
-    CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
-    SlotLayout, StructShape, ValueKind, map_header_word, map_size_for_count, ref_word,
+    CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK, SlotLayout,
+    StructShape, ValueKind, map_header_word, map_size_for_count, ref_word,
 };
 use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT, Layout, OPEN_FIELD};
 use fz_runtime::ir_runtime::{
     fz_closure_halt_kind_ref, fz_closure_set_capture_atom, fz_closure_set_capture_f64, fz_closure_set_capture_i64,
     fz_closure_set_capture_ref, fz_halt_implicit_atom, fz_halt_implicit_f64, fz_halt_implicit_i64,
     fz_halt_implicit_ref, fz_halt_implicit_stored, fz_refuse_number_ref, fz_share_list_spine, fz_struct_copy,
-    fz_struct_store_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom,
+    fz_struct_store_ref, fz_type_of, fz_unbox_atom,
 };
 use fz_runtime::process_abi::{PROCESS_BINARIES_SHARED_OFFSET, PROCESS_HEAP_OFFSET, PROCESS_OLD_TARGETS_COPIED_OFFSET};
 use fz_runtime::reuse_site::ReuseKind;
@@ -116,10 +116,6 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
 
     pub(crate) fn ref_tag(&mut self, value_ref: ir::Value) -> ir::Value {
         runtime_call1!(self, fz_type_of, [value_ref])
-    }
-
-    pub(crate) fn truthy_ref(&mut self, value_ref: ir::Value) -> ir::Value {
-        runtime_condition!(self, fz_truthy_ref, [value_ref])
     }
 
     /// Whether `value_ref` names a named struct of schema `schema_id`. A map
@@ -745,43 +741,15 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
 
     // -- value classification reads (cache-free) --
 
-    pub(crate) fn value_truthy(&mut self, value: CodegenValue) -> ir::Value {
-        if let CodegenValue::AnyRef(value_ref) = value {
-            return self.truthy_ref(value_ref);
+    /// A boolean as the condition a branch takes. The source language's truth,
+    /// where every value but `nil` and `false` passes, is asked by a decision's
+    /// rows, so only a boolean comes here.
+    pub(crate) fn boolean_condition(&mut self, boolean: CodegenValue) -> ir::Value {
+        if let CodegenValue::Condition(flag) = boolean {
+            return flag;
         }
-        let b = &mut *self.b;
-        match value {
-            CodegenValue::Condition(flag) => flag,
-            CodegenValue::RawInt(_) | CodegenValue::RawF64(_) => b.ins().iconst(types::I8, 1),
-            CodegenValue::RawAtom(payload) => {
-                let is_false = b.ins().icmp_imm_s(IntCC::Equal, payload, FALSE_ATOM_ID as i64);
-                let is_nil = b.ins().icmp_imm_s(IntCC::Equal, payload, NIL_ATOM_ID as i64);
-                let falsey = b.ins().bor(is_false, is_nil);
-                b.ins().bxor_imm_u(falsey, 1)
-            }
-            CodegenValue::Known {
-                kind: ValueKind::NULL, ..
-            } => b.ins().iconst(types::I8, 0),
-            CodegenValue::Known {
-                payload,
-                kind: ValueKind::ATOM,
-            } => {
-                let is_false = b.ins().icmp_imm_s(IntCC::Equal, payload, FALSE_ATOM_ID as i64);
-                let is_nil = b.ins().icmp_imm_s(IntCC::Equal, payload, NIL_ATOM_ID as i64);
-                let falsey = b.ins().bor(is_false, is_nil);
-                b.ins().bxor_imm_u(falsey, 1)
-            }
-            CodegenValue::Known { .. } => b.ins().iconst(types::I8, 1),
-            CodegenValue::Stored { word, kind } => {
-                let is_atom = b.ins().icmp_imm_s(IntCC::Equal, kind, ValueKind::ATOM.tag() as i64);
-                let is_false = b.ins().icmp_imm_s(IntCC::Equal, word, FALSE_ATOM_ID as i64);
-                let is_nil = b.ins().icmp_imm_s(IntCC::Equal, word, NIL_ATOM_ID as i64);
-                let false_or_nil = b.ins().bor(is_false, is_nil);
-                let falsey = b.ins().band(is_atom, false_or_nil);
-                b.ins().bxor_imm_u(falsey, 1)
-            }
-            CodegenValue::AnyRef(_) => unreachable!("handled above"),
-        }
+        let atom = self.value_raw_atom(boolean);
+        self.b.ins().icmp_imm_s(IntCC::NotEqual, atom, i64::from(FALSE_ATOM_ID))
     }
 
     pub(crate) fn value_type_tag(&mut self, value: CodegenValue) -> ir::Value {
@@ -1299,7 +1267,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         match to {
             ArgRepr::ValueRef => out.push(self.proven_object_ref(binding)),
             ArgRepr::Stored => out.extend(self.value_stored_words(binding)),
-            ArgRepr::Condition => out.push(self.value_truthy(binding)),
+            ArgRepr::Condition => out.push(self.boolean_condition(binding)),
             _ => out.push(self.coerce_binding_to(binding, to)),
         }
     }

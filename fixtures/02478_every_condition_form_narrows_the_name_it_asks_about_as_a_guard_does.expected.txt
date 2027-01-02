@@ -1,0 +1,3 @@
+{2, 2, 2, 2, true, true, 2, 2, 2}
+{:bad, :bad, :bad, :bad, false, true, :bad, :bad, :bad}
+{:even, :odd, "bad argument in arithmetic expression"}

@@ -1,0 +1,4 @@
+# An `if` waits for the answer it tests, as a `case` does, before it enters
+# either branch, so a body whose `if` tests a call is analysed once more.
+derivations +25
+reads handed +209

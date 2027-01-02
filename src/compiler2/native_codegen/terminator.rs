@@ -494,12 +494,8 @@ fn emit_if<M: cranelift_module::Module>(
     match (t_b, e_b) {
         (Some(t_b), Some(e_b)) => {
             let vb = *var_env.get(&cond.0).expect("unbound if cond");
-            let truthy = if matches!(vb.repr(), ArgRepr::Condition) {
-                vb.value()
-            } else {
-                body.value_truthy(vb)
-            };
-            body.b.ins().brif(truthy, t_b, &no_args, e_b, &no_args);
+            let holds = body.boolean_condition(vb);
+            body.b.ins().brif(holds, t_b, &no_args, e_b, &no_args);
         }
         (Some(t_b), None) => {
             body.b.ins().jump(t_b, &no_args);

@@ -49,11 +49,13 @@ unchanged into the backend wrapper and its runtime type predicate. Distinct
 annotations can therefore share one physical descriptor without sharing a
 construction's semantic type; invocation target prefixes supply neither.
 
-**Truthiness** — owner `fz_truthy_ref` (`runtime/src/ir_runtime.rs`). The rule is
-"every value is true except `false` and `nil`". `fn_ctx::truthy_ref` calls
-it; the interpreter's `AnyValue::is_truthy` (`ir_interp/value.rs`) is the
-interp-side statement of the same rule. A guard does not ask it: a guard
-passes only on `true` (`pattern-matching.md`).
+**Truthiness** — owner `Lowerer::compile_truthiness_dispatch`
+(`compiler2/jobs/body.rs`). The rule is "every value is true except `false` and
+`nil`", and it is the rows of a decision: `if` and `cond` name `nil` and
+`false`, so both backends answer them by running a plan, and neither has a
+truth test of its own. What native code branches on is a boolean
+(`CodegenFn::boolean_condition`). A guard passes only on `true`
+(`pattern-matching.md`).
 
 **Equality — two questions, and the IR names both.** `TermComparator::compare`
 (`runtime/src/term.rs`) owns comparison over borrowed immutable values, Node,
@@ -227,8 +229,7 @@ of a binary stores them in `DispatchState::binary_facts`, in the block that
 dominates every later clause. A bitstring
 region does not answer yes or no: `lower_bitstring_region` returns
 `RegionOutcome::Matched`, ending in the block where every field matched with
-every miss edge leading to one `missed` block, so no boxed result crosses a join
-and no `fz_truthy_ref` decodes it. An
+every miss edge leading to one `missed` block, so no boxed result crosses a join. An
 unsigned big-endian integer field of one to seven whole bytes at a position
 known statically to be a whole byte (`BitMatchField::whole_byte_integer_width`,
 `static_bits`) lowers to `BitReadByteInt`, a load from the base plus a byte
@@ -517,14 +518,12 @@ belongs in fz once a table can be data rather than clauses (fz-5xp.68).
 
 **What does an activation return** — owner `ActivationMap::define_return`
 (`compiler2/semantic.rs`), joined monotonically within an epoch. A CLAUSED
-function's return evidence comes from observing its clauses and refining that
-observation against `FunctionContract::apply`'s answer for the row
-(`refine_call_return`). An EXTERN has no body to observe, so its return
-evidence is its `FunctionContract` applied to its own row, set directly: the
+function's return evidence is what walking its clauses observed, and nothing
+else: its `@spec`'s return is a claim no walk proved, so it never narrows the
+observation. An EXTERN has no body to observe, so its return
+evidence is its `FunctionContract` applied to its own row: the
 joined result of every clause the row overlaps
-(`AppliedFunctionContract::overlap_result`; `result` joins only the clauses that
-admitted the row) —
-never refined against an observation that does not exist (`extern_row_return`;
+(`AppliedFunctionContract::result`, read by `extern_row_return`;
 see [`specs`](specs.md)). A return without a value is stored as a `PathResult`
 that says why: `Unknown` where nobody knows it, `NeverReturns` where it is
 proven never to come. A value beside a path that is open, or from a callee that

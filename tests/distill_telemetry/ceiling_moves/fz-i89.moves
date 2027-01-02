@@ -1,0 +1,6 @@
+# A spec no longer vouches for what its function returns. `skip_ws` in
+# lib/json.fz can return a value that is not a binary, so `val`, `offset` and
+# `invalid_byte` are also compiled for such a value.
+total requests +60
+derivations +168
+reads handed -695

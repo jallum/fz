@@ -1240,7 +1240,7 @@ mod pinned_verdicts {
     /// `receive` as an opaque `any`, so the accumulator's second covariant
     /// occurrence is unreadable. Before this rule the contract answered
     /// `{:done, int}` -- read from the seed and from nothing else -- and
-    /// `refine_call_return` carved the observed `{:done, any}` down to it, so
+    /// the caller carved the observed `{:done, any}` down to it, so
     /// `Enum.reduce/3[non_empty_list(int), int, any]` published `int` with a
     /// `return_layout` of `reprs=[RawInt]`. It now publishes `any` with
     /// `reprs=[ValueRef]`. That is a real physical de-optimisation on a corpus
@@ -1809,7 +1809,7 @@ mod pinned_verdicts {
     // This is the rung whose published `{:done, []}` used to reach a fold's
     // return, and it was never this verdict that was wrong: read on its own,
     // the row says only what the argument said. What was wrong was
-    // `refine_call_return` MEETING a contract return derived from a rung whose
+    // the caller MEETING a contract return derived from a rung whose
     // reducer arrow the walk could not read into an already-observed return.
     // The partial-join rule (fz-kdt.210) marks that unreadable occurrence at
     // the fold's own row, so this row no longer needs a veto standing in for

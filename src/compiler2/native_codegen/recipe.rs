@@ -83,8 +83,7 @@ use cranelift_codegen::ir::{
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::FuncId;
 use fz_runtime::any_value::{
-    ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, ValueKind, closure_captured_field, closure_header_word,
-    lambda_size_for_count,
+    ClosureDenotationId, ValueKind, closure_captured_field, closure_header_word, lambda_size_for_count,
 };
 use fz_runtime::heap::{Heap, HeapAllocKind};
 use fz_runtime::ir_runtime::{
@@ -94,8 +93,8 @@ use fz_runtime::ir_runtime::{
     fz_op_eq_ii, fz_op_gt_bb, fz_op_gt_ff, fz_op_gt_ii, fz_op_gte_bb, fz_op_gte_ff, fz_op_gte_ii, fz_op_identical,
     fz_op_identical_ii, fz_op_lt_bb, fz_op_lt_ff, fz_op_lt_ii, fz_op_lte_bb, fz_op_lte_ff, fz_op_lte_ii, fz_op_mul_ii,
     fz_op_neg_f, fz_op_neg_i, fz_op_neq, fz_op_neq_bb, fz_op_neq_ff, fz_op_neq_ii, fz_op_not_identical,
-    fz_op_not_identical_ii, fz_op_sub_ii, fz_truthy_ref, fz_tuple_elem, fz_tuple_put, fz_tuple_size, fz_type_of,
-    fz_unbox_atom, fz_value_cmp_ref, fz_value_eq_raw_const,
+    fz_op_not_identical_ii, fz_op_sub_ii, fz_tuple_elem, fz_tuple_put, fz_tuple_size, fz_type_of, fz_unbox_atom,
+    fz_value_cmp_ref, fz_value_eq_raw_const,
 };
 
 /// What a recipe computed, in one of the three shapes.
@@ -378,7 +377,6 @@ pub(crate) const RECIPES: &[Recipe] = &[
         let kind = kind_field(b, word);
         Some(Emitted::Value(b.ins().ireduce(types::I8, kind)))
     }),
-    recipe!(fz_truthy_ref(word), |b| Some(Emitted::Condition(truthy(b, word)))),
     recipe!(fz_unbox_atom(word), |b| Some(Emitted::Value(address_value(b, word)))),
     recipe!(fz_value_eq_raw_const(word, expected_kind, raw), |b| {
         let expected = ValueKind::new(u8::try_from(constant_of(b, expected_kind)?).ok()?)?;
@@ -781,19 +779,6 @@ fn bits_from(b: &mut FunctionBuilder<'_>, word: ir::Value, bit_pos: ir::Value) -
     let header = header_word(b, word);
     let bit_len = bit_len_of_header(b, header);
     b.ins().isub(bit_len, bit_pos)
-}
-
-/// Whether a ref word is not `false` and not `nil`: every word of another kind
-/// is, and an atom is unless it is one of those two.
-fn truthy(b: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
-    let kind = kind_field(b, word);
-    let is_atom = b.ins().icmp_imm_s(IntCC::Equal, kind, i64::from(ValueKind::ATOM.tag()));
-    let id = address_value(b, word);
-    let is_false = b.ins().icmp_imm_s(IntCC::Equal, id, i64::from(FALSE_ATOM_ID));
-    let is_nil = b.ins().icmp_imm_s(IntCC::Equal, id, i64::from(NIL_ATOM_ID));
-    let falsy_id = b.ins().bor(is_false, is_nil);
-    let falsy = b.ins().band(is_atom, falsy_id);
-    b.ins().bxor_imm_u(falsy, 1)
 }
 
 /// Whether `word` is a ref of `kind` whose raw payload is `raw`. Only an atom and an integer have instructions: an atom's payload

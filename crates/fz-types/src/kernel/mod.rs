@@ -892,10 +892,10 @@ fn debug_assert_absorbed<T: Clone + PartialEq + 'static>(
         !axis::axis_is_top(cx, clauses, covers, view),
         "interned descr carries a saturated {name} axis the boundary did not collapse"
     );
-    let keep = vec![true; clauses.len()];
-    for index in 0..clauses.len() {
+    for (index, clause) in clauses.iter().enumerate() {
+        let siblings = axis::siblings_of(clauses, index, |_| true);
         debug_assert!(
-            !axis::clause_is_covered(cx, subtype, covers, clauses, &keep, index, view),
+            !axis::clause_is_covered(cx, subtype, covers, clause, &siblings, view),
             "interned descr carries a covered clause on the {name} axis"
         );
     }

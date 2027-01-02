@@ -1334,7 +1334,11 @@ fn system() -> (Types, System) {
 /// question and a set met in another order has the same spelling: 6,704.
 /// 177 of them are the containment checks of 30 recursive unions that would
 /// otherwise intern a new id (`Types::recursive_union_standing_operand`).
-const QUESTIONS_ASKED_AT_MOST: u64 = 6_704;
+/// One node of the system carries a clause with four negatives that its five
+/// siblings give back (`axis::drop_negatives_given_back`): asking costs 713
+/// questions, 672 of them one exact union containment, and the node left
+/// with one spelling saves 349 later: 7,068.
+const QUESTIONS_ASKED_AT_MOST: u64 = 7_068;
 
 #[test]
 fn a_question_answered_once_is_not_asked_again_while_its_root_is_open() {

@@ -424,19 +424,11 @@ so the intersection clamped every later call back onto the initial
 specialization: the accumulator's ascent stopped one rung short, the grown
 accumulator got no specialization and no construction member, and the values on
 that rung reached a body that never named them (fz-kdt.132 — the whole
-268-escape surface-membership census). A declared `@spec` return reaches the
-same seam through `refine_call_return`, and it only ever OFFERS one the
-calculator called a fact: a contract clause whose result names a
-partially-joined variable answers `Underconstrained` and publishes no result at
-all (see [`addressed-arrow`](addressed-arrow.md)), so the join a `[]`-seeded
-fold observes is never met with the seed's own type. `refine_observed_return`
-refuses the
-kindred narrowing on the return side only where the arrow's type is a strict
-subtype of the observed; the argument-side rule here is UNCONDITIONAL -- the
-arrow's parameters never refine an observed argument -- which is the stronger
-form the evidence-not-contract law implies, not a mirror of the return rule.
-Declared `@spec` contracts still refine the surface, in
-`apply_function_contract`, where the surface is also enforced; a declared
+268-escape surface-membership census). The RETURN follows the same law: a call
+answers with what the reached body returns, and neither the closure's arrow nor
+the callee's `@spec` narrows it ([`specs`](specs.md), "A caller reads what the body returned").
+Declared `@spec` contracts still refine the inputs, in
+`refine_function_call_surface`, where they are also enforced; a declared
 arrow's DOMAIN on a higher-order parameter no longer narrows a closure call's
 argument (only the enclosing spec's own inputs do) -- measured
 behaviour-neutral corpus-wide.
