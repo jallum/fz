@@ -281,10 +281,14 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
             plan_callable_flows(world, &input, &derived.callable_flows, &derived.demand);
         callable_target_reads.extend(requested);
         let mut input_grew = false;
-        // A callable's surfaces turn on the targets of the callables that
-        // capture it, each built after it, and on what this executable asks of
-        // itself, which only widens. So the targets settle from the last
-        // callable built to the first.
+        // Within this run, a callable's surfaces turn on the targets of the
+        // callables that capture it, each built after it, and on what this
+        // executable asks of itself, which only widens. So the targets settle
+        // from the last callable built to the first. That argument says nothing
+        // across runs. What a caller names adds surfaces, and the surface set is
+        // the construction-targets fact's key, but the body each surface enters
+        // is always that fact's answer for the set, never a body the caller
+        // names.
         for plan in plans.iter().filter(|plan| plan.hears_its_targets()) {
             let targets = plan
                 .first_class_edges
@@ -914,19 +918,6 @@ fn construction_flow_edge(
     }
 }
 
-/// The body a call already names for a callable it enters at `surface`.
-fn body_named_at<'a>(
-    types: &Types,
-    named: &'a [CallableFlowEdge],
-    surface: &CallableSurface,
-) -> Option<&'a ActivationKey> {
-    named
-        .iter()
-        .filter(|edge| edge.surface == *surface)
-        .map(|edge| &edge.resolution.activation)
-        .min_by(|left, right| left.semantic_cmp(right, types))
-}
-
 fn collect_callsite_input_sources(
     world: &World,
     executable: &ExecutableKey,
@@ -1154,8 +1145,11 @@ fn plan_callable_flows(
         let mut direct_surfaces = callable_flows.direct_surfaces(value).clone();
         direct_surfaces.extend(direct_edges.iter().map(|edge| edge.surface.clone()));
         let mut named_surfaces = callable_flows.first_class_surfaces(value).clone();
-        let named_edges = edges_of(callable_flows.first_class_targets(value));
-        named_surfaces.extend(named_edges.iter().map(|edge| edge.surface.clone()));
+        named_surfaces.extend(
+            edges_of(callable_flows.first_class_targets(value))
+                .into_iter()
+                .map(|edge| edge.surface),
+        );
         let producer_arity = world.function_arity(producer.function);
         // A call of n arguments raises at the call when the callable takes another
         // number, so such a surface never reaches this producer, nor stands
@@ -1192,18 +1186,8 @@ fn plan_callable_flows(
         }
         let mut first_class_surfaces = ground_dispatch_surfaces(types, named_surfaces);
         let capture_len = producer.captures.len();
-        // A callable entered at one surface enters the body its caller names.
-        // Which bodies several surfaces amount to is asked of them together.
-        let sole_body = match first_class_surfaces.len() {
-            1 => first_class_surfaces
-                .first()
-                .and_then(|surface| Some((surface, body_named_at(types, &named_edges, surface)?))),
-            _ => None,
-        };
         let first_class_edges = if first_class_surfaces.is_empty() {
             Vec::new()
-        } else if let Some((surface, activation)) = sole_body {
-            vec![construction_flow_edge(capture_len, surface, activation)]
         } else {
             let key = CallableConstructionTargetsKey::new(
                 types,
@@ -1219,11 +1203,7 @@ fn plan_callable_flows(
             targets
                 .unwrap_or_default()
                 .iter()
-                .map(|target| {
-                    let activation =
-                        body_named_at(types, &named_edges, &target.surface).unwrap_or(&target.resolution.activation);
-                    construction_flow_edge(capture_len, &target.surface, activation)
-                })
+                .map(|target| construction_flow_edge(capture_len, &target.surface, &target.resolution.activation))
                 .collect()
         };
         if !first_class_edges.is_empty() {

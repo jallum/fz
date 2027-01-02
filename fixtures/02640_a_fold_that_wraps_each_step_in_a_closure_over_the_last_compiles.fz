@@ -1,0 +1,15 @@
+#---
+# purpose: "a fold whose step wraps the accumulated closure in a new closure over it compiles and runs: the closure captures a closure of its own kind, and the body it enters settles"
+# oracle: self
+# oracle.stamp: e3c0faae74afd72d
+#---
+defmodule M do
+  def fold([], acc, _), do: acc
+  def fold([x | rest], acc, f), do: fold(rest, f.(x, acc), f)
+
+  def main() do
+    IO.inspect(fold([1, 2], fn x -> x end, fn x, f -> fn y -> f.(y) + x end end).(5))
+  end
+end
+
+M.main()

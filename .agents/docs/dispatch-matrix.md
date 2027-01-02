@@ -653,7 +653,12 @@ keyed, before any body exists:
 - **A callable value.** `DeriveCallableConstructionTargets(owner, value,
   surfaces)` asks it of every surface the callable is entered at, together,
   since which of them are one body turns on them all. A callable entered at one
-  surface, named by a call, enters the body that call names and asks nothing.
+  surface asks the same fact. What a caller names adds surfaces to the set the
+  fact is asked of, but the body a surface enters is always the fact's answer,
+  never one a caller names. A caller's naming moves with the demand of the body
+  it names, so a choice taken from it could undo itself: fixtures `02640` and
+  `02641` are closures that capture one of their own kind, which never settled
+  when it did.
 
 So an activation the rule refuses is never keyed, and no call, wrapper or dump
 names it.

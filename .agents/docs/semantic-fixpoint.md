@@ -727,8 +727,8 @@ its Current content, the Current exact `RuntimeDemandInput(E)`, and Current
 targets. First-class surfaces name one exact
 `CallableConstructionTargets(owner, value, surfaces)` fact, asked of every
 surface together because which of them enter one body turns on them all (see
-`dispatch-matrix.md`, "The arms of a call"). A callable entered at one surface,
-named by a call, enters the body that call names and asks for no such fact.
+`dispatch-matrix.md`, "The arms of a call"). A callable entered at one surface
+asks the same fact.
 Only a surface whose input count is the producing lambda's own arity counts: a call of n arguments
 raises at the call when the callable takes another number, so a surface of
 another arity is no flow to that producer, is never requested and never
