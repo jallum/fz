@@ -3872,7 +3872,12 @@ impl Types {
         if !left.recursive() && !right.recursive() {
             return None;
         }
-        if left.unsettled() || right.unsettled() || !cx.recursion.committing.is_empty() {
+        if left.has_open_vars()
+            || right.has_open_vars()
+            || left.unsettled()
+            || right.unsettled()
+            || !cx.recursion.committing.is_empty()
+        {
             return None;
         }
         if union.tuples == cx.descr(&a).tuples || union.tuples == cx.descr(&b).tuples {
@@ -3899,9 +3904,15 @@ impl Types {
     /// but its narrower alternative is a case split transport compiles a call
     /// path for.
     ///
+    /// This comparison applies to closed types. Substitution can change
+    /// which values an open operand contains.
+    ///
     /// The operands are asked about in id order, so two set-equal operands
     /// answer with the earlier id whichever way round the union was called.
-    fn recursive_union_standing_operand(&mut self, a: Ty, b: Ty) -> Option<Ty> {
+    fn recursive_union_standing_operand(&self, a: Ty, b: Ty) -> Option<Ty> {
+        if self.has_open_vars(&a) || self.has_open_vars(&b) {
+            return None;
+        }
         let (earlier, later) = (a.min(b), a.max(b));
         if self.is_subtype(&later, &earlier) {
             return Some(earlier);
@@ -7150,6 +7161,9 @@ mod tuple_equality_test;
 
 #[cfg(test)]
 mod types_test;
+
+#[cfg(test)]
+mod recursive_union_test;
 
 #[cfg(test)]
 #[path = "projection_test.rs"]
