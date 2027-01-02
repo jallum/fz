@@ -273,8 +273,8 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it,
         ),
         (
-            "a_process_with_no_pending_call_owns_no_region_chunk",
-            a_process_with_no_pending_call_owns_no_region_chunk,
+            "a_process_with_no_pending_call_holds_only_its_shells_own_chunk",
+            a_process_with_no_pending_call_holds_only_its_shells_own_chunk,
         ),
         (
             "each_place_a_binary_gains_a_second_holder_marks_it_shared",
@@ -3931,8 +3931,9 @@ fn main_region_figures(fixture: &FixtureCase, path: FixtureMatrixPath, label: &s
 /// the run goes across chunk boundaries on every path that builds frames.
 /// The interpreter builds none.
 fn a_deep_non_tail_recursion_returns_through_every_frame_of_its_region() {
-    let fixture =
-        FixtureCase::new("fixtures/01751_a_deep_non_tail_recursion_pops_each_resumed_frame_within_its_own_block.fz");
+    let fixture = FixtureCase::new(
+        "fixtures/01751_a_deep_non_tail_recursion_releases_each_frame_as_it_resumes_across_region_chunks.fz",
+    );
     let header = parse_header(&fixture).unwrap_or_else(|error| panic!("parse fixture header: {error}"));
     for path in [
         FixtureMatrixPath::Run,
@@ -4004,7 +4005,7 @@ fn a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it() {
 /// A process's region is the one chunk its shell brought until a frame outgrows
 /// it: a program whose calls are all in tail position never takes a chunk from
 /// the allocator, and never has a live frame.
-fn a_process_with_no_pending_call_owns_no_region_chunk() {
+fn a_process_with_no_pending_call_holds_only_its_shells_own_chunk() {
     let fixture = FixtureCase::new("fixtures/00009_no_runtime.fz");
     for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
         let figures = main_region_figures(&fixture, path, label);

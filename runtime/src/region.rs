@@ -43,8 +43,9 @@
 //! windows, never young), which is how a major collection tells a frame
 //! pointer from a heap object. The chunks return to the pool when a shell is
 //! dropped ([`Region::free_all`]), all but the first when a life ends
-//! ([`Region::retire`]) and, past the one chunk after the current one, at the
-//! end of a quantum ([`Region::trim`]). A chunk that rests in the pool keeps
+//! ([`Region::retire`]) and, past the one chunk after the current one, when
+//! the process parks, is collected or exits ([`Region::trim`]). A chunk that
+//! rests in the pool keeps
 //! its pages.
 //!
 //! The collector never moves a frame. It walks the live frames of every chunk
