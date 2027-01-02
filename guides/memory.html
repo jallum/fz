@@ -505,8 +505,8 @@ block.</p>
 
 <p>A young tip of 64 KiB or more prefers memory whose pages are already
 resident. When its own class has no idle block, it takes the smallest idle
-block of a larger class that is still warm, or else the largest smaller one,
-before it claims fresh space, whose every page would fault on first touch. A
+block of a larger class that is still warm, or else the largest smaller one
+that still holds the object the tip is taken for, before it claims fresh space, whose every page would fault on first touch. A
 tip is released at the next collection, so a larger block costs nothing that
 lasts, and a smaller one only means the young generation climbs through one
 more block, as it already does when it outgrows its tip. Old blocks (to-space,

@@ -4179,3 +4179,32 @@ fn the_two_regions_first_blocks_split_one_guess_capped_at_the_largest_block() {
         "cells never take more than the capped whole"
     );
 }
+
+/// A tip the heap climbs to holds the object it climbed for. When the next
+/// class has no idle block and only a smaller class rests warm, the smaller
+/// block is no stand-in: the object would run past its end.
+#[test]
+fn a_climb_for_an_object_takes_a_block_that_holds_it() {
+    pool_drain_for_test();
+    let warm = *SIZE_TABLE
+        .iter()
+        .find(|&&c| c >= 256 << 10)
+        .expect("a table entry of 256 KiB");
+    let next = next_block_capacity(warm);
+    let mut h = Heap::new(warm, fresh_registry());
+    assert_eq!(h.block_size, warm);
+    let idle = super::block_pool::pool_alloc(warm, super::arena::Age::Young);
+    super::block_pool::pool_free(idle, warm);
+    let _ = h.alloc(h.bytes_remaining_in_block());
+
+    let object = h.alloc(next);
+
+    assert!(
+        h.block_size >= next,
+        "the {next}-byte object went into a block of {}",
+        h.block_size
+    );
+    assert_eq!(object, h.block_start, "the object opens the block it climbed to");
+    drop(h);
+    pool_drain_for_test();
+}
