@@ -6,7 +6,10 @@
 //! type the test proved.
 
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
-use crate::dispatch_matrix::{ComparisonValue, ListRegion, PinnedValueId, Region, SubjectId};
+use crate::dispatch_matrix::pattern::unfold::{Conjunction, GuardFacts};
+use crate::dispatch_matrix::{
+    ComparisonValue, ListRegion, PinnedValueId, ProjectionKind, Region, SubjectId, SubjectSource,
+};
 use crate::ground_value::GroundValue;
 
 use super::types::{MapKey, Ty, Types};
@@ -220,6 +223,73 @@ impl Region<Ty> {
                 RegionProof::holders(types.bitstring_of_len(past))
             }
         }
+    }
+}
+
+impl GuardFacts<Ty> {
+    /// The type of exactly the arguments clause `clause` of a one-parameter
+    /// function matches. `None` when no type says it: the clause keeps a guard
+    /// expression that is no question, asks a question that passes only some
+    /// values of a type, or asks one element of a list, whose type speaks of
+    /// them all.
+    pub(crate) fn admits_exactly(&self, types: &mut Types, clause: usize) -> Option<Ty> {
+        let mut admitted = types.none();
+        for way in self.clauses.get(clause)?.matches.ways() {
+            let way = self.way_admits_exactly(types, way)?;
+            admitted = types.union(admitted, way);
+        }
+        Some(admitted)
+    }
+
+    fn way_admits_exactly(&self, types: &mut Types, way: &Conjunction<Ty>) -> Option<Ty> {
+        if !way.residual.is_empty() || way.refused.is_some() || way.partial {
+            return None;
+        }
+        let mut admitted = types.any();
+        for question in &way.questions {
+            let predicate = &question.predicate;
+            let exact = predicate.region.proves(types, None, &mut NoOperands).miss()?;
+            let argument = self.argument_holding(types, way, predicate.subject, exact)?;
+            admitted = types.intersect(admitted, argument);
+        }
+        Some(admitted)
+    }
+
+    /// The type of the arguments whose `subject` lies in `held`.
+    fn argument_holding(&self, types: &mut Types, way: &Conjunction<Ty>, subject: SubjectId, held: Ty) -> Option<Ty> {
+        let source = &self.subjects.iter().find(|known| known.id == subject)?.source;
+        let projection = match source {
+            SubjectSource::Input { ordinal: 0 } => return Some(held),
+            SubjectSource::Input { .. } => return None,
+            SubjectSource::Projection(projection) => projection,
+        };
+        let container = match &projection.kind {
+            ProjectionKind::StructField(field) => types.map(&[(MapKey::Atom(field.clone()), held)]),
+            ProjectionKind::MapValue { key } => {
+                let key = named_map_key(types, key, &mut NoOperands)?;
+                types.map(&[(key, held)])
+            }
+            ProjectionKind::TupleField(index) => {
+                let arity = way.tuple_arity_asked(projection.source)?;
+                let any = types.any();
+                let mut fields = types.repeat(any, arity as usize);
+                *fields.get_mut(*index as usize)? = held;
+                types.tuple(&fields)
+            }
+            ProjectionKind::ListHead | ProjectionKind::ListTail | ProjectionKind::BitstringField(_) => return None,
+        };
+        self.argument_holding(types, way, projection.source, container)
+    }
+}
+
+impl Conjunction<Ty> {
+    fn tuple_arity_asked(&self, tuple: SubjectId) -> Option<u32> {
+        self.questions
+            .iter()
+            .find_map(|question| match question.predicate.region {
+                Region::TupleArity(arity) if question.predicate.subject == tuple => Some(arity),
+                _ => None,
+            })
     }
 }
 

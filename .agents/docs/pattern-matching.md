@@ -728,23 +728,31 @@ expansion passes them through unchanged, so nothing waits on the definition.
 `GuardDispatch` of any other helper its clause guards call, and is then
 published into the same `guard_dispatches` slot a reified helper fills, so
 `World::guard_callee` reads either. Any other function waits on its
-`GuardDispatch` as before. The published callee is the helper whose rows hold
-each `true` clause's spec domain as a type precondition, so a guard call
-unfolds to one `Region::Type` question on the argument's subject.
+`GuardDispatch` as before. The published callee is the helper its clauses read
+as, so a guard call unfolds to the questions the clause asks: one `Region::Type`
+question for `is_integer`, the struct and each field for `%Point{x: _}`.
 
 Publishing checks the clauses against their specs, and a mismatch is a
-`spec/type-predicate-clause` error:
+`spec/type-predicate-clause` error. It points at the clause and names the type
+the clause admits beside the type its spec says. No call is at fault: the last
+spec takes `any`, so every argument is in the contract's domain, and the two
+disagree whatever the argument. The check runs when a guard or a call first
+needs the predicate; one that nothing uses is not checked:
 
 - each clause's body is the literal its spec answers;
-- each `true` clause admits exactly its spec's domain, read from the clause's
-  own patterns and guard through the same unfolding a guard call uses
-  (`GuardFacts::type_tests_on_input`), with a call to the predicate itself
-  standing for the callee the specs describe, so `when is_integer(x)` in
-  `is_integer`'s own clause holds by construction. A clause that asks anything
-  but type tests of its parameter (a residual guard expression, a literal or
-  structural pattern) admits more than a type can state and is refused;
+- each `true` clause admits exactly its spec's domain. What a clause admits is
+  the type its questions prove together (`GuardFacts::admits_exactly`, over
+  `RegionProof`), with a tuple, map or struct field's question read as a type of
+  the argument. `%Point{x: _}` admits `%Point{x: any}`; it does not admit
+  `%Point{}`, which also holds a map whose `x` was deleted. A clause no type
+  states is refused: a residual guard expression, a number literal, or one
+  element of a list, whose type speaks of them all. Fixtures `02657` and `02658`;
+- a clause may call its own predicate (`when is_integer(x)` in `is_integer`).
+  The call asks the spec's domain as far as one run-time type test can, so the
+  clause is accepted when the test asks exactly that domain and refused when it
+  asks less, as for `[integer]` (fixture `02659`);
 - the last clause (spec domain `any`, answer `false`) admits every argument:
-  its patterns and guard ask no type test of the parameter.
+  its patterns and guard ask nothing of the parameter.
 
 A function whose clauses do not have the shape is an ordinary function; no
 error names it, and its clause bodies are not compared with its specs. The

@@ -1,0 +1,18 @@
+#---
+# purpose: "A clause that takes every %Point{} does not test that x is an integer, so its spec cannot say so."
+# expect: diagnostic
+# diagnostic.code: spec/type-predicate-clause
+#---
+defmodule Point do
+  defstruct [:x]
+end
+
+@spec whole?(%Point{x: integer}) :: true
+def whole?(%Point{}), do: true
+@spec whole?(any) :: false
+def whole?(_), do: false
+
+def read(p) when whole?(p), do: p.x
+def read(_), do: :other
+
+def main(), do: dbg(read(%Point{x: :a}))

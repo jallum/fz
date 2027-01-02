@@ -30,7 +30,7 @@ use std::rc::Rc;
 use crate::ast::{Expr, Pattern, Spanned};
 use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::pattern::{
-    GuardCallee, PatternRow, PatternSubjectRef, RowTarget, guard_dispatch_from_rows,
+    GuardCallee, PatternRow, PatternSubjectRef, RowTarget, SourcePatternError, guard_dispatch_from_rows,
 };
 use crate::fast_hash::HashSet;
 use crate::function_surface::FunctionSurface;
@@ -45,7 +45,7 @@ use super::super::namespace::Namespace;
 use super::super::quoted_expander::emit_surface_read_error;
 use super::super::quoted_function::derive_function_surface;
 use super::super::source_publish::{TypeReferences, collect_type_references};
-use super::super::types::Ty;
+use super::super::types::{Ty, Types};
 use super::super::world::{BareUser, World};
 use super::dispatch::{collect_guard_calls_in_guards, resolve_guard_callee, resolve_guard_callee_checked};
 
@@ -187,15 +187,15 @@ fn publish(
     let label = format!("{}/1", surface.name);
     let domains = resolve_domains(world, tel, namespace, predicate, &surface)?;
     refuse_unanswered_bodies(tel, &surface, predicate, &label)?;
-    let callee = predicate_callee(world, tel, namespace, &surface, predicate, &domains, &label)?;
-    check_clauses(
-        world, tel, namespace, function, &surface, predicate, &domains, &callee, &label,
+    let itself = callee_the_specs_describe(world, tel, namespace, &surface, predicate, &domains, &label)?;
+    let callee = checked_callee(
+        world, tel, namespace, function, &surface, predicate, &domains, &itself, &label,
     )?;
     ExecutionContext::new(world, tel).define_guard_dispatch(function, callee);
     Ok(())
 }
 
-/// Each clause's spec domain, as a type the run-time test can ask.
+/// The type each clause's spec says it admits.
 fn resolve_domains(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
@@ -208,7 +208,7 @@ fn resolve_domains(
         let ty = world
             .resolve_type_expr(namespace, domain)
             .map_err(|error| emit_job_diagnostic(tel, error.diagnostic()))?;
-        domains.push(world.types_mut().runtime_type_test_envelope(ty));
+        domains.push(ty);
     }
     if surface.clauses.len() != predicate.clauses.len() {
         return Err(emit_job_diagnostic(
@@ -250,9 +250,10 @@ fn refuse_unanswered_bodies(
     Ok(())
 }
 
-/// The function as its specs state it: each clause admits its spec's domain,
-/// whatever its own patterns and guard say, and answers its literal.
-fn predicate_callee(
+/// What a clause that calls its own predicate reaches: each clause admits its
+/// spec's domain, as far as a run-time type test can ask it, and answers its
+/// literal.
+fn callee_the_specs_describe(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     namespace: Namespace,
@@ -269,7 +270,10 @@ fn predicate_callee(
         .map(|(body_id, ((_, answer), domain))| PatternRow {
             patterns: vec![Spanned::new(Pattern::Wildcard, surface.span)],
             preconditions: answer
-                .then(|| (PatternSubjectRef::Input(0), *domain))
+                .then(|| {
+                    let asked = world.types_mut().runtime_type_test_envelope(*domain);
+                    (PatternSubjectRef::Input(0), asked)
+                })
                 .into_iter()
                 .collect(),
             guard: None,
@@ -281,24 +285,32 @@ fn predicate_callee(
         namespace,
         guard: |_: &mut World, _: &crate::ast::CallableName, _: usize| Ok(None),
     };
-    let dispatch = guard_dispatch_from_rows(surface, rows, &mut resolver).map_err(|error| {
-        emit_job_diagnostic(
-            tel,
-            Diagnostic::error(
-                codes::SPEC_TYPE_PREDICATE_CLAUSE,
-                format!("`{label}` cannot be read as a type predicate: {error:?}"),
-                surface.span,
-            ),
-        )
-    })?;
+    let dispatch = guard_dispatch_from_rows(surface, rows, &mut resolver)
+        .map_err(|error| refuse_unreadable(tel, surface, label, &error))?;
     Ok(GuardCallee::Helper(Rc::new(dispatch)))
 }
 
-/// Each `true` clause admits what its spec names, and the last admits the
-/// rest. What a clause admits is read from its own patterns and guard, with a
-/// call to this predicate standing for the callee built from the specs.
+fn refuse_unreadable(
+    tel: &impl crate::telemetry::Telemetry,
+    surface: &FunctionSurface,
+    label: &str,
+    error: &SourcePatternError,
+) -> FatalError {
+    emit_job_diagnostic(
+        tel,
+        Diagnostic::error(
+            codes::SPEC_TYPE_PREDICATE_CLAUSE,
+            format!("`{label}` cannot be read as a type predicate: {error:?}"),
+            surface.span,
+        ),
+    )
+}
+
+/// The function as its clauses read, once each `true` clause is found to admit
+/// exactly what its spec names and the last to admit the rest. `itself` stands
+/// for a call the clauses make to this predicate.
 #[allow(clippy::too_many_arguments)]
-fn check_clauses(
+fn checked_callee(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     namespace: Namespace,
@@ -306,9 +318,9 @@ fn check_clauses(
     surface: &FunctionSurface,
     predicate: &TypePredicate,
     domains: &[Ty],
-    callee: &GuardCallee<Ty>,
+    itself: &GuardCallee<Ty>,
     label: &str,
-) -> Result<(), FatalError> {
+) -> Result<GuardCallee<Ty>, FatalError> {
     let rows = surface_pattern_rows(surface, &[]);
     let mut resolver = SourcePatternResolver {
         world,
@@ -316,40 +328,41 @@ fn check_clauses(
         guard: |world: &mut World, name: &crate::ast::CallableName, arity: usize| {
             let target = resolve_guard_callee_checked(world, namespace, name, arity);
             Ok(Some(if target == function {
-                callee.clone()
+                itself.clone()
             } else {
                 world.guard_callee(target)
             }))
         },
     };
-    let read = guard_dispatch_from_rows(surface, rows, &mut resolver);
-    let facts = read.ok().and_then(|dispatch| dispatch.facts);
+    let read = guard_dispatch_from_rows(surface, rows, &mut resolver)
+        .map_err(|error| refuse_unreadable(tel, surface, label, &error))?;
     for (index, ((_, answer), domain)) in predicate.clauses.iter().zip(domains).enumerate() {
-        let admitted = facts.as_ref().and_then(|facts| facts.type_tests_on_input(index, 0));
         let types = world.types_mut();
-        let admits = admitted.map(|tests| {
-            tests
-                .into_iter()
-                .fold(types.any(), |all, test| types.intersect(all, *test))
-        });
+        let admits = read.facts.as_ref().and_then(|facts| facts.admits_exactly(types, index));
         let wanted = if *answer { *domain } else { types.any() };
-        let matches =
-            admits.is_some_and(|admits| types.is_subtype(&admits, &wanted) && types.is_subtype(&wanted, &admits));
-        if !matches {
-            let clause = &surface.clauses[index];
-            return Err(emit_job_diagnostic(
-                tel,
-                Diagnostic::error(
-                    codes::SPEC_TYPE_PREDICATE_CLAUSE,
-                    if *answer {
-                        format!("a clause of `{label}` does not admit exactly the domain its `@spec` names")
-                    } else {
-                        format!("the last clause of `{label}` must admit every argument the clauses above leave")
-                    },
-                    clause.span,
-                ),
-            ));
+        if admits.is_some_and(|admits| types.is_equivalent(&admits, &wanted)) {
+            continue;
         }
+        let message = if *answer {
+            describe_disagreement(types, label, admits, wanted)
+        } else {
+            format!("the last clause of `{label}` must admit every argument the clauses above leave")
+        };
+        return Err(emit_job_diagnostic(
+            tel,
+            Diagnostic::error(codes::SPEC_TYPE_PREDICATE_CLAUSE, message, surface.clauses[index].span),
+        ));
     }
-    Ok(())
+    Ok(GuardCallee::Helper(Rc::new(read)))
+}
+
+fn describe_disagreement(types: &Types, label: &str, admits: Option<Ty>, specced: Ty) -> String {
+    let specced = types.display(&specced);
+    match admits {
+        Some(admits) => format!(
+            "a clause of `{label}` admits {}, but its `@spec` says {specced}",
+            types.display(&admits)
+        ),
+        None => format!("no type says what a clause of `{label}` admits, but its `@spec` says {specced}"),
+    }
 }
