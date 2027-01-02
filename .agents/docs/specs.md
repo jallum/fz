@@ -417,3 +417,19 @@ cargo test --test fixture_matrix 00605_libc_abs_arg_outside_declared_domain  # e
 cargo test --lib compiler2::contract_test::extern_row_outside_its_declared_contract_is_a_spec_violation
 cargo test --lib compiler2::contract_test::variadic_extern_violation_names_the_tail_domain_past_the_fixed_params
 ```
+
+### Proving an argument failure
+
+A separate error operation such as `unwrap({:error, reason})` can have a
+`no_return()` row of its own. A catch-all like `any + any` instead covers
+the successful inputs too. Only the latter supplies evidence for a refusal.
+The known inputs must exclude every returning row and the reached body must
+also have answered that it never returns. Another argument of type `any()`
+cannot invalidate a proof about a known argument.
+
+The refusal uses the existing per-target proof. A matching local handler
+changes a proven raise into a warning. The protected call range excludes
+the handler, else, after, and separately lowered functions. The proof reads
+the exception and reason at the reached raise, following unique
+non-returning calls. A bare rescue, a rescue naming the exception, or an
+unguarded catch matching the error and its atom reason can handle it.

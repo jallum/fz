@@ -4901,19 +4901,6 @@ fn only_a_proven_failure_warns_at_the_call_that_supplied_the_bad_argument() {
     let capture = Capture::new();
     capture.install(&tel, &["fz", "diag"]);
     let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
-        name: Some("forward.fz".into()),
-        text: r#"
-defmodule Forward do
-  def copy(subject), do: copy(subject, 1)
-  @spec copy(binary(), integer()) :: binary()
-  def copy(subject, n) when is_binary(subject) and is_integer(n) and n >= 0, do: subject
-  @spec copy(any(), any()) :: no_return()
-  def copy(_, _), raises: ArgumentError, reason: :badarg
-end
-"#
-        .into(),
-    });
     let root = compiler.submit_root(RootSubmission {
         module_name: None,
         name: "main".into(),
@@ -4928,7 +4915,7 @@ def main() do
   send(self(), :oops)
   value = receive do x -> x end
   try do
-    Forward.copy({argument})
+    :binary.copy({argument})
     8
   rescue
     ArgumentError -> 7
@@ -4936,7 +4923,7 @@ def main() do
 end
 "#
         );
-        let start = source.find("Forward.copy(").unwrap() + "Forward.copy(".len();
+        let start = source.find(":binary.copy(").unwrap() + ":binary.copy(".len();
         compiler.submit_code(CodeSubmission {
             name: Some("caller.fz".into()),
             text: source,
@@ -5006,4 +4993,82 @@ end
             .iter()
             .any(|event| diagnostic_code(event) == "type/always-raises")
     );
+}
+
+#[test]
+fn a_no_return_fallback_that_actually_returns_does_not_prove_failure() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "diag"]);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("returning.fz".into()),
+        text: r#"
+defmodule Fallback do
+  @spec choose(integer()) :: integer()
+  def choose(x) when is_integer(x), do: x
+  @spec choose(any()) :: no_return()
+  def choose(_), do: 8
+end
+def main(), do: Fallback.choose(:bad)
+"#
+        .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(8));
+    assert!(
+        !capture
+            .find(&["fz", "diag", "warning"])
+            .iter()
+            .any(|event| diagnostic_code(event) == "type/always-raises")
+    );
+}
+
+#[test]
+fn only_a_matching_local_handler_downgrades_a_proven_argument_failure() {
+    for (handler, handled) in [
+        ("rescue ArithmeticError -> 7", true),
+        ("rescue _ -> 7", true),
+        ("catch :error, :badarith -> 7", true),
+        ("rescue KeyError -> 7", false),
+        ("catch :error, :badarg -> 7", false),
+    ] {
+        let tel = ConfiguredTelemetry::new();
+        let capture = Capture::new();
+        capture.install(&tel, &["fz", "diag"]);
+        let mut compiler = Compiler2::new(tel);
+        compiler.submit_code(CodeSubmission {
+            name: Some("handler.fz".into()),
+            text: format!("def main() do\n try do\n :bad + 1\n {handler}\n end\nend"),
+        });
+        let root = compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        let result = compiler.run_root_interp(root);
+        if handled {
+            assert_eq!(result, Ok(7), "{handler}");
+            assert!(
+                capture
+                    .find(&["fz", "diag", "warning"])
+                    .iter()
+                    .any(|event| diagnostic_code(event) == "type/always-raises"),
+                "{handler}"
+            );
+        } else {
+            assert!(result.is_err(), "{handler}");
+            assert_eq!(
+                diagnostic_code(&capture.last(&["fz", "diag", "error"]).unwrap()),
+                "spec/violation",
+                "{handler}"
+            );
+        }
+    }
 }

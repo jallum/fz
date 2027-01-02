@@ -1076,8 +1076,13 @@ impl World {
 
     /// The refusals still standing, one per distinct fault in source order,
     /// with the job that first holds them.
-    fn standing_refusals(&self, root: Option<RootId>) -> Option<(Job, Vec<Diagnostic>)> {
-        let mut standing = self.proven_refusals(root);
+    fn standing_refusals(
+        &self,
+        root: Option<RootId>,
+        any: Ty,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Option<(Job, Vec<Diagnostic>)> {
+        let mut standing = self.proven_refusals(root, any, warnings);
         standing.sort_by(|(left_job, left), (right_job, right)| {
             let (left_span, right_span) = (left.primary.span, right.primary.span);
             left_span
@@ -5123,9 +5128,6 @@ impl World {
         program: Option<&super::backend_program::BackendProgram>,
     ) -> Vec<Diagnostic> {
         let mut warnings = std::mem::take(&mut self.warning_diagnostics);
-        if let Some(program) = program {
-            self.collect_failure_warnings(program, &mut warnings);
-        }
         if !self.map_warnings.is_empty() {
             self.collect_map_warnings(scope, program, &mut warnings);
         }
@@ -5729,10 +5731,20 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
     /// Reports the refusals standing now that the agenda has drained, and
     /// names the job that holds the first: the compile fails on it.
     pub(crate) fn report_standing_refusals(&mut self, scope: Option<ProductScope>) -> Option<Job> {
-        let (job, refusals) = self.world.standing_refusals(scope.and_then(|scope| match scope {
-            ProductScope::Root(root) => Some(root),
-            ProductScope::Program => None,
-        }))?;
+        let mut warnings = Vec::new();
+        let any = self.world.types_mut().any();
+        let standing = self.world.standing_refusals(
+            scope.and_then(|scope| match scope {
+                ProductScope::Root(root) => Some(root),
+                ProductScope::Program => None,
+            }),
+            any,
+            &mut warnings,
+        );
+        for warning in warnings {
+            self.world.note_warning_once(warning);
+        }
+        let (job, refusals) = standing?;
         emit_through(self.telemetry, &refusals);
         Some(job)
     }

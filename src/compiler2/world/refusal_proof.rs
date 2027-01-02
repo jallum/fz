@@ -39,7 +39,12 @@ impl World {
         held
     }
 
-    pub(super) fn proven_refusals(&self, root: Option<RootId>) -> Vec<Evidence<'_>> {
+    pub(super) fn proven_refusals(
+        &self,
+        root: Option<RootId>,
+        any: super::Ty,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Vec<Evidence<'_>> {
         if self.held_refusals.is_empty() {
             return Vec::new();
         }
@@ -84,6 +89,16 @@ impl World {
                     }
                 };
                 if let Some((job, rejections)) = rejection {
+                    if let [rejection] = rejections
+                        && summary.targets.len() == 1
+                        && site.remaining == 1
+                        && !rejection.refused.partial
+                        && let Some(child) = &target.activation
+                        && let Some(warning) = self.handled_failure(key, child, &rejection.refused.diagnostic, any)
+                    {
+                        warnings.push(warning);
+                        continue;
+                    }
                     site.remaining -= 1;
                     site.diagnostics
                         .extend(rejections.iter().map(|rejection| (*job, &rejection.refused.diagnostic)));
