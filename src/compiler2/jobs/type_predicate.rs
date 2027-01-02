@@ -268,10 +268,12 @@ fn predicate_callee(
         .enumerate()
         .map(|(body_id, ((_, answer), domain))| PatternRow {
             patterns: vec![Spanned::new(Pattern::Wildcard, surface.span)],
-            preconditions: answer
-                .then(|| (PatternSubjectRef::Input(0), *domain))
-                .into_iter()
-                .collect(),
+            preconditions: vec![
+                answer
+                    .then(|| (PatternSubjectRef::Input(0), *domain))
+                    .into_iter()
+                    .collect(),
+            ],
             guard: None,
             target: RowTarget::Body(body_id as u32),
         })

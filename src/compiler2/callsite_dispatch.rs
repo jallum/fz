@@ -181,10 +181,12 @@ fn dispatch_row(observable_inputs: &[Ty], arity: usize, columns: &[usize], body_
     patterns.resize_with(arity, || Spanned::new(Pattern::Wildcard, Span::DUMMY));
     PatternRow {
         patterns,
-        preconditions: columns
-            .iter()
-            .map(|input| (PatternSubjectRef::Input(*input as u32), observable_inputs[*input]))
-            .collect(),
+        preconditions: vec![
+            columns
+                .iter()
+                .map(|input| (PatternSubjectRef::Input(*input as u32), observable_inputs[*input]))
+                .collect(),
+        ],
         guard: None,
         target: RowTarget::Body(body_id),
     }

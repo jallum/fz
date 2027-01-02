@@ -347,7 +347,7 @@ fn source_pattern_rows_reject_unknown_input_precondition() {
         1,
         vec![PatternRow {
             patterns: vec![sp(Pattern::Wildcard)],
-            preconditions: vec![(PatternSubjectRef::Input(1), types.int())],
+            preconditions: vec![vec![(PatternSubjectRef::Input(1), types.int())]],
             guard: None,
             target: RowTarget::Body(0),
         }],

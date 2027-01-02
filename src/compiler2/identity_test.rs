@@ -95,7 +95,7 @@ fn function_surface_with_int(name: &str, value: i64) -> FunctionSurface {
             params: vec![],
             guard: None,
             body: Spanned::dummy(Expr::Int(value)),
-            specs: Vec::new(),
+            specs: Default::default(),
             span: crate::source::Span::DUMMY,
         }],
         is_macro: false,

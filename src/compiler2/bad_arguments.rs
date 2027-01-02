@@ -123,7 +123,7 @@ pub(super) fn failure_clause(failure: &DeclaredFailure, clause: &FnClause) -> Re
             .collect(),
         guard: None,
         body,
-        specs: Vec::new(),
+        specs: Default::default(),
         span,
     })
 }

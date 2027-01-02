@@ -22,8 +22,9 @@ use crate::diag::codes;
 use crate::dispatch_matrix::PinnedValueId;
 use crate::dispatch_matrix::pattern::{
     GuardCallee, GuardExtern, LastResort, PatternDispatchError, PatternDispatchPlan, PatternGuardExpr,
-    PatternPinnedInput, PatternRow, PatternSubjectRef, RowTarget, SourcePatternError, SourcePatternRows,
-    guard_dispatch_from_rows, pattern_dispatch_from_source_with_resolver,
+    PatternPinnedInput, PatternResolver, PatternRow, PatternSubjectRef, RowTarget, SourcePatternError,
+    SourcePatternRows, guard_dispatch_from_rows, pattern_dispatch_from_rows,
+    pattern_dispatch_from_source_with_resolver,
 };
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
@@ -122,14 +123,7 @@ pub(super) fn plan_entry_dispatch(
     let mut reads = vec![FactKey::FunctionDefined(function)];
     let mut waits = HashSet::default();
     collect_declared_type_requirements(world, function, &mut reads, &mut waits);
-    if surface.extern_abi.is_some() {
-        let contract = FactKey::FunctionContract(function);
-        if world.has_fact(&contract) {
-            reads.push(contract);
-        } else {
-            waits.insert(FactUse::current(contract));
-        }
-    }
+    collect_entry_contract_requirement(world, function, &mut reads, &mut waits);
     for clause in &surface.clauses {
         for pattern in &clause.params {
             super::body::collect_local_pattern_requirements(
@@ -179,6 +173,9 @@ pub(super) fn plan_entry_dispatch(
         Ok(plan) => plan,
         Err(error) => return Err(emit_entry_dispatch_error(tel, world, function, fn_span, error)),
     };
+    if let Some(diagnostic) = conflicting_spec_guard(&source_patterns, &plan, &surface, &mut resolver) {
+        return Err(emit_job_diagnostic(tel, diagnostic));
+    }
     if source_patterns.rows.len() > 1 {
         let redundant_rows = crate::dispatch_matrix::pattern::source::find_redundant_rows_with_resolver(
             &source_patterns,
@@ -213,6 +210,23 @@ pub(super) fn plan_entry_dispatch(
             .collect(),
         ..JobEffects::default()
     })
+}
+
+fn collect_entry_contract_requirement(
+    world: &World,
+    function: FunctionId,
+    reads: &mut Vec<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
+) {
+    if !world.function_declares_contract(function) {
+        return;
+    }
+    let contract = FactKey::FunctionContract(function);
+    if world.has_fact(&contract) {
+        reads.push(contract);
+    } else {
+        waits.insert(FactUse::current(contract));
+    }
 }
 
 /// The facts a function's declared types are resolved against: the type
@@ -268,15 +282,9 @@ fn collect_requirements(
     };
     reads.push(FactKey::FunctionDefined(function));
     let (source, surface) = world.function_definition(function);
-    // An extern has no clauses to reify: a guard calls it as it is, and what
-    // it needs to know is the wire its contract settles.
+    collect_entry_contract_requirement(world, function, reads, waits);
+    // An extern has no clauses to reify. Its contract settles its wire.
     if surface.extern_abi.is_some() {
-        let contract = FactKey::FunctionContract(function);
-        if world.has_fact(&contract) {
-            reads.push(contract);
-        } else {
-            waits.insert(FactUse::current(contract));
-        }
         return Ok(());
     }
     let namespace = source.namespace();
@@ -424,6 +432,8 @@ fn build_guard_dispatch(
     let namespace = source.namespace();
     let surface = surface.clone();
     stack.push(function);
+    let mut rows = super::super::dispatch::surface_pattern_rows(&surface, &[]);
+    attach_spec_guards(world, function, &surface, 0, &mut rows);
     let mut resolver = super::super::dispatch::SourcePatternResolver {
         world,
         namespace,
@@ -432,7 +442,6 @@ fn build_guard_dispatch(
             Ok(Some(build_guard_dispatch(world, callee, cache, stack)?))
         },
     };
-    let rows = super::super::dispatch::surface_pattern_rows(&surface, &[]);
     let callee = GuardCallee::Helper(Rc::new(guard_dispatch_from_rows(
         surface.as_ref(),
         rows,
@@ -477,7 +486,7 @@ fn entry_source_patterns(
                 patterns: (0..input_count)
                     .map(|_| Spanned::new(Pattern::Wildcard, surface.span))
                     .collect(),
-                preconditions: extern_entry_preconditions(world, function),
+                preconditions: vec![extern_entry_preconditions(world, function)],
                 guard: None,
                 target: RowTarget::Body(0),
             }],
@@ -486,9 +495,137 @@ fn entry_source_patterns(
     }
 
     let leading = [macro_caller_patterns, capture_patterns].concat();
-    let rows = super::super::dispatch::surface_pattern_rows(surface, &leading);
+    let mut rows = super::super::dispatch::surface_pattern_rows(surface, &leading);
+    attach_spec_guards(world, function, surface, leading.len(), &mut rows);
 
     SourcePatternRows::entry(input_count, rows, captures)
+}
+
+fn attach_spec_guards(
+    world: &mut World,
+    function: FunctionId,
+    surface: &FunctionSurface,
+    input_offset: usize,
+    rows: &mut [PatternRow<Ty>],
+) {
+    let Some((contract, types)) = world.function_contract_and_types_mut(function) else {
+        return;
+    };
+    let declared = surface.specs.iter().map(|spec| spec.item);
+    // Contract arrows preserve the source order of their declarations.
+    let domains = declared
+        .zip(&contract.arrows)
+        .map(|(item, arrow)| (item, arrow.entry_domain(types)))
+        .collect::<HashMap<_, _>>();
+    let any = types.any();
+    let scalar_kinds = [
+        types.int(),
+        types.float(),
+        types.atom(),
+        types.bitstring(),
+        types.pid(),
+        types.reference(),
+        types.empty_list(),
+    ];
+    let scalar = scalar_kinds
+        .into_iter()
+        .reduce(|left, right| types.union(left, right))
+        .unwrap();
+    let whole_kinds = [types.map_top(), types.tuple_top(), types.fun_top(), types.any_list()];
+    for (clause, row) in surface.clauses.iter().zip(rows) {
+        row.preconditions = clause
+            .specs
+            .iter()
+            .map(|spec| {
+                domains[&spec.item]
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    // Prototype only the types these runtime questions check
+                    // exactly. A shallow list or map observation does not
+                    // earn the declared element or field types.
+                    .filter(|(_, ty)| *ty != any && (types.is_subtype(ty, &scalar) || whole_kinds.contains(ty)))
+                    .map(|(index, ty)| (PatternSubjectRef::Input((input_offset + index) as u32), ty))
+                    .collect()
+            })
+            .collect();
+    }
+}
+
+fn conflicting_spec_guard<F>(
+    patterns: &SourcePatternRows<Ty>,
+    plan: &PatternDispatchPlan<Ty>,
+    surface: &FunctionSurface,
+    resolver: &mut super::super::dispatch::SourcePatternResolver<'_, F>,
+) -> Option<Diagnostic>
+where
+    F: FnMut(&mut World, &CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError>,
+{
+    let reached = resolver.reachable_bodies(plan);
+    for (clause, row) in surface.clauses.iter().zip(&patterns.rows) {
+        let (Some(body), [spec]) = (row.body(), clause.specs.as_ref()) else {
+            continue;
+        };
+        let [checks] = row.preconditions.as_slice() else {
+            continue;
+        };
+        let [(PatternSubjectRef::Input(input), required)] = checks.as_slice() else {
+            continue;
+        };
+        if reached.contains(&body) {
+            continue;
+        }
+        let parameter = *input as usize - (patterns.input_count - surface.arity());
+        let reachable_alone =
+            |row: &PatternRow<Ty>, resolver: &mut super::super::dispatch::SourcePatternResolver<'_, F>| {
+                pattern_dispatch_from_rows(
+                    patterns.input_count,
+                    &patterns.prematch,
+                    None,
+                    [row].into_iter(),
+                    resolver,
+                )
+                .ok()
+                .map(|plan| resolver.reachable_bodies(&plan).contains(&body))
+            };
+        if reachable_alone(row, resolver) != Some(false) {
+            continue;
+        }
+        let mut without_spec = row.clone();
+        without_spec.preconditions.clear();
+        if reachable_alone(&without_spec, resolver) != Some(true) {
+            continue;
+        }
+        let tokens = &spec.param_body_tokens[parameter].0;
+        let first = tokens.first()?.span;
+        let spec_span = first.merge(tokens.last()?.span);
+        let mut without_guard = row.clone();
+        without_guard.guard = None;
+        let (span, condition) = match &clause.guard {
+            Some(guard) if reachable_alone(&without_guard, resolver) == Some(true) => (guard.span, "guard"),
+            _ => (clause.params[parameter].span, "pattern"),
+        };
+        let ty = resolver.world.types().display(required);
+        return Some(
+            Diagnostic::error(
+                codes::SPEC_GUARD_CONFLICT,
+                format!("this clause of `{}/{}` can never match", surface.name, surface.arity()),
+                span,
+            )
+            .with_label(format!("this {condition} excludes every value of type `{ty}`"))
+            .with_secondary(
+                spec_span,
+                format!("the spec requires argument {} to be `{ty}`", parameter + 1),
+            )
+            .with_help(format!(
+                "if the spec expresses your intent, let the {condition} accept `{ty}`"
+            ))
+            .with_help(format!(
+                "if the {condition} expresses your intent, update the spec to describe the input and return types"
+            )),
+        );
+    }
+    None
 }
 
 /// An extern is a function with one typed clause: a call whose argument is

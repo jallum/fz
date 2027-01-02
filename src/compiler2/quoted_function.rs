@@ -147,8 +147,9 @@ pub(crate) fn derive_function_surface(
     let mut specs = Vec::new();
     let mut spec_spans = Vec::new();
     let mut forms = Vec::new();
-    let mut clause_specs: Vec<Vec<SpecDecl>> = Vec::new();
+    let mut clause_specs = Vec::new();
     let mut pending_specs = Vec::new();
+    let mut active_specs = std::sync::Arc::<[SpecDecl]>::default();
     for (index, item) in root.cursor().list_iter().enumerate() {
         let item = item?;
         let node = expect_ast_node(&item, "grouped function item", sources)?;
@@ -161,7 +162,10 @@ pub(crate) fn derive_function_surface(
             specs.push(spec);
         } else {
             forms.push(item);
-            clause_specs.push(std::mem::take(&mut pending_specs));
+            if !pending_specs.is_empty() {
+                active_specs = std::mem::take(&mut pending_specs).into();
+            }
+            clause_specs.push(active_specs.clone());
         }
     }
 
@@ -404,7 +408,7 @@ fn decode_function_clause(
             params,
             guard,
             body,
-            specs: Vec::new(),
+            specs: Default::default(),
             span,
         },
         name_span,

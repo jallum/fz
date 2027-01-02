@@ -15,8 +15,9 @@ pub(crate) type PatternBodyId = u32;
 pub(crate) struct PatternRow<TypeHandle> {
     /// Column patterns. `patterns.len()` must equal `SourcePatternRows::input_count`.
     pub(crate) patterns: Vec<Spanned<Pattern>>,
-    /// `@spec` annotation tests evaluated at leaf-resolution time, before the guard.
-    pub(crate) preconditions: Vec<(PatternSubjectRef, TypeHandle)>,
+    /// Alternate sets of entry tests. Each set is a conjunction over the
+    /// whole argument row. No sets means entry adds no tests.
+    pub(crate) preconditions: Vec<Vec<(PatternSubjectRef, TypeHandle)>>,
     pub(crate) guard: Option<Spanned<Expr>>,
     pub(crate) target: RowTarget,
 }

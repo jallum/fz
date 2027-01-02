@@ -65,7 +65,7 @@ fn clause(arity: usize, guard: Option<Expr>, body: Expr) -> FnClause {
         params: params(arity),
         guard: guard.map(sp),
         body: sp(body),
-        specs: Vec::new(),
+        specs: Default::default(),
         span: crate::source::Span::DUMMY,
     }
 }
@@ -73,10 +73,12 @@ fn clause(arity: usize, guard: Option<Expr>, body: Expr) -> FnClause {
 fn row(arity: usize, annotated: &[(u32, Ty)], body_id: PatternBodyId) -> PatternRow<Ty> {
     PatternRow {
         patterns: params(arity),
-        preconditions: annotated
-            .iter()
-            .map(|(index, ty)| (PatternSubjectRef::Input(*index), *ty))
-            .collect(),
+        preconditions: vec![
+            annotated
+                .iter()
+                .map(|(index, ty)| (PatternSubjectRef::Input(*index), *ty))
+                .collect(),
+        ],
         guard: None,
         target: RowTarget::Body(body_id),
     }
@@ -249,7 +251,7 @@ impl Helpers {
     fn plan(&self, patterns: Vec<Pattern>, preconditions: Vec<(PatternSubjectRef, Ty)>, guard: Expr) -> Plan {
         let row = PatternRow {
             patterns: patterns.into_iter().map(sp).collect(),
-            preconditions,
+            preconditions: vec![preconditions],
             guard: Some(sp(guard)),
             target: RowTarget::Body(0),
         };
@@ -314,7 +316,7 @@ fn a_guard_that_is_a_type_predicate_builds_the_row_a_typed_parameter_builds() {
     let guarded = guard_over_x(&helpers, call("is_int", vec![var("x")]));
     let typed = helpers.plan_of_row(PatternRow {
         patterns: vec![sp(x())],
-        preconditions: vec![(PatternSubjectRef::Input(0), helpers.int)],
+        preconditions: vec![vec![(PatternSubjectRef::Input(0), helpers.int)]],
         guard: None,
         target: RowTarget::Body(0),
     });

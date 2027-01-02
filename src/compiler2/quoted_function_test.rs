@@ -1137,6 +1137,32 @@ fn a_spec_above_a_clause_is_that_clauses_spec_and_stays_in_the_functions_set() {
 }
 
 #[test]
+fn successive_clauses_inherit_their_groups_specs_until_the_next_declaration() {
+    let source = r#"
+def scale(:auto), do: 1.0
+@spec scale(integer()) :: float()
+def scale(0), do: 0.0
+def scale(n) when is_integer(n), do: n * 1.5
+@spec scale(float()) :: float()
+def scale(n) when is_float(n), do: n
+def scale(_), do: 0.0
+"#;
+    let (root, sources) = grouped_function_root("scale.fz", source);
+    let surface = derive_function_surface(&root, &sources).expect("derive function surface");
+    let [before, zero, integer, float, fallback] = surface.clauses.as_slice() else {
+        panic!("all five clauses belong to scale/1");
+    };
+
+    assert!(before.specs.is_empty(), "a later spec does not attach backwards");
+    assert_eq!(zero.specs.len(), 1);
+    assert_eq!(integer.specs, zero.specs);
+    assert_eq!(float.specs.len(), 1);
+    assert_ne!(float.specs, zero.specs);
+    assert_eq!(fallback.specs, float.specs);
+    assert_eq!(surface.specs.len(), 2, "each spec is declared once");
+}
+
+#[test]
 fn overloaded_specs_above_one_clause_all_belong_to_it() {
     let source = "@spec twice(integer) :: integer\n@spec twice(float) :: float\ndef twice(x), do: x * 2\n";
     let (root, sources) = grouped_function_root("twice.fz", source);

@@ -273,6 +273,18 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
         }
     }
 
+    pub(crate) fn after_alternatives(&self, prefixes: &[Vec<RegionQuestion<TypeHandle>>]) -> Self {
+        if let [only] = prefixes {
+            return self.after(only);
+        }
+        Self::normalized(
+            prefixes
+                .iter()
+                .flat_map(|prefix| self.ways.iter().map(|way| way.after(prefix)))
+                .collect(),
+        )
+    }
+
     /// Both hold: each way of this one with each way of the other. A way that
     /// is refused already is not added to, as `and` stops at the first false.
     /// `None` when the product is longer than a plan keeps.
