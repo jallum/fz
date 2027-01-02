@@ -191,7 +191,6 @@ pub struct Process {
     /// quantum is unwinding to its entry; `run_quantum` resumes it before the
     /// quantum ends.
     pub delivered: Option<ClosureRef>,
-
 }
 }
 
