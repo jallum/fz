@@ -3877,20 +3877,15 @@ fn compiler2_struct_type_expression_waits_for_struct_defined_and_resolves_precis
 
 #[test]
 fn compiler2_struct_spec_type_diagnoses_unknown_field_instead_of_dropping_it() {
-    // The `@spec` consumer reaches the SAME shared `TypeExpr::StructRecord`
-    // arm as `@type`, but through `derive_function_contract`
-    // (`resolve_spec_decl`) rather than `derive_type_def`. Before this slice
-    // wired the function type-position walk, that arm silently dropped an
-    // unknown field for `@spec`/guard (the schema-order read never re-included
-    // it) and resolved -- worse than the old scan, which was available
-    // earlier. This proves the obligation is now recorded for the function's
-    // type positions too, so an unknown field is diagnosed at the spec's span,
-    // not dropped. Non-vacuous: on the pre-fix code this drive Resolved.
+    // A `@spec` reads its types through `derive_function_contract`, a `@type`
+    // through `derive_type_def`. Both must report a field the struct does not
+    // have. A compile asks for every contract when it checks the submission's
+    // declarations, so that check is what this drives.
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
     let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
+    let source = compiler.submit_code(CodeSubmission {
         name: Some("struct_spec_unknown_field.fz".to_string()),
         text: concat!(
             "defmodule Point do\n",
@@ -3904,12 +3899,7 @@ fn compiler2_struct_spec_type_diagnoses_unknown_field_instead_of_dropping_it() {
         )
         .to_string(),
     });
-    compiler.submit_root(RootSubmission {
-        module_name: Some("M".to_string()),
-        name: "run".to_string(),
-        arity: 1,
-        need: ExecutableNeed::Value,
-    });
+    compiler.demand(Job::CheckDeclarations(source));
     assert!(
         matches!(compiler.drive(), DriveOutcome::Fatal { .. }),
         "an unknown struct field named in an @spec should diagnose rather than silently drop",

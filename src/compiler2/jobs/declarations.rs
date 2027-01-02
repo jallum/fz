@@ -87,7 +87,7 @@ fn declarations(world: &World, owner: SourceOwner) -> Vec<FactKey> {
         .functions
         .iter()
         .filter(|function| {
-            world.function_declares_contract(**function) && world.protocol_callback(**function).is_none()
+            world.function_source_declares_contract(**function) && world.protocol_callback(**function).is_none()
         })
         .map(|function| FactKey::FunctionContract(*function));
     let types = declared.types.iter().map(|name| FactKey::TypeDefined(name.clone()));

@@ -39,7 +39,11 @@ pub(super) fn derive_function_contract(
         return Ok(world.wait_for_function_definition(function));
     };
     if !world.function_declares_contract(function) {
-        return Ok(JobEffects::default());
+        // The definition read here may precede an edit that adds a spec.
+        return Ok(JobEffects {
+            reads: current_uses([FactKey::FunctionDefined(function)]),
+            ..JobEffects::default()
+        });
     }
 
     let (source, surface) = world.function_definition(function);

@@ -64,21 +64,12 @@
 //! The coarseness runs the other way too: an unreadable node marks every
 //! covariant variable beneath it, including one another position already
 //! determined (pinned as `an_uninhabited_arrow_clause_still_marks`). That costs
-//! precision, never soundness, and it is measured free — see
-//! [`Types::result_variables_are_determined`].
+//! precision, never soundness.
 //!
 //! A variable the walk observed NOWHERE is a different case and stays a fact:
 //! it never enters `Sigma`, `close_bounds` fills it from its DECLARED bound,
 //! and a declaration is not a partial observation. `@spec f(integer) :: a when
 //! a: binary` is `Known binary`.
-//!
-//! One interaction to hold in view. `FunctionContract::apply` unions the
-//! results of a contract's `Known` clauses and drops an `Underconstrained`
-//! clause's, so a clause moving `Known -> Underconstrained` REMOVES a term from
-//! a multi-clause contract's published result, which `refine_call_return` then
-//! meets into the observed return. That is fz-kdt.190's half-(a) mechanism; on
-//! the corpus it does not fire — no contract loses a term and no new narrowing
-//! of a published return appears anywhere.
 //!
 //! POLARITY (fz-kdt.184). Passing argument `W` where pattern `P` is declared
 //! asserts `W ⊆ σ(P)`. Covariant slots (list element, tuple field, map field,
@@ -386,13 +377,9 @@ impl Types {
     ///
     /// The marking behind `undetermined` is per-NODE, so it is coarse: an
     /// unreadable node names every covariant variable beneath it, including
-    /// one another position already determined. Keep it that way. Measured
-    /// over the 605-fixture corpus at fz-kdt.210, the coarseness costs 1189
-    /// `Known` verdicts, and at the consumer that reads them
-    /// (`refine_call_return`) 447 become ABSENT and 817 become NOOP: they were
-    /// doing nothing. The 4 that were doing something were the 4 that narrowed
-    /// a published return to its seed's own type -- this defect. Per-occurrence
-    /// marking would buy back verdicts that reach no artifact.
+    /// one another position already determined. A result answers only for an
+    /// extern, which has no body to ask; a verdict that is not `Known` leaves
+    /// that extern's return unknown.
     fn result_variables_are_determined(
         &mut self,
         result: &Ty,
