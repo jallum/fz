@@ -685,19 +685,22 @@ fn same_call_target(left: &CallTargetSummary, right: &CallTargetSummary) -> bool
     left.callee == right.callee && left.activation == right.activation
 }
 
-fn merge_callsite_input_vec(types: &mut Types, current: &mut Vec<Ty>, observed: &[Ty]) {
-    if current.len() < observed.len() {
-        current.resize_with(observed.len(), || types.any());
-    }
-    for (slot, next_ty) in observed.iter().copied().enumerate() {
-        if current[slot] == next_ty {
+/// Joins what two records of one call target say of its inputs, input by input.
+fn merge_callsite_input_vec(types: &mut Types, current: &mut [Ty], observed: &[Ty]) {
+    assert_eq!(
+        current.len(),
+        observed.len(),
+        "two records of one call target name the same inputs"
+    );
+    for (current, &observed) in current.iter_mut().zip(observed) {
+        if *current == observed {
             continue;
         }
-        if types.is_equivalent(&current[slot], &next_ty) {
-            current[slot] = next_ty;
+        *current = if types.is_equivalent(current, &observed) {
+            observed
         } else {
-            current[slot] = types.union(current[slot], next_ty);
-        }
+            types.union(*current, observed)
+        };
     }
 }
 
