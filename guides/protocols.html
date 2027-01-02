@@ -65,10 +65,23 @@ implementation with the required arity. A missing one warns under
 <code>protocol/missing-callback</code>, naming the arity the implementation
 defines instead when the callback exists at one — the same warning Elixir's
 behaviour checker gives a <code>@behaviour</code> that skips a callback.
-Duplicate implementations for the same protocol and target are errors.
-Callback functions are compiled under the protocol's implementation
+A second implementation of the same protocol for the same target replaces the
+first, and the compiler warns. Callback functions are compiled under the protocol's implementation
 namespace, such as <code>Sized.List.count/1</code>, so they do not replace
 ordinary functions on <code>List</code>.</p>
+
+<p>An implementation is a module, so its body may hold whatever a module's may:
+attributes, aliases, private helpers, macros. Two attributes are already set in
+it: <code>@protocol</code> and <code>@for</code>, the modules it connects.</p>
+
+<pre><span class="kw">defimpl</span> <span class="ty">Sized</span>, <span class="kw">for:</span> <span class="ty">Integer</span> <span class="kw">do</span>
+  @limit <span class="num">100</span>
+  <span class="kw">def</span> <span class="fn">count</span>(n) <span class="kw">when</span> n &lt; @limit, <span class="kw">do:</span> {:ok, n}
+  <span class="kw">def</span> <span class="fn">count</span>(_), <span class="kw">do:</span> {:error, {@for, :over, @limit}}
+<span class="kw">end</span>
+
+<span class="ty">Sized</span>.<span class="fn">count</span>(<span class="num">7</span>)    <span class="com"># {:ok, 7}</span>
+<span class="ty">Sized</span>.<span class="fn">count</span>(<span class="num">700</span>)  <span class="com"># {:error, {Integer, :over, 100}}</span></pre>
 
 <h2 id="domain">4. <code>Protocol.t(...)</code> specs</h2>
 

@@ -1,0 +1,6 @@
+defining Describe.List
+:zero
+{:number, 7, Describe, Integer, Describe.Integer}
+{"AB", "AB"}
+{:atom, "yes"}
+{:list, [1, 2]}

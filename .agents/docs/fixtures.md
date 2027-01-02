@@ -193,6 +193,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02590-02599` | Remediation (fz-xfu.24) |
 | `02600-02609` | fz-mue.177 (spawn monitor and link callback parity) |
 | `02610-02619` | fz-ub4.15 (bitstring integer match range) |
+| `02620-02639` | Bugs and Cleanup (the `02570-02589` block is full) |
 
 
 ### Routing and ordering
