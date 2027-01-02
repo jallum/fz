@@ -376,11 +376,12 @@ empty observation.
 ### Temp paths
 
 Every integration-test target takes its temp paths from `tests/support`:
-`ScratchPath::new(prefix, suffix)` is a path under the temp dir named by prefix,
-pid and a per-process counter, and dropping it removes the file, the directory
-tree and the `<path>.o` a link leaves beside its output. A test that panics or
-returns early therefore leaves nothing for a recycled pid to collide with. The
-path starts from the physical temp dir, so a test may compare it with the name
+`ScratchPath::new(name, suffix)` is the path `<name><suffix>` in a directory of
+its own. The system picks a free name as it makes that directory (`mkdtemp`),
+so what a killed run left behind never collides with it.
+Dropping it removes that directory and all it holds, including the `<path>.o` a
+link leaves beside its output, however the test ends. The path starts from the
+physical temp dir, so a test may compare it with the name
 fz shows for a source, which has every `..` resolved (`absolute_path`,
 `src/compiler2/cli.rs`). CI
 gives the test run a `TMPDIR` of its own and runs

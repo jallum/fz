@@ -4,12 +4,14 @@
 //! runs on each door (`run`, `interp` and a built binary), and `--log-telemetry`
 //! says what class of ending each process had.
 
-use std::fs::{read_to_string, remove_file};
-use std::path::PathBuf;
+use std::fs::read_to_string;
+use std::path::Path;
 
 #[path = "support/every_door.rs"]
 mod every_door;
-use every_door::{on_every_door, unique_temp_path};
+mod support;
+use every_door::on_every_door;
+use support::ScratchPath;
 
 /// A program whose main waits for a spawned process that runs `body` to end,
 /// then carries on.
@@ -115,8 +117,8 @@ fn the_exit_event_names_the_class_of_every_ending_and_the_status_follows_the_rea
     ];
     for (body, status, class) in cases {
         let logs = [
-            unique_temp_path("fz2_process_exit_run", ".jsonl"),
-            unique_temp_path("fz2_process_exit_interp", ".jsonl"),
+            ScratchPath::new("fz2_process_exit_run", ".jsonl"),
+            ScratchPath::new("fz2_process_exit_interp", ".jsonl"),
         ];
         for (door, out) in on_every_door(&main_runs(body), Some(&logs)) {
             assert_eq!(
@@ -128,17 +130,15 @@ fn the_exit_event_names_the_class_of_every_ending_and_the_status_follows_the_rea
         }
         for (door, log) in ["run", "interp"].into_iter().zip(&logs) {
             assert_eq!(exit_classes(log), vec![(0, class.to_string())], "{door} main {body}");
-            let _ = remove_file(log);
         }
     }
     let thrown = [
-        unique_temp_path("fz2_process_exit_run", ".jsonl"),
-        unique_temp_path("fz2_process_exit_interp", ".jsonl"),
+        ScratchPath::new("fz2_process_exit_run", ".jsonl"),
+        ScratchPath::new("fz2_process_exit_interp", ".jsonl"),
     ];
     on_every_door(&main_runs("throw(:ball)"), Some(&thrown));
     for log in &thrown {
         assert_eq!(exit_classes(log), vec![(0, "throw".to_string())], "main throw");
-        let _ = remove_file(log);
     }
 }
 
@@ -156,8 +156,8 @@ fn a_spawned_process_exit_event_names_its_own_class() {
     ];
     for (body, class) in cases {
         let logs = [
-            unique_temp_path("fz2_process_exit_run", ".jsonl"),
-            unique_temp_path("fz2_process_exit_interp", ".jsonl"),
+            ScratchPath::new("fz2_process_exit_run", ".jsonl"),
+            ScratchPath::new("fz2_process_exit_interp", ".jsonl"),
         ];
         on_every_door(&spawned(body), Some(&logs));
         for (door, log) in ["run", "interp"].into_iter().zip(&logs) {
@@ -173,14 +173,13 @@ fn a_spawned_process_exit_event_names_its_own_class() {
                 "{door} spawned {body}: main goes on"
             );
             assert_eq!(classes[1].1, class, "{door} spawned {body}");
-            let _ = remove_file(log);
         }
     }
 }
 
 /// `(pid index, class)` for each `process_exited` event in the log, by pid;
 /// the index counts from the main process, so main is 0 and the first child 1.
-fn exit_classes(log: &PathBuf) -> Vec<(u64, String)> {
+fn exit_classes(log: &Path) -> Vec<(u64, String)> {
     let text = read_to_string(log).unwrap_or_else(|error| panic!("read {}: {error}", log.display()));
     let mut exits = Vec::new();
     for line in text.lines().filter(|line| line.contains("\"process_exited\"")) {
@@ -250,8 +249,8 @@ fn the_handler_that_words_an_uncaught_error_survives_collections_in_a_spawned_pr
                      def message(error), do: \"big \" <> Integer.to_string(length(Enum.to_list(1..error.count)))\nend\n";
     let source = format!("{exception}{}", spawned("raise BigError, count: 200000"));
     let logs = [
-        unique_temp_path("fz2_process_exit_run", ".jsonl"),
-        unique_temp_path("fz2_process_exit_interp", ".jsonl"),
+        ScratchPath::new("fz2_process_exit_run", ".jsonl"),
+        ScratchPath::new("fz2_process_exit_interp", ".jsonl"),
     ];
     for (door, out) in on_every_door(&source, Some(&logs)) {
         let stderr = text(&out.stderr);
@@ -259,7 +258,7 @@ fn the_handler_that_words_an_uncaught_error_survives_collections_in_a_spawned_pr
         assert_eq!(text(&out.stdout), ":parent_continues\n", "{door}");
         assert!(stderr.ends_with("** (BigError) big 200000\n"), "{door}: {stderr:?}");
     }
-    let collections = |log: &PathBuf| {
+    let collections = |log: &Path| {
         read_to_string(log)
             .expect("telemetry log")
             .lines()
@@ -270,7 +269,4 @@ fn the_handler_that_words_an_uncaught_error_survives_collections_in_a_spawned_pr
         collections(&logs[0]) > 0,
         "the compiled door collected while the handler ran"
     );
-    for log in &logs {
-        let _ = remove_file(log);
-    }
 }
