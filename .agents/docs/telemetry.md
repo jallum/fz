@@ -324,6 +324,18 @@ and `ExecutionContext` drains the queue with `World::take_clash_folds`. A
 fixture asserts the count as `# assert.metric.type.clash_folded: N`. A run that
 folds nothing dispatches nothing.
 
+`[fz, compiler2, input_demand, derived]` is public. It fires from
+`jobs::keying::derive_input_demand` each time a function's `InputDemand` is
+derived, before the fact is defined. `metadata.function.function_id` names the
+function, and `metadata.demand` carries the three axes (see [the input
+demand](type-specialization.md#demand-is-transitive-and-that-is-what-a-key-must-name)):
+`local_dispatch`, `forwarded_dispatch` and `returned`, each one entry per
+semantic input. An entry is `"ignore"`, `"class"` or `"whole"`, or an object
+naming the descent: `{"tuple_fields": {"<index>": ...}}`, `{"list_shape": ...}`,
+`{"list_cells": ...}` or `{"map_values": ...}` (`write_dispatch_demand`,
+`jsonl.rs`). It says why two calls of one function are keyed as two activations
+or as one: a slot the demand keeps is a slot the key keeps.
+
 `[fz, compiler2, work_graph, applied]` is public. Every
 `ExecutionContext::complete_job` call routes through `emit_job_completion`
 (`drive.rs`), carrying the raw `JobCompletion` under
