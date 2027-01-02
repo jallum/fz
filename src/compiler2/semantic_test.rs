@@ -770,6 +770,30 @@ mod tests {
         );
     }
 
+    /// What a call target takes is fixed by the target, so its records differ
+    /// only in the types they saw, never in how many inputs they list.
+    #[test]
+    fn two_records_of_one_call_target_join_input_by_input() {
+        let mut world = World::new();
+        let types = world.types_mut();
+        let (int, atom) = (types.int(), types.atom());
+        let mut inputs = vec![int, int];
+
+        merge_callsite_input_vec(types, &mut inputs, &[int, atom]);
+
+        assert_eq!(inputs, [int, types.union(int, atom)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "two records of one call target name the same inputs")]
+    fn a_record_that_lists_another_number_of_inputs_is_a_fault() {
+        let mut world = World::new();
+        let types = world.types_mut();
+        let int = types.int();
+
+        merge_callsite_input_vec(types, &mut [int], &[int, int]);
+    }
+
     fn resolved_surface(tys: &[Ty], types: &mut Types) -> CallableDemand {
         CallableDemand::unnamed(tys.to_vec(), types)
     }
