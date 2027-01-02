@@ -2604,3 +2604,58 @@ fn successive_walks_keep_every_site_they_reached_on_these_programs() {
         );
     }
 }
+
+/// A function's return is the union of what its clauses give, and each clause's
+/// own answer stands beside it. `val(n)` over a value of any type answers `int`
+/// from its guarded clause and `[7]` from the other, though its union is both.
+#[test]
+fn each_reachable_clause_answers_its_own_return_beside_the_union() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(
+        Some("clause_returns.fz".to_string()),
+        "def val(n) when is_integer(n) and n > 0, do: n\n\
+         def val(_), do: [7]\n\
+         def main() do\n  send(self(), 5)\n  n = receive do\n    term -> term\n  end\n  val(n)\nend\n"
+            .to_string(),
+    );
+    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let starts = JobStarts::install(&tel);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Resolved
+    ));
+    let val = world.reference_function(ModuleId::GLOBAL, "val", 1);
+    let activations = starts.activations(val);
+    assert_eq!(activations.len(), 1, "val/1 is called with one row");
+    let activation = activations.into_iter().next().expect("one activation");
+    let int = world.types_mut().int();
+    let list = world.types_mut().non_empty_list(int);
+    let answered = world.clause_returns(&activation);
+    let shown = |world: &World, answers: &[(u32, PathResult)]| {
+        answers
+            .iter()
+            .map(|(body, answer)| match answer.value_so_far() {
+                Some(ty) => format!("{body}: {}", world.types().display(&ty)),
+                None => format!("{body}: {answer:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        answered.iter().map(|(body, _)| *body).collect::<Vec<_>>(),
+        [0, 1],
+        "both clauses are reachable: {:?}",
+        shown(&world, &answered)
+    );
+    let value = |answer: PathResult| answer.value_so_far().expect("a clause that answers");
+    assert!(
+        world.types().is_equivalent(&value(answered[0].1), &int),
+        "the guarded clause gives the int it was handed: {:?}",
+        shown(&world, &answered)
+    );
+    assert!(
+        world.types().is_subtype(&value(answered[1].1), &list),
+        "the other clause gives only its list: {:?}",
+        shown(&world, &answered)
+    );
+}

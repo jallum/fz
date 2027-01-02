@@ -1,0 +1,24 @@
+#---
+# purpose: "tag(n) and val(n) are decided by the same guard on n, so use2 receives (:int, an int) or (:list, a list), never :int with a list: the int clause's extern call accepts its argument"
+#---
+extern "C" defp libc::abs(c_int) :: c_int
+defmodule Main do
+  def tag(n) when is_integer(n) and n > 0, do: :int
+  def tag(_), do: :list
+
+  def val(n) when is_integer(n) and n > 0, do: n
+  def val(_), do: [7]
+
+  def use2(:int, v), do: libc::abs(v)
+  def use2(:list, [v]), do: v
+
+  def main() do
+    send(self(), 5)
+    n = receive do
+      term -> term
+    end
+    IO.inspect(use2(tag(n), val(n)))
+  end
+end
+
+Main.main()

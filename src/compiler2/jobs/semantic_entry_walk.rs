@@ -25,6 +25,7 @@ impl EntryScope {
                 int_constants: BTreeMap::new(),
                 entered: BTreeMap::new(),
                 row,
+                facts: Vec::new(),
             })
         } else {
             Self::Projected(ProjectedScope {
@@ -59,6 +60,48 @@ impl std::ops::DerefMut for EntryScope {
 }
 
 type Incoming = (ControlEntryId, EntryScope);
+
+fn arg_values(args: &[CallArg]) -> Vec<ValueId> {
+    args.iter().map(|arg| arg.value).collect()
+}
+
+/// The functions called directly from `from` on, each with the arguments it
+/// is passed, that are passed one of `values` again.
+fn later_calls<'e>(
+    entries: &'e [LoweredEntry],
+    from: ControlEntryId,
+    values: &[ValueId],
+) -> Vec<(FunctionId, &'e [CallArg])> {
+    let mut seen = HashSet::default();
+    let mut pending = vec![from];
+    let mut calls = Vec::new();
+    while let Some(entry) = pending.pop() {
+        if !seen.insert(entry) {
+            continue;
+        }
+        let tail = &entries[entry.as_u32() as usize].tail;
+        match tail {
+            LoweredTail::DirectCall { callee, args, dest, .. } => {
+                if let DirectCallee::Function(function) = callee
+                    && args.iter().any(|arg| values.contains(&arg.value))
+                {
+                    calls.push((*function, args.as_slice()));
+                }
+                pending.extend(delivered_to(dest));
+            }
+            LoweredTail::Value { dest, .. } | LoweredTail::ClosureCall { dest, .. } => pending.extend(delivered_to(dest)),
+            _ => pending.extend((0..).map_while(|index| tail.branch(index))),
+        }
+    }
+    calls
+}
+
+fn delivered_to(dest: &ControlDestination) -> Option<ControlEntryId> {
+    match dest {
+        ControlDestination::Deliver(entry) => Some(*entry),
+        ControlDestination::Return => None,
+    }
+}
 
 pub(super) struct EntryWalker<'a, 'u, T> {
     pub(super) world: &'a mut World,
@@ -99,7 +142,21 @@ enum Waiting<'a> {
     },
     Arms(Arms<'a>),
     Try(TryArms<'a>),
+    /// A call's continuation, walked once per outcome of its callee: `inner`
+    /// is the branch under way, `rest` the branches still to walk, and `with`
+    /// the join of the answers so far.
+    Split {
+        inner: Box<Waiting<'a>>,
+        rest: Vec<Branch>,
+        with: PathResult,
+        dest: &'a ControlDestination,
+        value: ValueId,
+    },
 }
+
+/// One outcome of a call: the scope its continuation is walked in, what the
+/// call answers there, and what it answers in all.
+type Branch = (EntryScope, PathResult, MapReach);
 
 /// What a tail does next: wait on an entry it enters with a scope, or answer.
 type Next<'a> = Resumed<Waiting<'a>, Incoming, PathResult>;
@@ -190,7 +247,56 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 handlers.absorb(self.world, self.walk, self.activation, answer);
                 self.advance_handlers(handlers)
             }
+            Waiting::Split {
+                inner,
+                rest,
+                with,
+                dest,
+                value,
+            } => match self.go_on(*inner, answer) {
+                Resumed::Enter(inner, arg) => Resumed::Enter(
+                    Waiting::Split {
+                        inner: Box::new(inner),
+                        rest,
+                        with,
+                        dest,
+                        value,
+                    },
+                    arg,
+                ),
+                Resumed::Answered(answer) => {
+                    let with = join_path_results(self.world.types_mut(), with, answer);
+                    self.deliver_branches(dest, value, rest, with)
+                }
+            },
         }
+    }
+
+    /// Walks the continuation of a call once per branch, joining what each
+    /// answers with `with`.
+    fn deliver_branches(
+        &mut self,
+        dest: &'a ControlDestination,
+        value: ValueId,
+        mut rest: Vec<Branch>,
+        mut with: PathResult,
+    ) -> Next<'a> {
+        while let Some((scope, call_return, entered)) = rest.pop() {
+            match self.deliver_call_return(dest, value, call_return, Some(entered), scope) {
+                Resumed::Answered(answer) => with = join_path_results(self.world.types_mut(), with, answer),
+                Resumed::Enter(inner, arg) => {
+                    let waiting = Waiting::Split {
+                        inner: Box::new(inner),
+                        rest,
+                        with,
+                        dest,
+                        value,
+                    };
+                    return Resumed::Enter(waiting, arg);
+                }
+            }
+        }
+        Resumed::Answered(with)
     }
 
     fn start_tail(
@@ -209,7 +315,10 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 dest,
             } => {
                 let result = self.direct_call(*callsite, callee, args, &values)?;
-                Ok(self.deliver_call_return(dest, *value, result, values))
+                if let Some(branches) = self.outcome_branches(callee, args, dest, &result, &values) {
+                    return Ok(self.deliver_branches(dest, *value, branches, PathResult::NO_PATH));
+                }
+                Ok(self.deliver_call_return(dest, *value, result, None, values))
             }
             LoweredTail::ClosureCall {
                 value,
@@ -219,7 +328,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 dest,
             } => {
                 let result = self.closure_call(*callsite, *callee, args, &values)?;
-                Ok(self.deliver_call_return(dest, *value, result, values))
+                Ok(self.deliver_call_return(dest, *value, result, None, values))
             }
             LoweredTail::Dispatch {
                 inputs,
@@ -254,6 +363,160 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         }
     }
 
+    /// The branches a call's continuation is walked in, one per clause of the
+    /// callee its arguments can reach, when the continuation asks one of those
+    /// arguments again: each branch holds the arguments as that clause took
+    /// them, what its guards answered, and the clause's own return. `None`
+    /// when the call is walked once.
+    fn outcome_branches(
+        &mut self,
+        callee: &DirectCallee,
+        args: &[CallArg],
+        dest: &ControlDestination,
+        whole: &PathResult,
+        values: &EntryScope,
+    ) -> Option<Vec<Branch>> {
+        let answered_in_all = MapReach::of(self.world.types(), &whole.value_so_far()?);
+        let DirectCallee::Function(_) = callee else {
+            return None;
+        };
+        let ControlDestination::Deliver(next) = dest else {
+            return None;
+        };
+        let arguments = arg_values(args);
+        let later = later_calls(self.entries, *next, &arguments);
+        if later.is_empty() {
+            return None;
+        }
+        let call = self.calls.last()?;
+        let [sent] = call.activations.as_slice() else {
+            return None;
+        };
+        let activation = sent.key.clone();
+        let inputs = arguments
+            .iter()
+            .map(|value| value_ty(values, *value))
+            .collect::<Option<Vec<_>>>()?;
+        let plan = answered_dispatch(self.world, self.walk.uses, &activation)?;
+        let known = argument_facts(values, &arguments);
+        let reached = calculate_dispatch_reachability_knowing(self.world.types_mut(), &plan, &inputs, &[], &known);
+        let answered = self.world.clause_returns(&activation);
+        let mut clauses = Vec::<(u32, Vec<OutcomeId>, Vec<Vec<Ty>>)>::new();
+        for (outcome, paths) in outcome_paths(reached.outcome_inputs) {
+            let body = plan.outcome(outcome)?.body_id;
+            if !answered.iter().any(|(answering, _)| *answering == body) {
+                continue;
+            }
+            match clauses.iter_mut().find(|(clause, ..)| *clause == body) {
+                Some((_, outcomes, taken)) => {
+                    outcomes.push(outcome);
+                    taken.extend(paths);
+                }
+                None => clauses.push((body, vec![outcome], paths)),
+            }
+        }
+        if clauses.len() < 2 {
+            return None;
+        }
+        let mut scopes = Vec::with_capacity(clauses.len());
+        for (body, outcomes, taken) in clauses.into_iter().rev() {
+            let mut scope = match values {
+                EntryScope::Linear(scope) => scope.projected(),
+                EntryScope::Projected(scope) => scope.clone(),
+            };
+            for (position, value) in arguments.iter().enumerate() {
+                let mut took = taken.iter().filter_map(|path| path.get(position).copied());
+                let Some(first) = took.next() else {
+                    continue;
+                };
+                let ty = took.fold(first, |joined, ty| self.world.types_mut().union(joined, ty));
+                scope.narrow_held(self.world.types(), *value, ty);
+            }
+            let name = |input: u32| arguments.get(input as usize).map(|value| value.as_u32());
+            let answered = outcomes
+                .iter()
+                .map(|outcome| plan.outcome_guard_facts(*outcome))
+                .reduce(|known, along| known.into_iter().filter(|fact| along.contains(fact)).collect())
+                .unwrap_or_default();
+            scope.learn(answered.iter().filter_map(|fact| fact.renamed(&name)));
+            scopes.push((body, EntryScope::Projected(scope)));
+        }
+        let decides = self.decides_a_later_call(&later, &scopes);
+        if decides && std::env::var_os("FZ_PROBE_SPLIT").is_some() {
+            let callee = self.world.function_ref(activation.function);
+            let caller = self.world.function_ref(self.activation.function);
+            eprintln!("PROBE splitting {}/{} from {} into {}", callee.name(), callee.arity, caller.name(), scopes.len());
+        }
+        if !decides || std::env::var_os("FZ_PROBE_NOSPLIT").is_some() {
+            return None;
+        }
+        let mut branches = Vec::with_capacity(scopes.len());
+        for (body, scope) in scopes {
+            let call_return = match self
+                .walk
+                .uses
+                .answer(self.world, FactKey::ClauseReturn(activation.clone(), body))
+            {
+                AnswerUse::Wait(_) => return None,
+                AnswerUse::Partner(_) => clause_return(self.world, &activation, body).map_or(UNANSWERED, partner_return),
+                AnswerUse::Concluded(_) => {
+                    clause_return(self.world, &activation, body).map_or(UNANSWERED, PathResult::as_call_return)
+                }
+            };
+            branches.push((scope, call_return, answered_in_all));
+        }
+        Some(branches)
+    }
+
+    /// Whether some later call reaches other clauses of its callee in one
+    /// branch than in another, from what each branch holds of the values it
+    /// passes. A callee whose dispatch is not defined yet decides nothing on
+    /// this walk, which waits for it.
+    fn decides_a_later_call(&mut self, later: &[(FunctionId, &[CallArg])], branches: &[(u32, EntryScope)]) -> bool {
+        let any = self.world.types_mut().any();
+        let mut decides = false;
+        for (function, args) in later {
+            let values = arg_values(args);
+            let held = |scope: &EntryScope| {
+                let types = values.iter().map(|value| value_ty(scope, *value)).collect::<Vec<_>>();
+                (types, argument_facts(scope, &values))
+            };
+            let first = held(&branches[0].1);
+            if branches[1..].iter().all(|(_, scope)| held(scope) == first) {
+                continue;
+            }
+            let shape = self.world.function_body_shape(*function);
+            if let Some(gate) = shape.undefined_gate(*function) {
+                self.walk.uses.wait(gate);
+                continue;
+            }
+            if !matches!(shape, BodyShape::Clauses) {
+                continue;
+            }
+            let dispatch = FactKey::EntryDispatch(*function);
+            if !self.world.has_fact(&dispatch) {
+                self.walk.uses.wait(dispatch);
+                continue;
+            }
+            self.walk.uses.read(dispatch);
+            let plan = self.world.entry_dispatch(*function);
+            let mut reached = Vec::with_capacity(branches.len());
+            for (_, scope) in branches {
+                let inputs = values
+                    .iter()
+                    .map(|value| value_ty(scope, *value).unwrap_or(any))
+                    .collect::<Vec<_>>();
+                let facts = argument_facts(scope, &values);
+                reached.push(clauses_reached_knowing(self.world, &plan, &inputs, &facts));
+            }
+            if std::env::var_os("FZ_PROBE_SPLIT").is_some() && reached.windows(2).any(|pair| pair[0] != pair[1]) {
+                eprintln!("PROBE decides {}", self.world.function_ref(*function).name());
+            }
+            decides |= reached.windows(2).any(|pair| pair[0] != pair[1]);
+        }
+        decides
+    }
+
     fn direct_call(
         &mut self,
         callsite: CallSiteId,
@@ -279,7 +542,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 callsite,
                 *callee,
                 arg_types,
-                &mut self.walk.call(callsite, values),
+                &mut self.walk.call(callsite, values, &arg_values(args)),
             )?,
             DirectCallee::ModuleValue {
                 module,
@@ -298,7 +561,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                     function,
                     arg_types,
                     *struct_argument,
-                    &mut self.walk.call(callsite, values),
+                    &mut self.walk.call(callsite, values, &arg_values(args)),
                 )?
             }
         };
@@ -350,7 +613,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             callsite,
             callee_ty,
             arg_types,
-            &mut self.walk.call(callsite, values),
+            &mut self.walk.call(callsite, values, &arg_values(args)),
         )?;
         if let Some(mut emission) = emission {
             let settled = matches!(emission.resolution, CallSiteAnswer::Resolved(_))
@@ -392,11 +655,16 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
     /// knows, what the path answers from that value is open for the same reason.
     /// Where it still waits for something, for one of its targets or for all, it
     /// hands on no value: the wait ends with this run made again.
+    /// Delivers what a call answered. `entered`, for one branch of a call
+    /// walked per outcome, is what the call answers in all: the branch's
+    /// answer narrows it, and a fault that narrowing alone proves is no fault
+    /// of the program.
     fn deliver_call_return(
         &mut self,
         dest: &ControlDestination,
         value: ValueId,
         call_return: PathResult,
+        entered: Option<MapReach>,
         mut values: EntryScope,
     ) -> Next<'a> {
         if call_return.open() == Some(UnknownWhy::Awaited) {
@@ -407,6 +675,9 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             return Resumed::Answered(call_return);
         };
         values.insert(value, ty);
+        if let Some(entered) = entered {
+            values.keep_entry(self.world.types(), value, ty, entered);
+        }
         merge_value_type(self.world, self.value_types, value, ty);
         let next = self.deliver_value(dest, value, values);
         let Some(why) = call_return.open() else {
@@ -455,7 +726,11 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             && let Some(input) = target.origin.input_value()
             && let Some(held) = values.held.get(&value).copied()
         {
+            let entered = values.entered.get(&value).copied();
             values.bind_delivery(input, held);
+            if let Some(entered) = entered {
+                values.entered.insert(input, entered);
+            }
             return Resumed::Enter(Waiting::Delivered, (entry_id, values));
         }
         let scope = entry_scope(self.entries, entry_id, &values, Some(value), &[]);

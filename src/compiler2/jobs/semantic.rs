@@ -12,7 +12,8 @@ use std::rc::Rc;
 
 use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp};
 use crate::diag::{Diagnostic, codes};
-use crate::dispatch_matrix::pattern::LastResort;
+use crate::dispatch_matrix::pattern::{LastResort, PatternDispatchPlan};
+use crate::dispatch_matrix::pattern::guard_fact::GuardFact;
 use crate::dispatch_matrix::{OutcomeId, ProjectedProperty};
 use crate::function_surface::ExternReads;
 use crate::literal_term::LiteralTerm;
@@ -25,7 +26,9 @@ use super::super::body::{
     LoweredStep, LoweredTail, ValueId,
 };
 use super::super::call_arms::callee_bodies;
-use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
+use super::super::dispatch_reachability::{
+    ReachedEdges, calculate_dispatch_reachability, calculate_dispatch_reachability_knowing,
+};
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
 use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
@@ -123,6 +126,9 @@ struct Scope<B: ?Sized> {
     /// What each input of the row this walk follows admitted where its callers
     /// passed it. It tells the walks of one function's different callers apart.
     row: Rc<[MapReach]>,
+    /// The guards a call already answered about this scope's values, each
+    /// reading them by their `ValueId`.
+    facts: Vec<GuardFact>,
     held: B,
 }
 
@@ -189,6 +195,16 @@ impl<B: Bindings + ?Sized> Scope<B> {
         self.hold(input, held);
     }
 
+    /// Binds a delivered input as [`Self::bind_delivery`] does, keeping what
+    /// the delivered value admitted where it entered: a delivery moves a value,
+    /// it does not narrow it.
+    fn deliver_from<S: Bindings + ?Sized>(&mut self, input: ValueId, held: Held, from: &Scope<S>, source: ValueId) {
+        self.bind_delivery(input, held);
+        if let Some(entered) = from.entered.get(&source) {
+            self.entered.insert(input, *entered);
+        }
+    }
+
     fn is_unknown(&self, value: ValueId) -> bool {
         matches!(self.held.get(&value), Some(Held::Unknown))
     }
@@ -207,6 +223,46 @@ impl<B: Bindings + ?Sized> Scope<B> {
             int_constants: BTreeMap::new(),
             entered: BTreeMap::new(),
             row: self.row.clone(),
+            facts: self.facts.clone(),
+        }
+    }
+}
+
+impl<B: Bindings + ?Sized> Scope<B> {
+    /// Narrows a value the scope holds to `ty`, keeping what it admitted where
+    /// it entered.
+    fn narrow_held(&mut self, types: &Types, value: ValueId, ty: Ty) {
+        let Some(Held::Known(previous)) = self.held.get(&value).copied() else {
+            return;
+        };
+        let entered = self
+            .entered
+            .get(&value)
+            .copied()
+            .unwrap_or_else(|| MapReach::of(types, &previous));
+        self.held.insert(value, Held::Known(ty));
+        self.keep_entry(types, value, ty, entered);
+    }
+
+    /// Adds what a call's outcome answered about this scope's values.
+    fn learn(&mut self, facts: impl IntoIterator<Item = GuardFact>) {
+        for fact in facts {
+            if !self.facts.contains(&fact) {
+                self.facts.push(fact);
+            }
+        }
+    }
+}
+
+impl LinearScope {
+    /// The same values, held as a scope that keys a shared entry's answer.
+    fn projected(&self) -> ProjectedScope {
+        ProjectedScope {
+            int_constants: self.int_constants.clone(),
+            entered: self.entered.clone(),
+            row: self.row.clone(),
+            facts: self.facts.clone(),
+            held: self.held.iter().map(|(value, held)| (value, *held)).collect(),
         }
     }
 }
@@ -826,6 +882,7 @@ fn walk_activation(
 
     let mut analysis_calls = Vec::new();
     let mut clause_outcomes = BTreeMap::new();
+    let mut clause_returns = BTreeMap::new();
     let mut guarded_returns = Vec::new();
     let mut walks = EntryWalkTable::new();
     let mut entries_walked = EntriesWalked::default();
@@ -903,6 +960,11 @@ fn walk_activation(
                         &mut entries_walked,
                     )
                 })?;
+                let joined = match clause_returns.remove(&clause_id) {
+                    Some(earlier) => join_path_results(world.types_mut(), earlier, clause_return),
+                    None => clause_return,
+                };
+                clause_returns.insert(clause_id, joined);
                 let outcome = ClauseOutcome::of(clause_return, world.types());
                 clause_outcomes
                     .entry(clause_id)
@@ -1071,7 +1133,7 @@ fn walk_activation(
     tel.raw_event3(&["fz", "compiler2", "semantic", "walk"], activation, &evidence, &walked);
     if !withheld {
         for (fact, moved) in
-            super::super::drive::ExecutionContext::new(world, tel).publish_activation_return(activation, evidence)
+            super::super::drive::ExecutionContext::new(world, tel).publish_activation_return(activation, evidence, clause_returns)
         {
             if moved {
                 changed.push(fact.clone());
@@ -1277,6 +1339,9 @@ struct SemanticWalk<'a> {
 
 struct CallResolution<'a> {
     values: &'a SemanticValues,
+    /// The guards already answered about the call's arguments, each reading
+    /// them by the callee's input ordinal.
+    facts: Vec<GuardFact>,
     site: CallSiteId,
     uses: &'a mut UseCollector,
     joins: &'a CallJoins,
@@ -1327,9 +1392,10 @@ impl<'a> SemanticWalk<'a> {
         }
     }
 
-    fn call<'b>(&'b mut self, site: CallSiteId, values: &'b SemanticValues) -> CallResolution<'b> {
+    fn call<'b>(&'b mut self, site: CallSiteId, values: &'b SemanticValues, args: &[ValueId]) -> CallResolution<'b> {
         CallResolution {
             values,
+            facts: argument_facts(values, args),
             site,
             uses: self.uses,
             joins: self.joins,
@@ -1836,7 +1902,7 @@ fn entry_scope(
         && let Some(input) = entry.origin.input_value()
         && let Some(held) = values.held.get(&source)
     {
-        scope.bind_delivery(input, *held);
+        scope.deliver_from(input, *held, values, source);
     }
     for (param, value) in params {
         scope.insert(*param, *value);
@@ -3504,12 +3570,98 @@ fn prepare_function_call(
         Some((_, answer)) => Some(answer),
         None => world.project_activation_return(&activation),
     };
+    if let Some(answered) = answered_clauses(world, &call.facts, arg_types, &activation, uses) {
+        return (activation, answered);
+    }
     let call_return = match uses.answer(world, fact) {
         AnswerUse::Wait(_) => awaited(uses),
         AnswerUse::Partner(_) => standing(world).map_or(UNANSWERED, partner_return),
         AnswerUse::Concluded(_) => standing(world).map_or(UNANSWERED, PathResult::as_call_return),
     };
     (activation, call_return)
+}
+
+/// What a call answers when the guards already answered about its arguments
+/// leave only some of the callee's clauses: the join of those clauses' own
+/// returns. `None` when the facts leave every clause that answered.
+fn answered_clauses(
+    world: &mut World,
+    facts: &[GuardFact],
+    arg_types: &[Ty],
+    activation: &ActivationKey,
+    uses: &mut UseCollector,
+) -> Option<PathResult> {
+    if facts.is_empty() {
+        return None;
+    }
+    let answered = world.clause_returns(activation);
+    let plan = answered_dispatch(world, uses, activation)?;
+    let mut bodies = clauses_reached_knowing(world, &plan, arg_types, facts);
+    bodies.retain(|body| answered.iter().any(|(answering, _)| answering == body));
+    if answered.iter().all(|(body, _)| bodies.contains(body)) {
+        return None;
+    }
+    let mut call_return = PathResult::NO_PATH;
+    for body in bodies {
+        let answer = match uses.answer(world, FactKey::ClauseReturn(activation.clone(), body)) {
+            AnswerUse::Wait(_) => return Some(awaited(uses)),
+            AnswerUse::Partner(_) => clause_return(world, activation, body).map_or(UNANSWERED, partner_return),
+            AnswerUse::Concluded(_) => clause_return(world, activation, body).map_or(UNANSWERED, PathResult::as_call_return),
+        };
+        call_return = join_path_results(world.types_mut(), call_return, answer);
+    }
+    Some(call_return)
+}
+
+/// The entry dispatch of an activation that has answered clause by clause,
+/// read as a use: its analysis stood on that dispatch, so it is defined.
+/// `None` while the activation has answered for no clause.
+fn answered_dispatch(
+    world: &World,
+    uses: &mut UseCollector,
+    activation: &ActivationKey,
+) -> Option<Rc<PatternDispatchPlan<Ty>>> {
+    if world.clause_returns(activation).is_empty() {
+        return None;
+    }
+    uses.read(FactKey::EntryDispatch(activation.function));
+    Some(world.entry_dispatch(activation.function))
+}
+
+/// The bodies an entry dispatch reaches from `inputs` when
+/// `facts` are known of them.
+fn clauses_reached_knowing(
+    world: &mut World,
+    plan: &PatternDispatchPlan<Ty>,
+    inputs: &[Ty],
+    facts: &[GuardFact],
+) -> Vec<u32> {
+    let reached = calculate_dispatch_reachability_knowing(world.types_mut(), plan, inputs, &[], facts);
+    let mut bodies = outcome_paths(reached.outcome_inputs)
+        .into_iter()
+        .filter_map(|(outcome, _)| plan.outcome(outcome).map(|outcome| outcome.body_id))
+        .collect::<Vec<_>>();
+    bodies.sort_unstable();
+    bodies.dedup();
+    bodies
+}
+
+fn clause_return(world: &World, activation: &ActivationKey, body: u32) -> Option<PathResult> {
+    world
+        .clause_returns(activation)
+        .into_iter()
+        .find_map(|(answered, answer)| (answered == body).then_some(answer))
+}
+
+/// The guards `values` already answered about `args`, each renamed from the
+/// value it reads to the first argument position that passes that value.
+fn argument_facts(values: &SemanticValues, args: &[ValueId]) -> Vec<GuardFact> {
+    let position = |value: u32| {
+        args.iter()
+            .position(|arg| arg.as_u32() == value)
+            .map(|position| position as u32)
+    };
+    values.facts.iter().filter_map(|fact| fact.renamed(&position)).collect()
 }
 
 /// What a call answers while its callee has said nothing.

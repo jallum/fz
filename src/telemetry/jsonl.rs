@@ -2732,6 +2732,11 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::ActivationInputs(key)
         | FactKey::ActivationAnalyzed(key)
         | FactKey::ReturnType(key) => write_activation_key(out, key),
+        FactKey::ClauseReturn(key, body) => {
+            write_activation_key(out, key);
+            out.push_str(",\"body\":");
+            out.push_str(&body.to_string());
+        }
         FactKey::ReturnForInputs(key, guard) => {
             write_activation_key(out, key);
             out.push_str(",\"guard\":[");
@@ -3010,6 +3015,7 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::ActivationAnalyzed(_) => "ActivationAnalyzed",
         FactKey::ReturnType(_) => "ReturnType",
         FactKey::ReturnForInputs(..) => "ReturnForInputs",
+        FactKey::ClauseReturn(..) => "ClauseReturn",
         FactKey::Executable(_) => "Executable",
         FactKey::ExecutableFacts(_) => "ExecutableFacts",
         FactKey::CallableConstructionTargets(_) => "CallableConstructionTargets",

@@ -1244,6 +1244,7 @@ impl World {
         &mut self,
         key: &ActivationKey,
         evidence: super::semantic::ReturnEvidence,
+        clause_returns: BTreeMap<u32, PathResult>,
     ) -> Vec<(FactKey, bool)> {
         let publisher = Job::AnalyzeActivation(key.clone());
         let guards = match &evidence {
@@ -1284,7 +1285,29 @@ impl World {
             }
         };
         forwarded.push((FactKey::ReturnType(key.clone()), whole_changed));
+        forwarded.extend(
+            self.activations
+                .define_clause_returns(
+                    &mut self.types,
+                    key,
+                    if std::env::var_os("FZ_PROBE_NOCLAUSE").is_some() { BTreeMap::new() } else { clause_returns },
+                    rebased,
+                )
+                .into_iter()
+                .map(|(body, moved)| (FactKey::ClauseReturn(key.clone(), body), moved)),
+        );
         forwarded
+    }
+
+    /// What each clause of `key` answered, by its body, as far as it is
+    /// published.
+    pub(crate) fn clause_returns(&self, key: &ActivationKey) -> Vec<(u32, PathResult)> {
+        self.activations.get(key).map_or_else(Vec::new, |slot| {
+            slot.clause_returns()
+                .iter()
+                .map(|(body, answer)| (*body, *answer))
+                .collect()
+        })
     }
 
     pub(crate) fn activation_return_evidence(&self, key: &ActivationKey) -> Option<PathResult> {
@@ -1404,7 +1427,12 @@ impl World {
                 reset.shifts.extend(
                     self.work_graph
                         .output_keys(&publisher)
-                        .filter(|output| matches!(output.fact(), Some(FactKey::ReturnForInputs(..))))
+                        .filter(|output| {
+                            matches!(
+                                output.fact(),
+                                Some(FactKey::ReturnForInputs(..) | FactKey::ClauseReturn(..))
+                            )
+                        })
                         .cloned(),
                 );
                 reset.shifts.push(DependencyKey::Fact(FactKey::ReturnType(key)));
@@ -4408,6 +4436,7 @@ impl World {
             | FactKey::ActivationAnalyzed(_)
             | FactKey::ReturnType(_)
             | FactKey::ReturnForInputs(..)
+            | FactKey::ClauseReturn(..)
             | FactKey::Executable(_)
             | FactKey::ExecutableFacts(_)
             | FactKey::CallableConstructionTargets(_)
@@ -5789,8 +5818,9 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         &mut self,
         key: &ActivationKey,
         evidence: super::semantic::ReturnEvidence,
+        clause_returns: BTreeMap<u32, PathResult>,
     ) -> Vec<(FactKey, bool)> {
-        let facts = self.world.publish_return(key, evidence);
+        let facts = self.world.publish_return(key, evidence, clause_returns);
         let name = &["fz", "compiler2", "return_type", "defined"];
         if facts
             .iter()
@@ -5805,7 +5835,7 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
 
     #[cfg(test)]
     pub fn define_activation_return(&mut self, key: &ActivationKey, evidence: PathResult) -> bool {
-        self.publish_activation_return(key, super::semantic::ReturnEvidence::Whole(evidence))
+        self.publish_activation_return(key, super::semantic::ReturnEvidence::Whole(evidence), BTreeMap::new())
             .into_iter()
             .any(|(fact, changed)| matches!(fact, FactKey::ReturnType(_)) && changed)
     }

@@ -1,0 +1,27 @@
+#---
+# purpose: "the first use2 is decided by one guard on n and passes; the second hands use2 (:int, val(-1)): a guard is decided only by what a call already answered, never by evaluating a literal, so val(-1) may give the list clause's [7] and the extern call is rejected"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+extern "C" defp libc::abs(c_int) :: c_int
+defmodule Main do
+  def tag(n) when is_integer(n) and n > 0, do: :int
+  def tag(_), do: :list
+
+  def val(n) when is_integer(n) and n > 0, do: n
+  def val(_), do: [7]
+
+  def use2(:int, v), do: libc::abs(v)
+  def use2(:list, [v]), do: v
+
+  def main() do
+    send(self(), 5)
+    n = receive do
+      term -> term
+    end
+    IO.inspect(use2(tag(n), val(n)))
+    IO.inspect(use2(:int, val(-1)))
+  end
+end
+
+Main.main()
