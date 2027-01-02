@@ -618,10 +618,15 @@ where
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PatternGuardExpr<TypeHandle> {
     Const(GroundValue),
-    /// The empty list, `[]`: a value no `GroundValue` names, because a ground
-    /// value is a scalar or a binary and the empty list is a list. Every
-    /// evaluator builds it the way a body's `[]` is built.
-    EmptyList,
+    /// A tuple, list or map literal, built the way a body builds one, from
+    /// parts that are evaluated as any operand is.
+    Tuple(Vec<PatternGuardExpr<TypeHandle>>),
+    List {
+        items: Vec<PatternGuardExpr<TypeHandle>>,
+        /// What follows the last item, `[]` when it is not written.
+        tail: Option<Box<PatternGuardExpr<TypeHandle>>>,
+    },
+    Map(Vec<(PatternGuardExpr<TypeHandle>, PatternGuardExpr<TypeHandle>)>),
     Subject(SubjectId),
     Pinned(PinnedValueId),
     Unary {
@@ -657,6 +662,24 @@ pub(crate) enum PatternGuardExpr<TypeHandle> {
 }
 
 impl<TypeHandle> PatternGuardExpr<TypeHandle> {
+    /// The expressions whose values this one takes, in the order they are
+    /// evaluated. A helper's own bodies are not among them.
+    pub(crate) fn operands(&self) -> Vec<&Self> {
+        match self {
+            PatternGuardExpr::Const(_)
+            | PatternGuardExpr::Subject(_)
+            | PatternGuardExpr::Pinned(_)
+            | PatternGuardExpr::Fails => Vec::new(),
+            PatternGuardExpr::Unary { expr, .. } => vec![expr],
+            PatternGuardExpr::Binary { lhs, rhs, .. } => vec![lhs, rhs],
+            PatternGuardExpr::Tuple(items)
+            | PatternGuardExpr::Dispatch { inputs: items, .. }
+            | PatternGuardExpr::Extern { args: items, .. } => items.iter().collect(),
+            PatternGuardExpr::List { items, tail } => items.iter().chain(tail.as_deref()).collect(),
+            PatternGuardExpr::Map(entries) => entries.iter().flat_map(|(key, value)| [key, value]).collect(),
+        }
+    }
+
     /// Every value this expression reads: the subjects and pins that reach it.
     /// A nested helper call contributes only what its argument expressions
     /// read, because the helper's own plan is closed over its own input space.
@@ -668,24 +691,12 @@ impl<TypeHandle> PatternGuardExpr<TypeHandle> {
 
     fn collect_leaves(&self, leaves: &mut Vec<GuardLeaf>) {
         match self {
-            PatternGuardExpr::Const(_) | PatternGuardExpr::EmptyList | PatternGuardExpr::Fails => {}
             PatternGuardExpr::Subject(subject) => leaves.push(GuardLeaf::Subject(*subject)),
             PatternGuardExpr::Pinned(pinned) => leaves.push(GuardLeaf::Pinned(*pinned)),
-            PatternGuardExpr::Unary { expr, .. } => expr.collect_leaves(leaves),
-            PatternGuardExpr::Binary { lhs, rhs, .. } => {
-                lhs.collect_leaves(leaves);
-                rhs.collect_leaves(leaves);
-            }
-            PatternGuardExpr::Dispatch { inputs, .. } => {
-                for input in inputs {
-                    input.collect_leaves(leaves);
-                }
-            }
-            PatternGuardExpr::Extern { args, .. } => {
-                for arg in args {
-                    arg.collect_leaves(leaves);
-                }
-            }
+            _ => self
+                .operands()
+                .into_iter()
+                .for_each(|operand| operand.collect_leaves(leaves)),
         }
     }
 }
@@ -816,7 +827,34 @@ where
         Expr::Atom(name) => PatternGuardExpr::Const(GroundValue::Atom(name.clone())),
         Expr::Bool(value) => PatternGuardExpr::Const(GroundValue::Bool(*value)),
         Expr::Nil => PatternGuardExpr::Const(GroundValue::Nil),
-        Expr::List(items, None) if items.is_empty() => PatternGuardExpr::EmptyList,
+        Expr::Tuple(items) => PatternGuardExpr::Tuple(
+            items
+                .iter()
+                .map(|item| guard_expr_from_ast(&item.node, bindings, pinned_by_name, prepared_keys, resolver))
+                .collect::<Result<_, _>>()?,
+        ),
+        Expr::List(items, tail) => PatternGuardExpr::List {
+            items: items
+                .iter()
+                .map(|item| guard_expr_from_ast(&item.node, bindings, pinned_by_name, prepared_keys, resolver))
+                .collect::<Result<_, _>>()?,
+            tail: tail
+                .as_ref()
+                .map(|tail| guard_expr_from_ast(&tail.node, bindings, pinned_by_name, prepared_keys, resolver))
+                .transpose()?
+                .map(Box::new),
+        },
+        Expr::Map(entries) => PatternGuardExpr::Map(
+            entries
+                .iter()
+                .map(|(key, value)| {
+                    Ok((
+                        guard_expr_from_ast(&key.node, bindings, pinned_by_name, prepared_keys, resolver)?,
+                        guard_expr_from_ast(&value.node, bindings, pinned_by_name, prepared_keys, resolver)?,
+                    ))
+                })
+                .collect::<Result<_, _>>()?,
+        ),
         Expr::Alias(alias) => PatternGuardExpr::Const(GroundValue::Atom(resolver.module_alias_atom(alias)?)),
         Expr::Var(name) => {
             if let Some(subject) = bindings.get(name) {

@@ -5115,9 +5115,29 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> Result<Var, FatalError> {
         Ok(match expr {
             PatternGuardExpr::Const(value) => lower_dispatch_const(ctx, &self.atoms, self.world.types_mut(), value)?,
-            PatternGuardExpr::EmptyList => {
-                let ty = self.world.types_mut().empty_list();
-                ctx.emit_let(Prim::MakeList(Vec::new(), None, None), ty).0
+            PatternGuardExpr::Tuple(items) => {
+                let items = self.lower_guard_exprs(ctx, plan, state, items, fail)?;
+                self.emit_guard_value(ctx, plan, state, expr, Prim::MakeTuple(items))?
+            }
+            PatternGuardExpr::List { items, tail } => {
+                let items = self.lower_guard_exprs(ctx, plan, state, items, fail)?;
+                let tail = match tail {
+                    Some(tail) => Some(self.lower_guard_expr(ctx, plan, state, tail, fail)?),
+                    None => None,
+                };
+                self.emit_guard_value(ctx, plan, state, expr, Prim::MakeList(items, tail, None))?
+            }
+            PatternGuardExpr::Map(entries) => {
+                let mut lowered = Vec::with_capacity(entries.len());
+                for (key, value) in entries {
+                    let key = self.lower_guard_expr(ctx, plan, state, key, fail)?;
+                    lowered.push((key, self.lower_guard_expr(ctx, plan, state, value, fail)?));
+                }
+                let map = Prim::MakeMap {
+                    entries: lowered,
+                    in_key_order: false,
+                };
+                self.emit_guard_value(ctx, plan, state, expr, map)?
             }
             PatternGuardExpr::Subject(subject) => self.dispatch_subject_var(ctx, plan, state, *subject)?,
             PatternGuardExpr::Unary {
@@ -5148,6 +5168,35 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             }
             PatternGuardExpr::Pinned(pinned) => self.dispatch_pinned_var(state, *pinned)?,
         })
+    }
+
+    fn lower_guard_exprs(
+        &mut self,
+        ctx: &mut NativeFnCtx,
+        plan: &PatternDispatchPlan<Ty>,
+        state: &mut DispatchState,
+        exprs: &[PatternGuardExpr<Ty>],
+        fail: &mut Option<BlockId>,
+    ) -> Result<Vec<Var>, FatalError> {
+        exprs
+            .iter()
+            .map(|expr| self.lower_guard_expr(ctx, plan, state, expr, fail))
+            .collect()
+    }
+
+    /// The value of `expr`, which `prim` builds.
+    fn emit_guard_value(
+        &mut self,
+        ctx: &mut NativeFnCtx,
+        plan: &PatternDispatchPlan<Ty>,
+        state: &DispatchState,
+        expr: &PatternGuardExpr<Ty>,
+        prim: Prim,
+    ) -> Result<Var, FatalError> {
+        let pins = pinned_types(ctx, state);
+        let ty = super::dispatch::guard_expr_ty(self.world, plan, &state.roots, &pins, expr)
+            .map_err(|untyped| self.untyped_guard_value(untyped))?;
+        Ok(ctx.emit_let(prim, ty).0)
     }
 
     /// A guard step whose answer is a boolean whatever its operands are: a

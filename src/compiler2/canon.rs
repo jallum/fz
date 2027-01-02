@@ -1715,20 +1715,15 @@ impl ProgramCanon<'_> {
     fn guard_expr(&mut self, out: &mut Out, expr: &PatternGuardExpr<Ty>) {
         match expr {
             PatternGuardExpr::Const(value) => out.put(&format!("const {}", ground(value))),
-            PatternGuardExpr::EmptyList => out.put("const []"),
+            PatternGuardExpr::List { items, tail: None } if items.is_empty() => out.put("const []"),
+            PatternGuardExpr::Tuple(_) => self.guard_operands(out, "tuple", expr),
+            PatternGuardExpr::List { tail: None, .. } => self.guard_operands(out, "list", expr),
+            PatternGuardExpr::List { tail: Some(_), .. } => self.guard_operands(out, "list with tail", expr),
+            PatternGuardExpr::Map(_) => self.guard_operands(out, "map", expr),
             PatternGuardExpr::Subject(subject) => out.put(&format!("subject s{}", subject.0)),
             PatternGuardExpr::Pinned(pinned) => out.put(&format!("pinned p{}", pinned.0)),
-            PatternGuardExpr::Unary { op, expr } => {
-                out.enter(&format!("unary {op:?}"));
-                self.guard_expr(out, expr);
-                out.exit();
-            }
-            PatternGuardExpr::Binary { op, lhs, rhs } => {
-                out.enter(&format!("binary {op:?}"));
-                self.guard_expr(out, lhs);
-                self.guard_expr(out, rhs);
-                out.exit();
-            }
+            PatternGuardExpr::Unary { op, .. } => self.guard_operands(out, &format!("unary {op:?}"), expr),
+            PatternGuardExpr::Binary { op, .. } => self.guard_operands(out, &format!("binary {op:?}"), expr),
             PatternGuardExpr::Dispatch {
                 inputs,
                 prepared,
@@ -1743,14 +1738,22 @@ impl ProgramCanon<'_> {
                 out.exit();
             }
             PatternGuardExpr::Fails => out.put("guard_fails"),
-            PatternGuardExpr::Extern { extern_fn, args } => {
-                out.enter(&format!("guard_extern {} {}", extern_fn.abi, extern_fn.symbol));
-                for arg in args {
-                    self.guard_expr(out, arg);
-                }
-                out.exit();
+            PatternGuardExpr::Extern { extern_fn, .. } => {
+                self.guard_operands(
+                    out,
+                    &format!("guard_extern {} {}", extern_fn.abi, extern_fn.symbol),
+                    expr,
+                );
             }
         }
+    }
+
+    fn guard_operands(&mut self, out: &mut Out, label: &str, expr: &PatternGuardExpr<Ty>) {
+        out.enter(label);
+        for operand in expr.operands() {
+            self.guard_expr(out, operand);
+        }
+        out.exit();
     }
 
     fn guard_dispatch(&mut self, out: &mut Out, dispatch: &PatternGuardDispatch<Ty>) {

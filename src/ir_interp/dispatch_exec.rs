@@ -2,8 +2,8 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use super::backend::{
-    backend_callable_identity, decode_field, env_get, field_spans_for, materialize_cursor, materialize_transport_value,
-    transport_field_view,
+    backend_callable_identity, decode_field, env_get, field_spans_for, make_map_on_proc, make_tuple_on_proc,
+    materialize_cursor, materialize_transport_value, transport_field_view,
 };
 use super::extern_call::{ExternCallValue, call_fixed_extern};
 use super::*;
@@ -871,10 +871,38 @@ impl<'a> Dispatch<'a> {
         Ok(or_miss(self.resolve_subject(subject))?.is_some())
     }
 
+    fn eval_guards(&mut self, exprs: &[PatternGuardExpr<Ty>]) -> Result<Vec<AnyValue>, DispatchStop> {
+        exprs.iter().map(|expr| self.eval_guard(expr)).collect()
+    }
+
     fn eval_guard(&mut self, expr: &PatternGuardExpr<Ty>) -> Result<AnyValue, DispatchStop> {
         Ok(match expr {
             PatternGuardExpr::Const(c) => required(dispatch_const_to_value(self.proc(), self.module, c))?,
-            PatternGuardExpr::EmptyList => AnyValue::EmptyList,
+            PatternGuardExpr::Tuple(items) => {
+                let items = self.eval_guards(items)?;
+                make_tuple_on_proc(self.proc(), items).map_err(DispatchStop::Broken)?
+            }
+            PatternGuardExpr::List { items, tail } => {
+                let items = self.eval_guards(items)?;
+                let tail = match tail {
+                    Some(tail) => self.eval_guard(tail)?,
+                    None => AnyValue::EmptyList,
+                };
+                items
+                    .into_iter()
+                    .rev()
+                    .try_fold(tail, |tail, item| {
+                        interp_list_cons(self.proc(), item, tail, "guard list")
+                    })
+                    .map_err(DispatchStop::Broken)?
+            }
+            PatternGuardExpr::Map(entries) => {
+                let mut values = Vec::with_capacity(entries.len());
+                for (key, value) in entries {
+                    values.push((self.eval_guard(key)?, self.eval_guard(value)?));
+                }
+                make_map_on_proc(self.proc(), &values, false).map_err(DispatchStop::Broken)?
+            }
             PatternGuardExpr::Subject(subject) => self.subject_word(*subject)?,
             PatternGuardExpr::Pinned(pinned_id) => required(self.pin_value(*pinned_id))?,
             PatternGuardExpr::Unary { op, expr } => {

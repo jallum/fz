@@ -880,7 +880,7 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
                         admitted.ask(question);
                     }
                 }
-                _ => {}
+                aggregate => pending.extend(aggregate.aggregate_parts().unwrap_or_default()),
             }
         }
         Ok(())
@@ -1137,7 +1137,36 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
     ) -> Result<Option<PatternGuardExpr<TypeHandle>>, SourcePatternError> {
         Ok(Some(match expr {
             PatternGuardExpr::Const(value) => PatternGuardExpr::Const(value.clone()),
-            PatternGuardExpr::EmptyList => PatternGuardExpr::EmptyList,
+            PatternGuardExpr::Tuple(items) => match self.rebase_exprs(facts, args, items)? {
+                Some(items) => PatternGuardExpr::Tuple(items),
+                None => return Ok(None),
+            },
+            PatternGuardExpr::List { items, tail } => {
+                let Some(items) = self.rebase_exprs(facts, args, items)? else {
+                    return Ok(None);
+                };
+                let tail = match tail {
+                    Some(tail) => match self.rebase_expr(facts, args, tail)? {
+                        Some(tail) => Some(Box::new(tail)),
+                        None => return Ok(None),
+                    },
+                    None => None,
+                };
+                PatternGuardExpr::List { items, tail }
+            }
+            PatternGuardExpr::Map(entries) => {
+                let mut rebased = Vec::with_capacity(entries.len());
+                for (key, value) in entries {
+                    let (Some(key), Some(value)) = (
+                        self.rebase_expr(facts, args, key)?,
+                        self.rebase_expr(facts, args, value)?,
+                    ) else {
+                        return Ok(None);
+                    };
+                    rebased.push((key, value));
+                }
+                PatternGuardExpr::Map(rebased)
+            }
             PatternGuardExpr::Fails => PatternGuardExpr::Fails,
             PatternGuardExpr::Pinned(_) => return Ok(None),
             PatternGuardExpr::Subject(subject) => match self.rebase_subject(facts, args, *subject)? {
@@ -1166,13 +1195,9 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
                 }
             }
             PatternGuardExpr::Dispatch { inputs, dispatch, .. } => {
-                let mut rebased = Vec::with_capacity(inputs.len());
-                for input in inputs {
-                    let Some(input) = self.rebase_expr(facts, args, input)? else {
-                        return Ok(None);
-                    };
-                    rebased.push(input);
-                }
+                let Some(inputs) = self.rebase_exprs(facts, args, inputs)? else {
+                    return Ok(None);
+                };
                 let prepared = dispatch
                     .plan
                     .prepared_keys
@@ -1180,7 +1205,7 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
                     .map(|key| intern_prepared_key(&mut self.prepared_keys, key))
                     .collect();
                 PatternGuardExpr::Dispatch {
-                    inputs: rebased,
+                    inputs,
                     prepared,
                     dispatch: std::rc::Rc::clone(dispatch),
                 }
@@ -1189,19 +1214,24 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
                 extern_fn,
                 args: operands,
             } => {
-                let mut rebased = Vec::with_capacity(operands.len());
-                for operand in operands {
-                    let Some(operand) = self.rebase_expr(facts, args, operand)? else {
-                        return Ok(None);
-                    };
-                    rebased.push(operand);
-                }
+                let Some(operands) = self.rebase_exprs(facts, args, operands)? else {
+                    return Ok(None);
+                };
                 PatternGuardExpr::Extern {
                     extern_fn: std::rc::Rc::clone(extern_fn),
-                    args: rebased,
+                    args: operands,
                 }
             }
         }))
+    }
+
+    fn rebase_exprs(
+        &mut self,
+        facts: &GuardFacts<TypeHandle>,
+        args: &[Arg],
+        exprs: &[PatternGuardExpr<TypeHandle>],
+    ) -> Result<Option<Vec<PatternGuardExpr<TypeHandle>>>, SourcePatternError> {
+        exprs.iter().map(|expr| self.rebase_expr(facts, args, expr)).collect()
     }
 
     /// What an expression made of constants alone evaluates to, the way the
@@ -1214,7 +1244,9 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
         match expr {
             PatternGuardExpr::Const(value) => Some(Evaluated::Value(value.clone())),
             PatternGuardExpr::Fails => Some(Evaluated::Fails),
-            PatternGuardExpr::EmptyList
+            PatternGuardExpr::Tuple(_)
+            | PatternGuardExpr::List { .. }
+            | PatternGuardExpr::Map(_)
             | PatternGuardExpr::Subject(_)
             | PatternGuardExpr::Pinned(_)
             | PatternGuardExpr::Extern { .. } => None,

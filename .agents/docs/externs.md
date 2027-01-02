@@ -246,8 +246,8 @@ which renders with Elixir's default options. `Kernel.inspect/2` wraps
 keyword list; the physical export reads it for `limit:`, `printable_limit:` and `custom_options:` (`InspectOptions::from_options`)
 before it renders. The two are separate because `inspect/1` must stay a
 dispatch-pure helper (guard helpers such as `map_size/1` call it to word their
-failure) and must not box an argument: a literal list is not a guard
-expression, and a scalar `any` argument allocates a heap box on every call.
+failure) and must not box an argument: a scalar `any` argument allocates a heap
+box on every call.
 The list is checked in fz source (`checked_inspect_options/2` in
 `lib/kernel.fz`) and refused there, because only a `none` extern may fail its
 process.

@@ -3858,29 +3858,18 @@ pub(super) fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
             cells_ty(world, &items, end)
         }
         LiteralTerm::Map(entries) => {
-            let mut written = Vec::with_capacity(entries.len());
-            for (key, value) in entries {
-                let value = literal_term_ty(world, value);
-                let named = match key {
-                    LiteralTerm::Ground(key) => key.as_map_key(),
-                    _ => None,
-                };
-                match named {
-                    Some(key) => written.push(MapTypeEntry {
-                        key: MapTypeKey::Literal(key),
-                        optional: false,
-                        value,
-                    }),
-                    None => {
-                        let key_ty = literal_term_ty(world, key);
-                        match unnamed_key_entries(world, key_ty, value) {
-                            Some(entries) => written.extend(entries),
-                            None => return world.types_mut().map_top(),
-                        }
-                    }
-                }
-            }
-            world.types_mut().map_literal_of_entries(&written)
+            let written: Vec<WrittenEntry> = entries
+                .iter()
+                .map(|(key, value)| WrittenEntry {
+                    literal: match key {
+                        LiteralTerm::Ground(key) => key.as_map_key(),
+                        _ => None,
+                    },
+                    key: literal_term_ty(world, key),
+                    value: literal_term_ty(world, value),
+                })
+                .collect();
+            written_map_ty(world, &written)
         }
     }
 }
@@ -4043,7 +4032,7 @@ fn list_ty(
 /// own type and the cells after it are the union of theirs. The cells after
 /// the first are all one `cons`, so a literal of n items interns two list
 /// types, not n.
-fn cells_ty(world: &mut World, items: &[Ty], tail: Ty) -> Ty {
+pub(super) fn cells_ty(world: &mut World, items: &[Ty], tail: Ty) -> Ty {
     let Some((first, rest)) = items.split_first() else {
         return tail;
     };
@@ -4076,31 +4065,53 @@ fn unnamed_key_entries(world: &World, key_ty: Ty, value: Ty) -> Option<Vec<MapTy
     )
 }
 
-fn map_ty(world: &mut World, values: &SemanticValues, entries: &[(LoweredMapKey, ValueId)]) -> Option<Ty> {
+/// One entry of a map literal: the key itself when it is written as a
+/// constant, and the types of the key and the value.
+pub(super) struct WrittenEntry {
+    pub(super) literal: Option<MapKey>,
+    pub(super) key: Ty,
+    pub(super) value: Ty,
+}
+
+/// The type of the map `entries` build. A key that is no constant is still one
+/// key when its type holds one value.
+pub(super) fn written_map_ty(world: &mut World, entries: &[WrittenEntry]) -> Ty {
     let mut written = Vec::with_capacity(entries.len());
-    for (key, value) in entries {
-        let value = value_ty(values, *value)?;
-        match lowered_map_key(world, values, key)? {
+    for entry in entries {
+        let key = entry.literal.clone().or_else(|| world.types().as_map_key(&entry.key));
+        match key {
             Some(key) => written.push(MapTypeEntry {
                 key: MapTypeKey::Literal(key),
                 optional: false,
-                value,
+                value: entry.value,
             }),
-            None => {
-                let key_ty = value_ty(values, key.value)?;
-                match unnamed_key_entries(world, key_ty, value) {
-                    Some(entries) => written.extend(entries),
-                    None => return Some(world.types_mut().map_top()),
-                }
-            }
+            None => match unnamed_key_entries(world, entry.key, entry.value) {
+                Some(entries) => written.extend(entries),
+                None => return world.types_mut().map_top(),
+            },
         }
     }
     if written.is_empty() && !entries.is_empty() {
         // An empty literal has zero source entries. A dynamic key can
         // contribute zero observed key kinds.
-        return Some(world.types().plain_map());
+        return world.types().plain_map();
     }
-    Some(world.types_mut().map_literal_of_entries(&written))
+    world.types_mut().map_literal_of_entries(&written)
+}
+
+/// `None` while the type of a key or a value is not yet known.
+fn map_ty(world: &mut World, values: &SemanticValues, entries: &[(LoweredMapKey, ValueId)]) -> Option<Ty> {
+    let entries = entries
+        .iter()
+        .map(|(key, value)| {
+            Some(WrittenEntry {
+                literal: key.literal.as_ref().and_then(|key| key.as_map_key()),
+                key: value_ty(values, key.value)?,
+                value: value_ty(values, *value)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(written_map_ty(world, &entries))
 }
 
 /// The map key at a lowered key position. Outer `None` = no evidence yet for
@@ -4108,20 +4119,12 @@ fn map_ty(world: &mut World, values: &SemanticValues, entries: &[(LoweredMapKey,
 /// evidence exists but the key is not a singleton. The key is the carried
 /// compile-time constant when the source wrote a literal (keys are values),
 /// falling back to the observed singleton type.
-fn lowered_map_key(
-    world: &mut World,
-    values: &SemanticValues,
-    key: &LoweredMapKey,
-) -> Option<Option<super::super::types::MapKey>> {
+fn lowered_map_key(world: &mut World, values: &SemanticValues, key: &LoweredMapKey) -> Option<Option<MapKey>> {
     if let Some(literal) = &key.literal {
         return Some(literal.as_map_key());
     }
     let key_ty = value_ty(values, key.value)?;
-    Some(map_key_from_ty(world, key_ty))
-}
-
-fn map_key_from_ty(world: &World, ty: Ty) -> Option<super::super::types::MapKey> {
-    world.types().as_map_key(&ty)
+    Some(world.types().as_map_key(&key_ty))
 }
 
 /// The type of a bitstring built from `fields`, by the bits they add: a binary

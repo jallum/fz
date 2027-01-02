@@ -1,0 +1,9 @@
+{:equal, :equal, :before, :after}
+{:taken, :skipped, :skipped}
+{:proper, :tail, :tail, :skipped}
+{:atom_key, :read_key, :last_entry_wins, :skipped}
+{:taken, :taken, :skipped}
+{:taken, :skipped, :skipped, :skipped}
+{:key, :other, :skipped}
+{:origin, :elsewhere}
+{:taken, :skipped, :taken, :skipped}
