@@ -3,18 +3,47 @@ use crate::parser::lexer::{Tok, Token};
 use crate::source::Span;
 use std::collections::BTreeMap;
 
+/// A module name as code gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModuleTarget {
+    /// A name written in the scope that reads it, which says what it means.
     Unresolved(ModuleName),
+    /// A module named outright: by its atom, or by the scope of the `quote`
+    /// that wrote the name.
     Exact(ModuleName),
+    /// A name a `quote` wrote in a scope that gave it no meaning. Only an
+    /// alias the same macro expansion made can give it one.
+    Quoted {
+        name: ModuleName,
+        expansion: Option<VarCounter>,
+    },
+}
+
+impl ModuleTarget {
+    /// The name as given, before any scope is asked.
+    pub fn name(&self) -> &ModuleName {
+        match self {
+            Self::Unresolved(name) | Self::Exact(name) | Self::Quoted { name, .. } => name,
+        }
+    }
+
+    /// The module `path` below this one.
+    pub fn descendant(self, path: impl IntoIterator<Item = String>) -> Self {
+        let descend = |name: ModuleName| path.into_iter().fold(name, |name, segment| name.child(segment));
+        match self {
+            Self::Unresolved(name) => Self::Unresolved(descend(name)),
+            Self::Exact(name) => Self::Exact(descend(name)),
+            Self::Quoted { name, expansion } => Self::Quoted {
+                name: descend(name),
+                expansion,
+            },
+        }
+    }
 }
 
 impl std::fmt::Display for ModuleTarget {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unresolved(name) => name.fmt(f),
-            Self::Exact(module) => module.fmt(f),
-        }
+        self.name().fmt(f)
     }
 }
 
@@ -106,11 +135,8 @@ impl CallableName {
                 Expr::Alias(alias) => {
                     path.reverse();
                     let name = path.pop()?;
-                    let module = path
-                        .into_iter()
-                        .fold(alias.clone(), |module, segment| module.child(segment));
                     return Some(Self {
-                        module: Some(ModuleTarget::Unresolved(module)),
+                        module: Some(alias.clone().descendant(path)),
                         name,
                     });
                 }
@@ -285,9 +311,9 @@ pub enum Expr {
     // identifier reference
     Var(Var),
 
-    /// A module alias as source wrote it (`Foo.Bar`, `B`). In value position
-    /// it is the atom of the module it resolves to.
-    Alias(ModuleName),
+    /// A module alias (`Foo.Bar`, `B`). In value position it is the atom of
+    /// the module it resolves to.
+    Alias(ModuleTarget),
 
     /// Explicit function reference: `&name/arity` (fz-swt.5).
     /// `name` carries its module qualifier when it has one. Lowers to a thin

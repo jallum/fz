@@ -1,5 +1,6 @@
 use super::identity::{FunctionId, ModuleId, TypeName};
 use super::source::{Horizon, QuotedSourceRoot};
+use crate::ast::VarCounter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct BindingId(u32);
@@ -131,6 +132,13 @@ enum Entry {
         module: ModuleId,
         name: String,
         arity: usize,
+    },
+    /// An `alias` a macro expansion wrote. Names the same expansion wrote read
+    /// it, whatever the scope around them binds; no other name does.
+    QuotedAlias {
+        name: String,
+        expansion: VarCounter,
+        module: ModuleId,
     },
     /// A macro `require` made callable by its qualified name. It binds no
     /// name, so no lookup by name can meet it.
@@ -273,6 +281,36 @@ impl NamespaceStore {
         self.push(head, Entry::RequiredModule(module))
     }
 
+    /// Records the `alias` of `module` as `name` that `expansion` wrote.
+    pub fn bind_quoted_alias(
+        &mut self,
+        head: Namespace,
+        name: impl Into<String>,
+        expansion: VarCounter,
+        module: ModuleId,
+    ) -> Namespace {
+        self.push(
+            head,
+            Entry::QuotedAlias {
+                name: name.into(),
+                expansion,
+                module,
+            },
+        )
+    }
+
+    /// The module the nearest alias `expansion` wrote gives `name`.
+    pub fn quoted_alias(&self, head: Namespace, name: &str, expansion: &VarCounter) -> Option<ModuleId> {
+        self.entries(head).find_map(|entry| match entry {
+            Entry::QuotedAlias {
+                name: bound,
+                expansion: by,
+                module,
+            } if bound == name && by == expansion => Some(*module),
+            _ => None,
+        })
+    }
+
     fn push(&mut self, head: Namespace, entry: Entry) -> Namespace {
         let binding = Binding { entry, prev: head };
         if let Some(&id) = self.by_binding.get(&binding) {
@@ -298,6 +336,7 @@ impl NamespaceStore {
         self.entries(head).filter_map(|entry| match entry {
             Entry::RequiredModule(module) => Some(*module),
             Entry::Named { .. }
+            | Entry::QuotedAlias { .. }
             | Entry::RequiredMacro(_)
             | Entry::ImportsReplaced(_)
             | Entry::ImportExcepted { .. } => None,
@@ -341,7 +380,7 @@ impl NamespaceStore {
                 replaced.push(*module);
                 None
             }
-            Entry::RequiredMacro(_) | Entry::RequiredModule(_) => None,
+            Entry::QuotedAlias { .. } | Entry::RequiredMacro(_) | Entry::RequiredModule(_) => None,
         })
     }
 

@@ -4,14 +4,16 @@ use std::collections::hash_map::Entry;
 use fz_runtime::any_value::Stored;
 use fz_runtime::process::AtomName;
 
-use crate::ast::{DefinitionForm, SpecDecl, TypeAliasDecl, TypeExprBody};
+use crate::ast::{DefinitionForm, ModuleTarget, SpecDecl, TypeAliasDecl, TypeExprBody, VarCounter};
 use crate::modules::identity::ModuleName;
 use crate::parser::lexer::Tok;
 use crate::source::{SourceMap, Span};
 
 use super::namespace::ENCLOSING_MODULE;
 use super::quoted_expander::{attribute_read_name, variable_name};
-use super::quoted_function::{decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom};
+use super::quoted_function::{
+    decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom, module_target,
+};
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
 use super::source_diagnostics::defined_as_another_kind;
 use super::structdef::StructDef;
@@ -128,13 +130,16 @@ pub enum BareValue {
 #[derive(Debug, Clone)]
 pub struct AliasForm {
     pub bindings: Vec<AliasBinding>,
+    /// The macro expansion that wrote it, if one did.
+    pub expansion: Option<VarCounter>,
     pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct AliasBinding {
-    pub path: Vec<String>,
-    pub as_name: String,
+    pub module: ModuleTarget,
+    /// The name bound, where it is not the last segment of the module's own.
+    pub as_name: Option<String>,
 }
 
 /// What `only:` selects: the listed `name: arity` pairs, or every callable of
@@ -156,7 +161,9 @@ pub enum CallableKind {
 
 #[derive(Debug, Clone)]
 pub struct ImportForm {
-    pub path: Vec<String>,
+    pub module: ModuleTarget,
+    /// The macro expansion that wrote it, if one did.
+    pub expansion: Option<VarCounter>,
     pub only: Option<ImportSelection>,
     pub except: Option<Vec<(String, usize)>>,
     /// The name `require M, as: X` binds to the module.
@@ -1255,19 +1262,21 @@ fn parse_alias_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<Ali
     let bindings = match alias_group(&target, sources)? {
         Some((prefix, members)) => members
             .into_iter()
-            .map(|member| {
-                let path = prefix.iter().cloned().chain(member).collect::<Vec<_>>();
-                let as_name = path.last().cloned().unwrap_or_default();
-                AliasBinding { path, as_name }
+            .map(|member| AliasBinding {
+                module: prefix.clone().descendant(member),
+                as_name: None,
             })
             .collect(),
-        None => {
-            let path = parse_alias_segments(&target, sources)?;
-            let as_name = as_name.unwrap_or_else(|| path.last().cloned().unwrap_or_default());
-            vec![AliasBinding { path, as_name }]
-        }
+        None => vec![AliasBinding {
+            module: written_module(&target, sources)?,
+            as_name,
+        }],
     };
-    Ok(AliasForm { bindings, span })
+    Ok(AliasForm {
+        bindings,
+        expansion: node.meta.var_counter()?,
+        span,
+    })
 }
 
 /// The prefix and members of `alias Prefix.{Member, ...}`, when `target` is
@@ -1276,7 +1285,7 @@ fn parse_alias_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<Ali
 fn alias_group(
     target: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<Option<(Vec<String>, Vec<Vec<String>>)>, QuotedSourceError> {
+) -> Result<Option<(ModuleTarget, Vec<Vec<String>>)>, QuotedSourceError> {
     let Some(node) = target.ast_node(sources)? else {
         return Ok(None);
     };
@@ -1294,7 +1303,7 @@ fn alias_group(
         .list_iter()
         .map(|member| parse_alias_segments(&member?, sources))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Some((parse_alias_segments(&prefix, sources)?, members)))
+    Ok(Some((written_module(&prefix, sources)?, members)))
 }
 
 fn parse_import_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<ImportForm, QuotedSourceError> {
@@ -1304,9 +1313,9 @@ fn parse_import_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<Im
     let Some(target) = args.next().transpose()? else {
         return Err(QuotedSourceError::new("import/require expects a target path"));
     };
-    let path = parse_alias_segments(&target, sources)?;
     let mut form = ImportForm {
-        path,
+        module: written_module(&target, sources)?,
+        expansion: node.meta.var_counter()?,
         only: None,
         except: None,
         as_name: None,
@@ -1837,6 +1846,15 @@ fn parse_module_name(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result
             .ok_or_else(|| QuotedSourceError::new("defmodule expects a module alias or a bare atom"));
     }
     Ok(ModuleName::from_segments(parse_alias_segments(cursor, sources)?))
+}
+
+/// The module an `__aliases__` node names in a directive.
+fn written_module(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<ModuleTarget, QuotedSourceError> {
+    match cursor.ast_node(sources)? {
+        Some(node) if node.head.atom_name()? == "__aliases__" => module_target(&node),
+        Some(_) => Err(QuotedSourceError::new("expected __aliases__ node")),
+        None => Err(QuotedSourceError::new("expected alias AST node")),
+    }
 }
 
 fn parse_alias_segments(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Vec<String>, QuotedSourceError> {

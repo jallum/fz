@@ -254,6 +254,8 @@ struct ScopeSession<'world, 'tel, T: crate::telemetry::Telemetry> {
     expansion_context: ExpansionContext,
     /// See `QuotedExpansionCtx::scope_handoff`.
     scope_handoff: ScopeHandoff,
+    /// How many item macros' results hold the form in hand.
+    item_macro_depth: usize,
 }
 
 impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for ScopeSession<'world, 'tel, T> {
@@ -594,6 +596,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             expansions_visited: 0,
             expansion_context: ExpansionContext::Expression,
             scope_handoff: ScopeHandoff::default(),
+            item_macro_depth: 0,
         }
     }
 
@@ -1131,7 +1134,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
 
     fn apply_item_macro_call(&mut self, macro_call: &MacroCallForm) -> Result<Option<JobEffects>, FatalError> {
         let scope = ScopeSnapshot::module(self.current_module, self.namespace);
-        let surface = match expand_item_macro_fragment(self, macro_call, scope)? {
+        let surface = match expand_item_macro_fragment(self, macro_call, scope, self.item_macro_depth)? {
             ExpandedScopeFragment::Complete(surface) => surface,
             ExpandedScopeFragment::NotAMacro => {
                 let statement = StatementForm {
@@ -1160,7 +1163,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 FragmentDiscovery::DiscoverNestedModules
             },
         };
-        self.apply_surface_fragment(&surface, &context)
+        self.item_macro_depth += 1;
+        let applied = self.apply_surface_fragment(&surface, &context);
+        self.item_macro_depth -= 1;
+        applied
     }
 
     /// Runs an unquote fragment: the definition is quoted in the module as

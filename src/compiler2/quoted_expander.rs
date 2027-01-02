@@ -1,5 +1,6 @@
 use fz_runtime::any_value::{Stored, ValueKind};
 
+use crate::ast::ModuleTarget;
 use crate::diag::{Diagnostic, codes};
 use crate::modules::identity::ModuleName;
 use crate::source::{SourceMap, Span};
@@ -16,7 +17,7 @@ use super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::namespace::{BareCallable, NamespaceSymbol};
 use super::pull::{ProductKey, ProductSessions, ProductValue};
 use super::quote_imports::{QuoteSite, annotated_definition_head, annotated_parts, is_definition_head};
-use super::quoted_function::decode_standalone_expr;
+use super::quoted_function::{decode_standalone_expr, module_target};
 use super::quoted_surface::{
     MacroCallForm, ScopeForm, ScopeSurface, is_scope_definition_head, read_compiler_fragment_surface,
     read_scope_directive,
@@ -163,6 +164,15 @@ pub(crate) enum MacroStep {
     NotAMacro,
     Expanded(Stored),
     Blocked(Box<JobEffects>),
+}
+
+impl From<ExpandedValue> for MacroStep {
+    fn from(result: ExpandedValue) -> Self {
+        match result {
+            ExpandedValue::Complete(root) => Self::Expanded(root),
+            ExpandedValue::Blocked(effects) => Self::Blocked(effects),
+        }
+    }
 }
 
 pub(crate) trait QuotedExpansionCtx {
@@ -351,17 +361,7 @@ pub(crate) trait QuotedExpansionCtx {
         depth: usize,
         allow_root_sugar: bool,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        if depth > MAX_MACRO_EXPANSION_DEPTH {
-            return Err(emit_job_diagnostic(
-                self.telemetry(),
-                Diagnostic::error(
-                    codes::LOWER_UNSUPPORTED,
-                    format!("compiler2 macro expansion exceeded depth budget {MAX_MACRO_EXPANSION_DEPTH}"),
-                    Span::DUMMY,
-                ),
-            ));
-        }
-
+        refuse_runaway_expansion(self.telemetry(), depth)?;
         let source_map = self.world().source_map();
         if let Some(node) = cursor.ast_node(&source_map.borrow()).map_err(|error| {
             emit_internal_surface_error(self.telemetry(), format!("quoted expansion read failed: {error}"))
@@ -385,9 +385,7 @@ pub(crate) trait QuotedExpansionCtx {
                     return Ok(ExpandedValue::Complete(snippet.root()));
                 }
             }
-            if self.world().is_rebound(scope)
-                && let Some(module_atom) = self.rebound_alias(owner, cursor, &node, scope)?
-            {
+            if let Some(module_atom) = self.settled_alias(owner, &node, scope)? {
                 return Ok(ExpandedValue::Complete(module_atom));
             }
             let context = *self.expansion_context();
@@ -830,12 +828,9 @@ pub(crate) trait QuotedExpansionCtx {
             MacroCall::Macro(function) => {
                 let invocation = owner.subroot(call.root());
                 let args = self.call_args(&node.tail)?;
-                Ok(
-                    match self.macro_step(owner, &invocation, function, scope, depth, &args)? {
-                        ExpandedValue::Complete(root) => MacroStep::Expanded(root),
-                        ExpandedValue::Blocked(effects) => MacroStep::Blocked(effects),
-                    },
-                )
+                Ok(self
+                    .macro_step(owner, &invocation, function, scope, depth, &args)?
+                    .into())
             }
             MacroCall::Blocked(effects) => Ok(MacroStep::Blocked(effects)),
             MacroCall::NotRequired(_) | MacroCall::NotAMacro => Ok(MacroStep::NotAMacro),
@@ -940,9 +935,6 @@ pub(crate) trait QuotedExpansionCtx {
         let new_target = if super::quoted_function::is_no_parens_call(&target_node)
             .map_err(|e| read_failed(self.telemetry(), e))?
         {
-            if !self.world().is_rebound(scope) {
-                return Ok(None);
-            }
             let Some(dot) = target_node
                 .head
                 .ast_node(&source_map.borrow())
@@ -959,7 +951,7 @@ pub(crate) trait QuotedExpansionCtx {
             else {
                 return Ok(None);
             };
-            let Some(module_atom) = self.rebound_alias(owner, &module, &module_node, scope)? else {
+            let Some(module_atom) = self.settled_alias(owner, &module_node, scope)? else {
                 return Ok(None);
             };
             let dot_tail = builder.list(&[module_atom, function.root()]);
@@ -1023,13 +1015,13 @@ pub(crate) trait QuotedExpansionCtx {
         Ok(Some(ExpandedValue::Complete(rebuilt)))
     }
 
-    /// The module an alias names where the body's own `alias` has moved the
-    /// scope, as the atom the alias stands for: a body alias is gone from the
-    /// tree once expanded, and lowering reads only the definition's scope.
-    fn rebound_alias(
+    /// The module an alias names, as the atom the alias stands for, when
+    /// lowering would not find it. Lowering reads only the definition's scope,
+    /// so that is an alias below the body's own `alias`, which is gone from the
+    /// tree once expanded, or one a `quote` wrote in a scope of its own.
+    fn settled_alias(
         &mut self,
         owner: &QuotedSourceRoot,
-        cursor: &QuotedSourceCursor,
         node: &QuotedAstNode,
         scope: ScopeSnapshot,
     ) -> Result<Option<Stored>, fz_engine::FatalError> {
@@ -1040,15 +1032,14 @@ pub(crate) trait QuotedExpansionCtx {
         {
             return Ok(None);
         }
-        let source_map = self.world().source_map();
-        let Some(path) = alias_path(cursor, &source_map.borrow()).map_err(|error| {
+        let target = module_target(node).map_err(|error| {
             emit_internal_surface_error(self.telemetry(), format!("quoted alias read failed: {error}"))
-        })?
-        else {
-            return Ok(None);
-        };
+        })?;
         let world = self.world();
-        let module = world.resolve_module_name(scope.namespace(), &ModuleName::from_segments(path));
+        if matches!(target, ModuleTarget::Unresolved(_)) && !world.is_rebound(scope) {
+            return Ok(None);
+        }
+        let module = world.resolve_module_target(scope.namespace(), &target);
         Ok(Some(world.module_atom_value(&owner.builder(), module)))
     }
 
@@ -1459,11 +1450,11 @@ pub(crate) trait QuotedExpansionCtx {
         if written.root().value_kind() == ValueKind::ATOM {
             return written.atom_name().map_err(|e| read_failed(self.telemetry(), e));
         }
-        let alias = alias_path(&written, &source_map.borrow()).map_err(|e| read_failed(self.telemetry(), e))?;
-        if let Some(path) = alias {
-            let name = ModuleName::from_segments(path);
-            let atom = self.world().module_alias_atom(scope.namespace(), &name);
-            return Ok(atom.as_str().into());
+        let alias = named_module(&written, &source_map.borrow()).map_err(|e| read_failed(self.telemetry(), e))?;
+        if let Some(target) = alias {
+            let world = self.world();
+            let module = world.resolve_module_target(scope.namespace(), &target);
+            return Ok(world.quote_context(module));
         }
         let is_module = written
             .ast_node(&source_map.borrow())
@@ -1723,37 +1714,22 @@ pub(crate) trait QuotedExpansionCtx {
             module_cursor
         };
         let (module_cursor, function_cursor) = (&module_cursor, &function_cursor);
-        let atom_module = super::quoted_function::module_atom(module_cursor);
-        let module_path = match &atom_module {
-            Some(name) => name.segments().to_vec(),
-            None => match alias_path(module_cursor, &source_map.borrow()).map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("quoted remote module read failed: {error}"))
-            })? {
-                Some(path) => path,
-                None => return Ok(MacroCall::NotAMacro),
-            },
+        let Some(target) = named_module(module_cursor, &source_map.borrow()).map_err(|error| {
+            emit_internal_surface_error(self.telemetry(), format!("quoted remote module read failed: {error}"))
+        })?
+        else {
+            return Ok(MacroCall::NotAMacro);
         };
+        let module_path = target.name().segments();
         let function_name = function_cursor.atom_name().map_err(|error| {
             emit_internal_surface_error(
                 self.telemetry(),
                 format!("quoted remote function name read failed: {error}"),
             )
         })?;
-        let module = {
-            let world = self.world();
-            match atom_module {
-                Some(name) => world.reference_module(name),
-                None => world.resolve_module_name(scope.namespace(), &ModuleName::from_segments(module_path.clone())),
-            }
-        };
+        let module = self.world().resolve_module_target(scope.namespace(), &target);
         if module == self.current_module() {
-            return self.resolve_current_module_remote_macro_call(
-                scope,
-                arity,
-                &function_name,
-                &module_path,
-                call_span,
-            );
+            return self.resolve_current_module_remote_macro_call(scope, arity, &function_name, module_path, call_span);
         }
         if let Some(symbol) = self.imported_symbol_of(module, &function_name, arity, &scope) {
             return match symbol {
@@ -1805,7 +1781,7 @@ pub(crate) trait QuotedExpansionCtx {
             return Ok(MacroCall::NotRequired(NotRequired {
                 name: function_name.to_string(),
                 arity,
-                module_path,
+                module_path: module_path.to_vec(),
                 span: call_span,
             }));
         }
@@ -2185,6 +2161,20 @@ pub(crate) trait QuotedExpansionCtx {
     }
 }
 
+/// The module `cursor` names outright or by an alias of atoms, or `None` for
+/// any other code.
+fn named_module(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Option<ModuleTarget>, QuotedSourceError> {
+    if let Some(module) = super::quoted_function::module_atom(cursor) {
+        return Ok(Some(ModuleTarget::Exact(module)));
+    }
+    match cursor.ast_node(sources)? {
+        Some(node) if node.head.root().value_kind() == ValueKind::ATOM && node.head.atom_name()? == "__aliases__" => {
+            module_target(&node).map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
 pub(crate) fn alias_path(
     cursor: &QuotedSourceCursor,
     sources: &SourceMap,
@@ -2216,7 +2206,9 @@ struct ExpansionClaim {
 /// same-spelled variable of the caller's or of another expansion. This holds
 /// for a quote in a helper function of the macro's module as much as for one
 /// in the macro itself. A variable with another context, one that already
-/// has a counter, and `_` are left as they are.
+/// has a counter, and `_` are left as they are. A module name, `alias`,
+/// `import` or `require` gets the counter too, so an alias the macro
+/// introduced names a module for the macro's own code.
 fn stamp_expansion_counter(
     owner: &QuotedSourceRoot,
     cursor: &QuotedSourceCursor,
@@ -2235,6 +2227,15 @@ fn stamp_expansion_counter(
         }
         let head = stamp_expansion_counter(owner, &node.head, claim, sources)?;
         let tail = stamp_expansion_counter(owner, &node.tail, claim, sources)?;
+        if is_unclaimed_module_form(&node)? {
+            let builder = owner.builder();
+            let meta = builder.meta_put(
+                &node.meta,
+                super::source::META_COUNTER_KEY,
+                builder.var_counter(&claim.counter),
+            )?;
+            return Ok(builder.tuple(&[head, meta, tail]));
+        }
         if head == node.head.root() && tail == node.tail.root() {
             return Ok(cursor.root());
         }
@@ -2280,6 +2281,18 @@ fn is_claimed_variable(node: &QuotedAstNode, claim: &ExpansionClaim) -> Result<b
         && node.tail.root().value_kind() == ValueKind::ATOM
         && node.tail.atom_name()? == claim.receiver
         && node.head.atom_name()?.as_str() != "_"
+        && node.meta.var_counter()?.is_none())
+}
+
+/// Whether `node` names a module or moves the scope, and no expansion has
+/// claimed it yet.
+fn is_unclaimed_module_form(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
+    Ok(node.head.root().value_kind() == ValueKind::ATOM
+        && node.tail.is_list_like()
+        && matches!(
+            node.head.atom_name()?.as_str(),
+            "__aliases__" | "alias" | "import" | "require"
+        )
         && node.meta.var_counter()?.is_none())
 }
 
@@ -2480,37 +2493,46 @@ fn splice_candidate_name(node: &QuotedAstNode) -> Result<Option<String>, QuotedS
     Ok((name.starts_with("__") && !is_list_like(&node.tail)).then(|| name.to_string()))
 }
 
+/// `depth` counts the macros whose results hold the one being expanded.
+fn refuse_runaway_expansion(tel: &impl crate::telemetry::Telemetry, depth: usize) -> Result<(), fz_engine::FatalError> {
+    if depth <= MAX_MACRO_EXPANSION_DEPTH {
+        return Ok(());
+    }
+    Err(emit_job_diagnostic(
+        tel,
+        Diagnostic::error(
+            codes::LOWER_UNSUPPORTED,
+            format!("compiler2 macro expansion exceeded depth budget {MAX_MACRO_EXPANSION_DEPTH}"),
+            Span::DUMMY,
+        ),
+    ))
+}
+
+/// What a macro call among a module's items defines: the macro's result, read
+/// as items, with nothing in it expanded. The walk applies them in turn, each
+/// in the scope the ones before it left.
 pub(crate) fn expand_item_macro_fragment<C: QuotedExpansionCtx>(
     ctx: &mut C,
     macro_call: &MacroCallForm,
     scope: ScopeSnapshot,
+    depth: usize,
 ) -> Result<ExpandedScopeFragment, fz_engine::FatalError> {
+    refuse_runaway_expansion(ctx.telemetry(), depth)?;
     let owner = &macro_call.source;
     let invocation = {
         let (world, tel) = ctx.split();
         item_macro_invocation(world, tel, owner, scope, macro_call.span)?
     };
-    let result = if let Some(node) = invocation.node.as_ref() {
-        ctx.expand_ast_call(owner, &owner.cursor(), node, scope, 0)?
-    } else {
-        ctx.expand_macro_invocation(
-            owner,
-            owner.clone(),
-            invocation
-                .function
-                .expect("grouped item macro should resolve a compiler macro"),
-            scope,
-            0,
-            &invocation.args,
-        )
-        .map(Some)?
+    let step = match invocation.function {
+        Some(function) => ctx
+            .macro_step(owner, owner, function, scope, depth, &invocation.args)?
+            .into(),
+        None => ctx.expand_macro_call_once(owner, &owner.cursor(), ExpansionContext::Expression, scope, depth)?,
     };
-    let Some(result) = result else {
-        return Ok(ExpandedScopeFragment::NotAMacro);
-    };
-    let expanded = match result {
-        ExpandedValue::Complete(root) => root,
-        ExpandedValue::Blocked(effects) => return Ok(ExpandedScopeFragment::Blocked(effects)),
+    let expanded = match step {
+        MacroStep::Expanded(root) => root,
+        MacroStep::NotAMacro => return Ok(ExpandedScopeFragment::NotAMacro),
+        MacroStep::Blocked(effects) => return Ok(ExpandedScopeFragment::Blocked(effects)),
     };
     let source_map = ctx.world().source_map();
     let surface = read_expanded_items(ctx.telemetry(), &owner.subroot(expanded), &source_map.borrow())?;
@@ -2578,10 +2600,12 @@ fn block_statements(quoted: &QuotedSourceCursor, sources: &SourceMap) -> Result<
     }
 }
 
+/// The macro an item's head names and its arguments, or no macro when the
+/// item is an ordinary call, whose callee the expander resolves.
+#[derive(Default)]
 struct ItemMacroInvocation {
     function: Option<FunctionId>,
     args: Vec<QuotedSourceCursor>,
-    node: Option<QuotedAstNode>,
 }
 
 fn item_macro_invocation(
@@ -2621,11 +2645,7 @@ fn item_macro_invocation(
                 {
                     return Err(item_macro_of_the_module_being_defined(tel, &head, arity, span));
                 }
-                return Ok(ItemMacroInvocation {
-                    function: None,
-                    args: Vec::new(),
-                    node: Some(node),
-                });
+                return Ok(ItemMacroInvocation::default());
             }
             let args = node
                 .tail
@@ -2635,11 +2655,7 @@ fn item_macro_invocation(
                 return Err(item_macro_not_defmacro(tel, &head, span));
             };
             if let NamespaceSymbol::Callable(_function) = symbol {
-                return Ok(ItemMacroInvocation {
-                    function: None,
-                    args: Vec::new(),
-                    node: Some(node),
-                });
+                return Ok(ItemMacroInvocation::default());
             }
             let NamespaceSymbol::Macro(function) = symbol else {
                 return Err(item_macro_not_defmacro(tel, &head, span));
@@ -2650,14 +2666,9 @@ fn item_macro_invocation(
             return Ok(ItemMacroInvocation {
                 function: Some(function),
                 args,
-                node: None,
             });
         }
-        return Ok(ItemMacroInvocation {
-            function: None,
-            args: Vec::new(),
-            node: Some(node),
-        });
+        return Ok(ItemMacroInvocation::default());
     }
 
     let mut display_name = "item".to_string();
@@ -2684,11 +2695,7 @@ fn item_macro_invocation(
             return Err(item_macro_not_defmacro(tel, &display_name, span));
         };
         if let NamespaceSymbol::Callable(_function) = symbol {
-            return Ok(ItemMacroInvocation {
-                function: None,
-                args: Vec::new(),
-                node: Some(node),
-            });
+            return Ok(ItemMacroInvocation::default());
         }
         let NamespaceSymbol::Macro(function) = symbol else {
             return Err(item_macro_not_defmacro(tel, &display_name, span));
@@ -2696,7 +2703,6 @@ fn item_macro_invocation(
         return Ok(ItemMacroInvocation {
             function: Some(function),
             args: vec![owner.cursor()],
-            node: None,
         });
     }
 

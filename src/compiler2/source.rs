@@ -66,6 +66,10 @@ pub(crate) const META_CONTEXT_KEY: &str = "context";
 /// import (`elixir_dispatch:is_import/2`) wherever the quoted code ends up.
 pub(crate) const META_IMPORTS_KEY: &str = "imports";
 
+/// Elixir's `alias:` metadata: the module a quoted `__aliases__` names in the
+/// quote's scope, or `false` when that scope binds no module to the name.
+pub(crate) const META_ALIAS_KEY: &str = "alias";
+
 /// A variable's counter, as Elixir writes it: `{module, n}` for the `n`-th
 /// expansion whose caller is `module`, or an integer from
 /// `Macro.unique_var/2`. A variable without one is named by its context.

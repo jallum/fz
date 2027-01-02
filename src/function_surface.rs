@@ -110,7 +110,7 @@ impl ExternReads {
 /// so it declares none.
 #[derive(Debug, Clone)]
 pub struct ExternRaises {
-    pub exception: crate::modules::identity::ModuleName,
+    pub exception: crate::ast::ModuleTarget,
     /// Where the declaration writes the exception's name.
     pub span: Span,
     pub message: Option<String>,

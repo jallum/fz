@@ -1,0 +1,122 @@
+#---
+# purpose: "a module name in a macro's quote is the module it names where the quote is written, whatever the caller's scope calls by that name; an alias the macro itself makes serves the macro's names, and a name the caller passes keeps the caller's meaning"
+# oracle: self
+# oracle.stamp: db75f67ea06c521c
+#---
+defmodule In do
+  def who(), do: :top
+end
+
+defmodule Other do
+  def who(), do: :other
+end
+
+defmodule Near do
+  alias String, as: S
+  alias ArgumentError, as: AE
+
+  defmodule In do
+    defstruct [:x]
+    def who(), do: :nested
+  end
+
+  defmacro who(), do: quote(do: In.who())
+  defmacro shapes(), do: Macro.escape(quote(do: [In, In.Sub, S, Unknown]))
+  defmacro built(x), do: quote(do: %In{x: unquote(x)})
+
+  defmacro field(struct) do
+    quote do
+      case unquote(struct) do
+        %In{x: x} -> x
+      end
+    end
+  end
+
+  defmacro values() do
+    quote do
+      {S, S.upcase("a"), apply(S, :upcase, ["b"]), Enum.map(["c"], &S.upcase/1), Enum.map(["d"], &S.upcase(&1))}
+    end
+  end
+
+  defmacro rescued() do
+    quote do
+      try do
+        raise AE, "no"
+      rescue
+        error in AE -> error.message
+      end
+    end
+  end
+
+  defmacro imported() do
+    quote do
+      import S, only: [upcase: 1]
+      upcase("e")
+    end
+  end
+
+  defmacro aliased() do
+    quote do
+      alias S, as: J
+      J.upcase("f")
+    end
+  end
+
+  defmacro both(name), do: quote(do: {unquote(name).who(), In.who()})
+
+  defmacro expanded() do
+    names = [quote(do: S), quote(do: Unknown.Sub)]
+    Enum.map(names, fn name -> Macro.expand(name, __CALLER__) end)
+  end
+end
+
+defmodule Far do
+  defmacro who(), do: quote(do: In.who())
+end
+
+defmodule Inner do
+  require Near
+
+  defmacro maker() do
+    quote do
+      defmacro made(), do: quote(do: In.who())
+    end
+  end
+end
+
+defmodule Made do
+  require Inner
+  alias Other, as: In
+  Inner.maker()
+  def mine(), do: In.who()
+end
+
+defmodule Main do
+  require Near
+  require Far
+  require Made
+  alias Other, as: In
+  alias Other, as: J
+  alias List, as: S
+  alias List, as: Unknown
+
+  def shapes(), do: Near.shapes()
+  def expanded(), do: Near.expanded()
+  def names(), do: {Near.who(), Far.who(), In.who(), Made.made(), Made.mine()}
+  def structs(), do: {Near.built(1), Near.field(Near.built(2))}
+  def scoped(), do: {Near.values(), Near.rescued(), Near.imported(), S.first([3]), Unknown.last([4])}
+  def passed(), do: Near.both(In)
+
+  def introduced() do
+    before = J.who()
+    {before, Near.aliased()}
+  end
+end
+
+Enum.each(Main.shapes(), fn name -> IO.inspect(name) end)
+IO.inspect(Main.expanded())
+IO.inspect(Main.names())
+IO.inspect(Main.structs())
+IO.inspect(Main.scoped())
+IO.inspect(Main.passed())
+IO.inspect(Main.introduced())

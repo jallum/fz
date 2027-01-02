@@ -1,8 +1,9 @@
 //! What `quote` records about the scope it is written in, as Elixir's
 //! `elixir_quote.erl` records it: a node named like something the scope
 //! imports carries `context:` and `imports:` metadata, and a variable carries
-//! the quote's context as its tail. That metadata is the only thing that
-//! carries a quoted call's meaning across the macro boundary: wherever the
+//! the quote's context as its tail. A module name carries `alias:`, the module
+//! it names in that scope. That metadata is the only thing that carries a
+//! quoted name's meaning across the macro boundary: wherever the
 //! quoted code lands, an unqualified call of a listed arity calls the import
 //! (`QuotedSourceCursor::imported_from`), and a call with no entry means what
 //! it names where it lands.
@@ -18,8 +19,10 @@ use crate::source::SourceMap;
 
 use super::identity::ModuleId;
 use super::namespace::Namespace;
+use super::quoted_function::module_target;
 use super::source::{
-    META_CONTEXT_KEY, META_IMPORTS_KEY, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError,
+    META_ALIAS_KEY, META_CONTEXT_KEY, META_IMPORTS_KEY, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor,
+    QuotedSourceError,
 };
 use super::world::World;
 
@@ -92,7 +95,7 @@ pub(super) fn annotated_parts(
     }
     let arguments = node.tail.list_items()?;
     match (name.as_str(), arguments.len()) {
-        ("__aliases__", _) => {}
+        ("__aliases__", _) => record_module(world, builder, namespace, &mut entries, node)?,
         ("quote", 1 | 2) => entries.keystore(builder, META_CONTEXT_KEY, builder.atom(context.as_str())),
         ("&", 1) => record_capture(world, builder, namespace, context, &mut entries, &arguments[0], sources)?,
         _ => {
@@ -136,6 +139,30 @@ pub(super) fn annotated_definition_head(
     let mut entries = MetaEntries::of(&node.meta)?;
     entries.keystore(builder, META_CONTEXT_KEY, builder.atom(context.as_str()));
     Ok(builder.tuple(&[node.head.root(), entries.build(builder), node.tail.root()]))
+}
+
+/// Elixir's `do_quote` of an alias: `alias:` is the module the quote's scope
+/// gives the name, or `false` when the scope gives it none. A name rooted at
+/// `Elixir`, or headed by code, is left as written.
+fn record_module(
+    world: &mut World,
+    builder: &QuotedSourceBuilder,
+    namespace: Namespace,
+    entries: &mut MetaEntries,
+    node: &QuotedAstNode,
+) -> Result<(), QuotedSourceError> {
+    let Some(first) = node.tail.list_iter().next().transpose()? else {
+        return Ok(());
+    };
+    if first.root().value_kind() != ValueKind::ATOM || first.atom_name()? == "Elixir" {
+        return Ok(());
+    }
+    let meant = match world.module_a_quote_means(namespace, &module_target(node)?) {
+        Some(module) => builder.atom(&module.atom_name()),
+        None => builder.atom("false"),
+    };
+    entries.keystore(builder, META_ALIAS_KEY, meant);
+    Ok(())
 }
 
 /// Elixir's `import_meta/5`: when the scope imports something under `name` and

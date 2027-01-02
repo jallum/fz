@@ -345,6 +345,20 @@ old entry goes and the new one is put first).
   Compiler-owned Kernel forms are named from `kernel_imports.rs`, Kernel's
   name/arity table, except an arity the scope's `import Kernel, except:` left
   out (`World::callable_origins`).
+- `alias`: Elixir's quote metadata on a module name. `quote` records on each
+  `__aliases__` node the module its scope gives the name (`alias: Near.In`), or
+  `alias: false` when the scope gives it none (`record_module`,
+  `quote_imports.rs`); a name rooted at `Elixir` or headed by code carries
+  nothing. `module_target` (`quoted_function.rs`) is the one reader of an
+  `__aliases__` node, and answers a `ModuleTarget`: `Exact` for a recorded
+  module, `Unresolved` for a name with no record, which the scope that reads it
+  resolves, and `Quoted` for `alias: false`, which is the module spelled that
+  way unless an `alias` of the same macro expansion names it. The expansion
+  stamps its `counter` on every `__aliases__`, `alias`, `import` and `require`
+  it returns; applying such an `alias`, or a `require` with `as:`, records
+  `Entry::QuotedAlias` beside the ordinary binding, and a `Quoted` name reads
+  only the records that carry its own counter. Every position resolves a target
+  through `World::resolve_module_target` (fixture `02636`).
 
 ## Scope Authority
 
@@ -358,9 +372,9 @@ old entry goes and the new one is put first).
   returns, as in Elixir.
 - A module's atom is its identity, so `__CALLER__.module` unquoted as a call
   target, a struct name or a capture's module names that module through the atom,
-  never through the aliases in scope at the insertion site. Struct and call
-  `ModuleTarget` distinguishes unresolved source aliases from exact (atom) names,
-  so a namespace alias cannot retarget the latter. Source publication
+  never through the aliases in scope at the insertion site. `ModuleTarget`
+  distinguishes unresolved source aliases from exact names, so a namespace alias
+  cannot retarget the latter. Source publication
   itself continues to use the live `ScopeSnapshot` for definition ownership.
 
 ## Publication Authority

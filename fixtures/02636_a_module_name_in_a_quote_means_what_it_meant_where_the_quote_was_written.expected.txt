@@ -1,0 +1,10 @@
+{:__aliases__, [alias: Near.In], [:In]}
+{:__aliases__, [alias: Near.In.Sub], [:In, :Sub]}
+{:__aliases__, [alias: String], [:S]}
+{:__aliases__, [alias: false], [:Unknown]}
+[String, Unknown.Sub]
+{:nested, :top, :other, :top, :other}
+{%Near.In{x: 1}, 2}
+{{String, "A", "B", ["C"], ["D"]}, "no", "E", 3, 4}
+{:other, :nested}
+{:other, "F"}
