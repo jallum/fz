@@ -585,7 +585,7 @@ fn backend_entry_captures(
     entry: &LoweredEntry,
 ) -> Result<Vec<BackendEntryCapture>, FatalError> {
     let mut captures = Vec::with_capacity(entry.captures.len());
-    for capture in &entry.captures {
+    entry.captures.iter().try_for_each(|capture| {
         let owner = capture.owner();
         let position = TransportPosition::EntryCapture {
             executable: abi.transport.executable.clone(),
@@ -618,7 +618,8 @@ fn backend_entry_captures(
                 reprs: contract.iter().map(|(_, repr)| *repr).collect(),
             },
         });
-    }
+        Ok::<_, FatalError>(())
+    })?;
     Ok(captures)
 }
 
