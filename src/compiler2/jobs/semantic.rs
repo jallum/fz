@@ -3158,7 +3158,8 @@ fn refine_function_call_surface(
 /// from the callsite's exact source-version span.
 fn function_contract_is_enforced(world: &World, function: FunctionId, caller_owner: SourceOwner) -> bool {
     let (_source, surface) = world.function_definition(function);
-    surface.extern_abi.is_some() || !world.is_bootstrap(caller_owner)
+    surface.extern_abi.is_some()
+        || (!world.is_bootstrap(caller_owner) && surface.clauses.iter().all(|clause| !clause.specs.is_empty()))
 }
 
 /// What a function's contract says of one row of input types.

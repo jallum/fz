@@ -2991,7 +2991,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         let envelope = types.runtime_type_test_envelope(resource);
         PatternRow {
             patterns: vec![Spanned::new(Pattern::Wildcard, span)],
-            preconditions: vec![(PatternSubjectRef::Input(0), envelope)],
+            preconditions: vec![vec![(PatternSubjectRef::Input(0), envelope)]],
             guard: None,
             target: RowTarget::Body(1),
         }
@@ -3970,7 +3970,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     params: clause.params.clone(),
                     guard: clause.guard.clone(),
                     body: clause.body.clone(),
-                    specs: Vec::new(),
+                    specs: Default::default(),
                     span: clause.span,
                 })
                 .collect(),

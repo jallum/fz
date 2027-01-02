@@ -2,6 +2,7 @@ use crate::modules::identity::ModuleName;
 use crate::parser::lexer::{Tok, Token};
 use crate::source::Span;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// A module name as code gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -841,9 +842,9 @@ pub struct FnClause {
     pub params: Vec<Spanned<Pattern>>,
     pub guard: Option<Spanned<Expr>>,
     pub body: Spanned<Expr>,
-    /// The `@spec`s written directly above this clause: the contract of this
-    /// clause alone. The function-wide set is `FunctionSurface::specs`.
-    pub specs: Vec<SpecDecl>,
+    /// The spec group in force for this clause, shared by its successive
+    /// clauses. Each spec keeps the item that declares it.
+    pub specs: Arc<[SpecDecl]>,
     /// Span of the whole clause: from the `fn`/`defmacro` keyword through
     /// the body's last token.
     pub span: Span,

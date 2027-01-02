@@ -715,7 +715,7 @@ fn unresolved_resource_payload_keeps_matching_type_precondition_reachable() {
         vec![
             PatternRow {
                 patterns: vec![Spanned::dummy(Pattern::Wildcard)],
-                preconditions: vec![(PatternSubjectRef::Input(0), resource_int)],
+                preconditions: vec![vec![(PatternSubjectRef::Input(0), resource_int)]],
                 guard: None,
                 target: RowTarget::Body(0),
             },

@@ -35,13 +35,20 @@ Compiler2 owns the active contract path:
 - `true`, `false` and `nil` in type position are the atom literals of those
   names (`TypeExpr::AtomLit`), as in Elixir's typespecs, so `@spec f(x) :: true`
   promises exactly `true`. `boolean` is the builtin `true | false`.
-- A `@spec` written directly above a clause is that clause's own contract: the
-  clause carries it (`FnClause::specs`, a list because overloads may stack
-  above one clause) and the function-wide set (`FunctionSurface`'s attribute list) still
-  lists every spec. `FunctionContract::apply` reads the function-wide set, so a
-  call site still takes the union over every arrow its row matches; the
-  per-clause attachment is what a type predicate is recognised from (see
-  [`pattern-matching`](pattern-matching.md), "Type predicates").
+- A `@spec` starts a group of clauses for the same function and arity. Each
+  successive clause inherits the group's declarations until a new spec starts a
+  group. Stacked overloads form alternative complete argument rows. An inherited
+  spec resolves names in the namespace where it was written.
+- Entry dispatch applies supported parameter types as ordinary matrix
+  questions. Static proof or an explicit equivalent guard can eliminate a
+  question. A failed question tries the next eligible clause, and an exhausted
+  matrix raises `FunctionClauseError`. The prototype checks scalar domains and
+  selected whole value kinds. It leaves nested element and field types
+  unproved when no exact test is emitted.
+- Entry planning reports `spec/guard-conflict` for a clause with a single spec
+  and a single tested parameter when the parameter test makes its pattern or
+  guard impossible. The diagnostic points to the clause and its controlling
+  spec. This check currently runs when entry dispatch is demanded.
 - `dynamic` is also `any`. A typespec's `dynamic()` is the statically unknown
   type, and a spec check treats it as `term()`, as Erlang's typespec reference
   says Dialyzer does. `dynamic(T)` is not a typespec, in Elixir or here.
@@ -303,13 +310,14 @@ Compiler2 owns the active contract path:
   two shapes apart and it masked the partial join above, since dropping a
   `{:done, []}` rung's binding suppressed the claim without saying why it was
   wrong.
-- A caller reads what the body returned. The return a `@spec` declares is a
-  claim that nothing has proved, so it never narrows or fills in the type of a
-  call. Under `@spec trim(binary) :: binary`, a last clause `def trim(b), do: b`
-  handed a value of unknown type returns a value of unknown type: with `1` it
-  answers `1`, and `is_binary/1` of the answer is tested and is false, as in
-  Elixir (`fixtures/02473_*`). A body that returns a literal outside its spec
-  answers with that literal (`fixtures/02474_*`, `fixtures/02475_*`).
+- A caller reads what the body returned. A declaration of a result never
+  narrows or fills in the observed return type. For example, a binary spec
+  on `trim/1` gives its clause group an entry question for a value of unknown
+  type. A binary that passes the question enters the body and the caller
+  reads the body's result. If an integer arrives and no clause can accept it,
+  dispatch raises `FunctionClauseError`. A zero-argument function can still
+  return a value outside its declared result type, and the caller sees that
+  value.
 - An extern activation's return evidence is its `FunctionContract` applied to
   the activation's row: an extern has no body to observe, so its declaration is the
   only witness of what it returns. A value outside the declared domain makes

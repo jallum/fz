@@ -269,13 +269,15 @@ fn callee_the_specs_describe(
         .enumerate()
         .map(|(body_id, ((_, answer), domain))| PatternRow {
             patterns: vec![Spanned::new(Pattern::Wildcard, surface.span)],
-            preconditions: answer
-                .then(|| {
-                    let asked = world.types_mut().runtime_type_test_envelope(*domain);
-                    (PatternSubjectRef::Input(0), asked)
-                })
-                .into_iter()
-                .collect(),
+            preconditions: vec![
+                answer
+                    .then(|| {
+                        let asked = world.types_mut().runtime_type_test_envelope(*domain);
+                        (PatternSubjectRef::Input(0), asked)
+                    })
+                    .into_iter()
+                    .collect(),
+            ],
             guard: None,
             target: RowTarget::Body(body_id as u32),
         })
