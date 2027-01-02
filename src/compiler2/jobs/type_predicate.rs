@@ -35,7 +35,7 @@ use crate::dispatch_matrix::pattern::{
 use crate::fast_hash::HashSet;
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
-use fz_engine::FatalError;
+use fz_engine::{FactUse, FatalError};
 
 use super::super::dispatch::{SourcePatternResolver, surface_pattern_rows};
 use super::super::drive::{ExecutionContext, FactKey, emit_job_diagnostic};
@@ -58,7 +58,7 @@ pub(super) fn require_guard_callee(
     tel: &impl crate::telemetry::Telemetry,
     callee: FunctionId,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     require(world, tel, callee, &mut Vec::new(), reads, waits)
 }
@@ -76,10 +76,10 @@ fn require(
     callee: FunctionId,
     stack: &mut Vec<FunctionId>,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     let Some(source) = world.function_source(callee) else {
-        waits.insert(FactKey::FunctionSource(callee));
+        waits.insert(FactUse::current(FactKey::FunctionSource(callee)));
         return Ok(());
     };
     reads.push(FactKey::FunctionSource(callee));
@@ -88,7 +88,7 @@ fn require(
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
-            waits.insert(fact);
+            waits.insert(FactUse::current(fact));
         }
         return Ok(());
     };
@@ -111,7 +111,7 @@ fn require(
 #[derive(Default)]
 struct Needs {
     reads: Vec<FactKey>,
-    waits: HashSet<FactKey>,
+    waits: HashSet<FactUse<FactKey>>,
 }
 
 impl Needs {
@@ -119,7 +119,7 @@ impl Needs {
         if world.has_fact(&fact) {
             self.reads.push(fact);
         } else {
-            self.waits.insert(fact);
+            self.waits.insert(FactUse::current(fact));
         }
     }
 }
@@ -150,7 +150,7 @@ fn publish(
     };
     let mut refs = TypeReferences::default();
     for (domain, _) in &predicate.clauses {
-        collect_type_references(world, tel, namespace, domain, &requester, &mut refs)?;
+        collect_type_references(world, namespace, domain, &requester, &mut refs);
     }
     for type_name in refs.types {
         needs.fact(world, FactKey::TypeDefined(type_name));
@@ -205,9 +205,9 @@ fn resolve_domains(
 ) -> Result<Vec<Ty>, FatalError> {
     let mut domains = Vec::with_capacity(predicate.clauses.len());
     for (domain, _) in &predicate.clauses {
-        let ty = world.resolve_type_expr(namespace, domain).map_err(|error| {
-            emit_job_diagnostic(tel, Diagnostic::error(codes::RESOLVE_TYPE_ALIAS, error.msg, error.span))
-        })?;
+        let ty = world
+            .resolve_type_expr(namespace, domain)
+            .map_err(|error| emit_job_diagnostic(tel, error.diagnostic()))?;
         domains.push(world.types_mut().runtime_type_test_envelope(ty));
     }
     if surface.clauses.len() != predicate.clauses.len() {

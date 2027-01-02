@@ -27,7 +27,7 @@ use crate::dispatch_matrix::pattern::{
 };
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
-use fz_engine::FatalError;
+use fz_engine::{FactUse, FatalError};
 
 #[derive(Debug, Clone)]
 pub(super) struct GuardCall {
@@ -74,7 +74,7 @@ pub(super) fn reify_guard_dispatch(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits: waits.into_iter().collect(),
             ..JobEffects::default()
         });
     }
@@ -127,7 +127,7 @@ pub(super) fn plan_entry_dispatch(
         if world.has_fact(&contract) {
             reads.push(contract);
         } else {
-            waits.insert(contract);
+            waits.insert(FactUse::current(contract));
         }
     }
     for clause in &surface.clauses {
@@ -156,7 +156,7 @@ pub(super) fn plan_entry_dispatch(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits: waits.into_iter().collect(),
             ..JobEffects::default()
         });
     }
@@ -215,7 +215,7 @@ fn collect_declared_type_requirements(
     world: &World,
     function: FunctionId,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) {
     let type_facts = world
         .function_type_refs(function)
@@ -231,7 +231,7 @@ fn collect_declared_type_requirements(
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
-            waits.insert(fact);
+            waits.insert(FactUse::current(fact));
         }
     }
 }
@@ -241,7 +241,7 @@ fn collect_requirements(
     tel: &impl crate::telemetry::Telemetry,
     function: FunctionId,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
     seen: &mut HashSet<FunctionId>,
     stack: &mut Vec<FunctionId>,
 ) -> Result<(), FatalError> {
@@ -255,7 +255,7 @@ fn collect_requirements(
         return require_guard_callee(world, tel, function, reads, waits);
     }
     let Some(_) = world.function_defined_revision(function) else {
-        waits.insert(FactKey::FunctionDefined(function));
+        waits.insert(FactUse::current(FactKey::FunctionDefined(function)));
         return Ok(());
     };
     reads.push(FactKey::FunctionDefined(function));
@@ -267,7 +267,7 @@ fn collect_requirements(
         if world.has_fact(&contract) {
             reads.push(contract);
         } else {
-            waits.insert(contract);
+            waits.insert(FactUse::current(contract));
         }
         return Ok(());
     }

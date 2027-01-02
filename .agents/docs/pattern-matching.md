@@ -294,8 +294,9 @@ struct types and guard-helper dispatch. Compiler2's `SourcePatternResolver`
 uses the definition's World namespace and owner to resolve `ModuleTarget` to
 `ModuleId`, then constructs the existing tagged-record type with unconstrained
 fields. Definition diagnostics use that same identity resolver without needing
-physical layout. Entry, guard-helper, and body jobs record the source pattern's
-ordinary struct-reference and field obligations before executable planning.
+physical layout. Entry, guard-helper, and body jobs wait for the struct each
+source pattern names and check the pattern's fields against it before
+executable planning.
 
 This rule is the reason the matrix carries branch evidence rather than letting
 lowering freely materialize paths from syntax.

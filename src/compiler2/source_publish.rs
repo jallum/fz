@@ -189,6 +189,7 @@ struct ScopeSession<'world, 'tel, T: crate::telemetry::Telemetry> {
     callables: Vec<ModuleInterfaceCallable>,
     revision_floor: u64,
     struct_form_seen: bool,
+    callbacks: Vec<NotedCallback>,
     pending_doc: Option<PendingDoc>,
     /// How many definition-time expressions this walk has evaluated.
     definition_time_evaluations: usize,
@@ -603,6 +604,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             callables: Vec::new(),
             revision_floor: 0,
             struct_form_seen: false,
+            callbacks: Vec::new(),
             pending_doc: None,
             definition_time_evaluations: 0,
             body_bindings: Vec::new(),
@@ -927,20 +929,17 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 self.current_module,
                 &mut refs,
             )?;
-            self.world.note_declared_callback(
-                self.source_owner,
-                NotedCallback {
-                    spec: spec.clone(),
-                    namespace: self.namespace,
-                    types: refs.types,
-                    structs: refs.structs,
-                },
-            );
+            self.callbacks.push(NotedCallback {
+                spec: spec.clone(),
+                namespace: self.namespace,
+                types: refs.types,
+                structs: refs.structs,
+            });
         }
         Ok(())
     }
 
-    fn note_pending_types(&mut self) -> Result<(), FatalError> {
+    fn note_pending_types(&mut self) {
         let pending = std::mem::take(&mut self.pending_types);
         for PendingType {
             name,
@@ -951,14 +950,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         {
             let requester = self.interface_requester(span);
             let mut refs = TypeReferences::default();
-            collect_type_references(
-                self.world,
-                self.telemetry,
-                self.namespace,
-                &body.inner,
-                &requester,
-                &mut refs,
-            )?;
+            collect_type_references(self.world, self.namespace, &body.inner, &requester, &mut refs);
             super::drive::ExecutionContext::new(self.world, self.telemetry).record_type_def_refs(&name, refs.types);
             self.world.record_type_def_struct_refs(name.clone(), refs.structs);
             self.world.note_declared_type(self.source_owner, &name);
@@ -973,7 +965,6 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 },
             );
         }
-        Ok(())
     }
 
     fn apply_ordered_forms(
@@ -1278,7 +1269,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         }
         self.reserve_types(&surface.attrs)?;
         self.reserve_local_forms(&surface.forms, context)?;
-        self.note_pending_types()?;
+        self.note_pending_types();
         self.note_callbacks(&surface.attrs)?;
         self.apply_ordered_forms(&surface.forms, context)
     }
@@ -1775,66 +1766,28 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// `FactKey::StructDefined` alongside `ModuleDefined`/`ModuleInterface`
     /// when this module body settles — the same co-output timing those two
     /// facts already use (`define_module`'s `ScopePublication::Complete`
-    /// branch). Mirrors `TypeDefined`'s store shape. Once published, this is
-    /// the validate-on-settle half of the struct obligation store: every
-    /// field expectation recorded on `module` so far (including one this same
-    /// module body's own `@type t` recorded against itself, one inch above in
-    /// source order) is checked against the freshly defined schema, mirroring
-    /// `jobs::source::define_module`'s `validate_module_interface_expectations`
-    /// call.
+    /// branch). Mirrors `TypeDefined`'s store shape.
     ///
-    /// fz's grammar is one `defstruct` per module (mirroring Elixir). A
-    /// second `defstruct` in the same module body is diagnosed at its own
-    /// span rather than silently overwriting the first: `StructDefMap::define`
-    /// is a plain `HashMap::insert` (last-wins), so without this guard a
-    /// malformed duplicate-defstruct module would silently flip which struct
-    /// "wins" from one publish to the next, with no diagnostic either way.
+    /// A module defines one struct, as in Elixir. A second `defstruct` the walk
+    /// reaches in the same body, written there or made by a macro, is an error
+    /// at its own span, whether or not it repeats the first one's fields. What
+    /// an earlier run stored is no second `defstruct`: this run's replaces it.
     fn publish_struct_def(&mut self, def: &StructDef) -> Result<(), FatalError> {
         let module = self.current_module;
         if module.is_global() {
             return Err(self.struct_outside_module_diagnostic(def.span));
         }
-        // A second `defstruct` form reached while publishing THIS module
-        // body -- one `ScopeSession` covers exactly one execution of one
-        // body, including every `defstruct` a macro expansion applies into
-        // it (`apply_item_macro_call` recurses back into `apply_scope_form`
-        // without ever changing `self.current_module`) -- is always a
-        // genuine duplicate, independent of whether its fields happen to
-        // agree with the first. That content-independence matters because a
-        // macro invoked twice from a literal (non-`unquote`) `defstruct`
-        // template carries no source span of its own (the validated AST read
-        // returns absent provenance for metadata without a `__fz_span__` entry),
-        // so two macro-emitted defstructs in one module compare
-        // span-and-fields-EQUAL whenever the macro's argument happens to
-        // repeat the same fields -- exactly the case the fields-comparison
-        // check below cannot see. Checking occurrence count first, before
-        // ever comparing content, catches that case without relying on span
-        // or fields at all.
         if self.struct_form_seen {
             return Err(self.duplicate_struct_diagnostic(module, def.span));
         }
         self.struct_form_seen = true;
-        // A job re-running this same module body (incremental recompute,
-        // multiple demanders) starts a fresh `ScopeSession` and re-publishes
-        // the byte-identical `defstruct` every time -- that is idempotent,
-        // not a duplicate. A genuine second `defstruct` from an EARLIER
-        // execution's stored definition DIFFERS from the incoming one, so we
-        // compare the whole `StructDef` rather than the span alone: any
-        // difference against an already-recorded struct is diagnosed here,
-        // before `define_struct_def` could overwrite the kept-first
-        // definition.
-        if let Some(existing) = self.world.struct_def(module)
-            && existing != def
-        {
-            return Err(self.duplicate_struct_diagnostic(module, def.span));
-        }
         let changed =
             super::drive::ExecutionContext::new(self.world, self.telemetry).define_struct_def(module, def.clone());
         self.outputs.push(FactKey::StructDefined(module));
         if changed {
             self.changed.push(FactKey::StructDefined(module));
         }
-        super::drive::ExecutionContext::new(self.world, self.telemetry).validate_struct_field_expectations(module)
+        Ok(())
     }
 
     /// Elixir: `cannot invoke defstruct/1 outside module`.
@@ -2255,6 +2208,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     }
 
     fn complete(self) -> ScopePublication {
+        self.world
+            .define_callbacks(self.source_owner, self.current_module, self.callbacks);
         ScopePublication::Complete {
             namespace: self.namespace,
             revision_floor: self.revision_floor,
@@ -2613,16 +2568,15 @@ pub(super) struct TypeReferences {
 /// where each reference is written, so a name that never resolves is
 /// reported under it. Builtins, free type variables and unresolvable bare
 /// names are not references: resolution decides them, under their own
-/// spans. A `%Mod{...}` record also obliges `Mod` to be a struct with the
-/// fields it names, from `requester` (the enclosing declaration).
+/// spans. A `%Mod{...}` record is remembered as a use of `Mod` as a struct, so
+/// a module that defines none is reported there.
 pub(super) fn collect_type_references(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     scope: Namespace,
     expr: &TypeExpr,
     requester: &InterfaceRequester,
     refs: &mut TypeReferences,
-) -> Result<(), FatalError> {
+) {
     match expr {
         TypeExpr::Name { path, args, span } => {
             if let Some(type_name) = world.reference_type(scope, path, args.len()) {
@@ -2637,20 +2591,20 @@ pub(super) fn collect_type_references(
                 refs.types.push(type_name);
             }
             for arg in args {
-                collect_type_references(world, tel, scope, arg, requester, refs)?;
+                collect_type_references(world, scope, arg, requester, refs);
             }
         }
-        TypeExpr::List(inner) => collect_type_references(world, tel, scope, inner, requester, refs)?,
+        TypeExpr::List(inner) => collect_type_references(world, scope, inner, requester, refs),
         TypeExpr::Tuple(elems) | TypeExpr::Union(elems) => {
             for elem in elems {
-                collect_type_references(world, tel, scope, elem, requester, refs)?;
+                collect_type_references(world, scope, elem, requester, refs);
             }
         }
         TypeExpr::Arrow { params, result } => {
             for param in params {
-                collect_type_references(world, tel, scope, param, requester, refs)?;
+                collect_type_references(world, scope, param, requester, refs);
             }
-            collect_type_references(world, tel, scope, result, requester, refs)?;
+            collect_type_references(world, scope, result, requester, refs);
         }
         TypeExpr::StructRecord { module, span, fields } => {
             let module_name = ModuleName::from_segments(module.clone());
@@ -2663,19 +2617,14 @@ pub(super) fn collect_type_references(
                     ..requester.clone()
                 },
             );
-            for (field, value) in fields {
-                super::drive::ExecutionContext::new(world, tel).note_struct_field_expectation(
-                    module_id,
-                    field.clone(),
-                    requester.clone(),
-                )?;
-                collect_type_references(world, tel, scope, value, requester, refs)?;
+            for (_, value) in fields {
+                collect_type_references(world, scope, value, requester, refs);
             }
         }
         TypeExpr::Map(pairs) => {
             for pair in pairs {
-                collect_type_references(world, tel, scope, &pair.key, requester, refs)?;
-                collect_type_references(world, tel, scope, &pair.value, requester, refs)?;
+                collect_type_references(world, scope, &pair.key, requester, refs);
+                collect_type_references(world, scope, &pair.value, requester, refs);
             }
         }
         TypeExpr::EmptyList
@@ -2684,7 +2633,6 @@ pub(super) fn collect_type_references(
         | TypeExpr::FloatLit(_)
         | TypeExpr::Wildcard => {}
     }
-    Ok(())
 }
 
 /// Walks every type-position of a spec: each parameter, the result, and each
@@ -2738,7 +2686,8 @@ fn collect_body_references(
         module,
         span: type_expr_body_span(body),
     };
-    collect_type_references(world, tel, scope, &expr, &requester, refs)
+    collect_type_references(world, scope, &expr, &requester, refs);
+    Ok(())
 }
 
 fn note_protocol_domain_type(
