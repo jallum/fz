@@ -429,7 +429,12 @@ answer holds `ModuleIndexed(m)`, `NameableModules` and, for an implementation,
 `ProtocolImplProviders(protocol)`. Code that runs further down the same body
 reads those facts settled, so it can call the module or go through the
 implementation while the body around it is still being defined (fixtures
-`02628`, `02629`). When the walk later blocks on something further
+`02628`, `02629`). A module's answer leaves out what the values the body has
+computed came from (`ScopeSession::ground_of`): no module or implementation is
+named or written by such a value, and a value computed by calling a protocol
+reads `ProtocolImplProviders`, so an implementation standing on the values
+above it would wait on itself (fixture `02632`). A function's answer keeps
+them, since an attribute or an `unquote` can put one in it. When the walk later blocks on something further
 down — an item-macro expansion, say — `blocked_effects` carries every
 derivation reached so far out with the job's wait.
 `World::complete_job_with_external` always
