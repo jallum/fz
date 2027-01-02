@@ -40,11 +40,12 @@ Compiler2 owns the active contract path:
   group. Stacked overloads form alternative complete argument rows. An inherited
   spec resolves names in the namespace where it was written.
 - Entry dispatch applies supported parameter types as ordinary matrix
-  questions. Static proof or an explicit equivalent guard can eliminate a
-  question. A failed question tries the next eligible clause, and an exhausted
-  matrix raises `FunctionClauseError`. The prototype checks scalar domains and
-  selected whole value kinds. It leaves nested element and field types
-  unproved when no exact test is emitted.
+  questions once the declared contract is available. When a guard proves a
+  whole overload, the other alternatives add no arms for that clause. Static
+  proof can remove the remaining questions. A failed question tries the next
+  eligible clause. If none match, dispatch raises `FunctionClauseError`.
+  The prototype checks scalar domains and selected whole value kinds. It
+  leaves nested element and field types unproved when no exact test is emitted.
 - Entry planning reports `spec/guard-conflict` for a clause with a single spec
   and a single tested parameter when the parameter test makes its pattern or
   guard impossible. The diagnostic points to the clause and its controlling

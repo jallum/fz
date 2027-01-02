@@ -240,7 +240,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // here and handed over is asked once whether an unseen caller may
         // enter it, and asked once which bodies its surfaces enter, however
         // many surfaces that is.
-        (2813, 15, 31, 189),
+        (2797, 15, 31, 189),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -257,12 +257,12 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // The entry's facts wake once when its own analysis settles.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1220,
+        1253,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        465,
+        425,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(
@@ -304,7 +304,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // way there.
     assert_eq!(
         analyzed_activations.len(),
-        624,
+        607,
         "the fixture's total AnalyzeActivation completions, repeats included",
     );
     let frontier_analyses = analyzed_activations.iter().cloned().collect::<HashSet<_>>();

@@ -15945,7 +15945,7 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// walk only reports the kinds it saw; a row appearing or leaving is the
 /// census fixtures changing shape, which wants looking at either way.
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
-    &[("case", 64, 39), ("entry", 135, 123), ("receive", 2, 0)];
+    &[("case", 63, 39), ("entry", 128, 121), ("receive", 2, 0)];
 
 /// The subjects at which testing `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
@@ -16241,7 +16241,7 @@ const SURFACE_MEMBERSHIP_CENSUS: [(&str, usize, usize); 9] = [
     ),
     (
         "fixtures/01135_two_reduces_over_one_value_through_a_user_enumerable_each_keep_their_own_accumulator_type.fz",
-        6,
+        7,
         0,
     ),
     ("fixtures/01425_callable_union_capture_containment.fz", 5, 0),
@@ -28361,7 +28361,7 @@ fn compiler2_a_stream_over_any_enumerable_keeps_its_activations_finite() {
 
     let counted = |label: &str| activations.get(label).map_or(0, BTreeSet::len);
     let measured = [
-        ("Stream.compose/2#lambda@0/2", 3),
+        ("Stream.compose/2#lambda@0/2", 4),
         ("Stream.compose/2", 2),
         ("Enumerable.Stream.reduce/3", 2),
         ("Enumerable.List.reduce/3", 2),
@@ -28375,12 +28375,12 @@ fn compiler2_a_stream_over_any_enumerable_keeps_its_activations_finite() {
     for (label, expected) in measured {
         assert_eq!(counted(label), expected, "activations of {label}");
     }
-    // A dispatch join merges rows that differ in one input, so
-    // `Kernel.compare/2` and `Kernel.fz_value_cmp_ref/2` are keyed once at
-    // `int | float` beside a non-number, not once at each.
+    // Range's integer inputs exclude the generic comparison path.
+    // The composed reducer sees an integer with the generic accumulator
+    // as well as the integer list's narrower accumulator.
     assert_eq!(
         activations.values().map(BTreeSet::len).sum::<usize>(),
-        118,
+        99,
         "activations of the whole program"
     );
 }

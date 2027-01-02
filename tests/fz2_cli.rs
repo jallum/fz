@@ -42,14 +42,14 @@ const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 621,
+        runtime_demand_walks: 625,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00571_enum_predicate_search.fz",
         golden: "fixtures/00571_enum_predicate_search.fz",
-        runtime_demand_walks: 600,
+        runtime_demand_walks: 604,
         mainline_runtime_demand_walks: 6378,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
@@ -2491,15 +2491,15 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         FormulaWork {
             evaluations: 625,
             runtime_demand_evaluations: 59,
-            initial: 494,
-            content_caused: 129,
+            initial: 497,
+            content_caused: 126,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 575,
-            unchanged_outputs: 50,
+            changed_outputs: 576,
+            unchanged_outputs: 49,
             already_pending: 3,
-            blocked_completions: 121,
+            blocked_completions: 118,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2520,9 +2520,9 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 76),
-            ("changed_revision_wake", 373),
-            ("gate_expansion", 175),
+            ("blocked_waiter_expansion", 64),
+            ("changed_revision_wake", 386),
+            ("gate_expansion", 174),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2576,12 +2576,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (409, 4),
+        (422, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        415,
+        428,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();

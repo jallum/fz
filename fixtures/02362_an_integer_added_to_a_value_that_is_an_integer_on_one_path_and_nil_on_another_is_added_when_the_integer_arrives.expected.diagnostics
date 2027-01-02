@@ -1,0 +1,13 @@
+warning[type/possible-argument-error]: argument 2 to `+/2` may fall outside its spec
+  --> fixtures/02362_an_integer_added_to_a_value_that_is_an_integer_on_one_path_and_nil_on_another_is_added_when_the_integer_arrives.fz:4:17
+     |
+4 |     IO.puts(1 + x)
+     |                 ^ expected int | float, but this value can also be :nil
+     |
+  --> runtime:Kernel.fz:1336:19
+     |
+1331 |   @spec integer + integer :: integer
+     |                   ------- one of the accepted input types is declared here
+     |
+     = help: Handle :nil before making this call.
+

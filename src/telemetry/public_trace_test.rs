@@ -2090,27 +2090,27 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         fixture: "fixtures/00567_fz_f98_range_map_converges.fz",
         activations: lifecycle(56, 56, 0),
         shifts: shifts(2, 7),
-        analyze_evaluations: 157,
+        analyze_evaluations: 147,
         analyze_zero_change: 5,
         // Macro readiness is a retained content dependency. Each of the seven
         // executables lays out its inputs and its return as two facts.
-        total_evaluations: 731,
+        total_evaluations: 727,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
         activations: lifecycle(195, 195, 0),
         shifts: shifts(25, 74),
-        analyze_evaluations: 575,
+        analyze_evaluations: 564,
         analyze_zero_change: 24,
-        total_evaluations: 1176,
+        total_evaluations: 1157,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
         activations: lifecycle(222, 222, 0),
         shifts: shifts(40, 65),
-        analyze_evaluations: 624,
+        analyze_evaluations: 607,
         analyze_zero_change: 21,
-        total_evaluations: 1594,
+        total_evaluations: 1578,
     },
 ];
 

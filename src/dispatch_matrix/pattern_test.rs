@@ -196,6 +196,7 @@ fn partial_helper(ty: Ty) -> PatternGuardDispatch<Ty> {
 
 struct Helpers {
     int: Ty,
+    float: Ty,
     is_int: Rc<PatternGuardDispatch<Ty>>,
     is_float: Rc<PatternGuardDispatch<Ty>>,
     only_int: Rc<PatternGuardDispatch<Ty>>,
@@ -216,6 +217,7 @@ impl Helpers {
         let float = types.float();
         Self {
             int,
+            float,
             is_int: Rc::new(predicate_helper(1, &[(0, int)])),
             is_float: Rc::new(predicate_helper(1, &[(0, float)])),
             only_int: Rc::new(partial_helper(int)),
@@ -324,6 +326,35 @@ fn a_guard_that_is_a_type_predicate_builds_the_row_a_typed_parameter_builds() {
 
     assert_eq!(guarded.graph, typed.graph, "the call unfolds into the type question");
     assert!(guarded.guards.is_empty(), "nothing is left of the guard");
+}
+
+#[test]
+fn a_guard_proving_one_overload_does_not_multiply_dispatch_arms() {
+    let helpers = Helpers::new();
+    let mut overloaded = row(1, &[(0, helpers.int)], 0);
+    overloaded.patterns = vec![sp(x())];
+    overloaded.guard = Some(sp(call("is_int", vec![var("x")])));
+    overloaded
+        .preconditions
+        .push(vec![(PatternSubjectRef::Input(0), helpers.float)]);
+    let plan = helpers.plan_of_row(overloaded);
+    let guarded = guard_over_x(&helpers, call("is_int", vec![var("x")]));
+    assert_eq!(plan.source_matrix.arms.len(), 1);
+    assert_eq!(plan.graph, guarded.graph);
+}
+
+#[test]
+fn proving_the_first_argument_keeps_both_alternatives_for_the_second() {
+    let helpers = Helpers::new();
+    let mut overloaded = row(2, &[(0, helpers.int), (1, helpers.int)], 0);
+    overloaded.patterns[0] = sp(x());
+    overloaded.guard = Some(sp(call("is_int", vec![var("x")])));
+    overloaded.preconditions.push(vec![
+        (PatternSubjectRef::Input(0), helpers.int),
+        (PatternSubjectRef::Input(1), helpers.float),
+    ]);
+    let plan = helpers.plan_of_row(overloaded);
+    assert_eq!(plan.source_matrix.arms.len(), 2);
 }
 
 #[test]
