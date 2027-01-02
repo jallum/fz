@@ -848,11 +848,12 @@ fn an_integer_and_an_atom_with_the_same_word_are_different_keys() {
     assert!(!pool.heap.map_view_read(layout, Stored::of(twin)).is_some());
 }
 
-/// Intent: two scalars of one kind are answered from their stored words, in
-/// the order and equality the full comparator gives, in either numeric mode;
-/// every other pair is left to the comparator.
+/// Intent: two scalars of one kind are ordered from their stored words, and two
+/// scalars of one kind or two binaries are equal or not from them, as the full
+/// comparator answers in either numeric mode; every other pair is left to the
+/// comparator.
 #[test]
-fn a_scalar_pair_is_answered_from_its_words_as_the_comparator_answers_it() {
+fn a_pair_its_words_settle_is_answered_as_the_comparator_answers_it() {
     let mut pool = Pool::mixed();
     pool.values.extend([i64::MIN, i64::MAX, -1, 0, 1].map(AnyValue::int));
     for name in [
@@ -872,7 +873,7 @@ fn a_scalar_pair_is_answered_from_its_words_as_the_comparator_answers_it() {
     }
     let registry = pool.schemas.borrow();
     let cmp = TermComparator::new(&pool.node, &registry);
-    let (mut answered, mut declined) = (0, 0);
+    let (mut answered, mut declined, mut compared_binaries) = (0, 0, 0);
     for a in &pool.values {
         for b in &pool.values {
             let (sa, sb) = (Stored::of(*a), Stored::of(*b));
@@ -882,7 +883,15 @@ fn a_scalar_pair_is_answered_from_its_words_as_the_comparator_answers_it() {
                 scalars,
                 "{a:?} vs {b:?}"
             );
-            assert_eq!(stored_scalar_equal(sa, sb).is_some(), scalars, "{a:?} vs {b:?}");
+            let binaries = a.kind().is_binary_repr() && b.kind().is_binary_repr();
+            assert_eq!(stored_equal(sa, sb).is_some(), scalars || binaries, "{a:?} vs {b:?}");
+            if binaries {
+                compared_binaries += 1;
+                for mode in [NumericMode::Strict, NumericMode::Widening] {
+                    let equal = cmp.compare(*a, *b, mode) == Ordering::Equal;
+                    assert_eq!(stored_equal(sa, sb), Some(equal), "{a:?} vs {b:?}");
+                }
+            }
             if !scalars {
                 declined += 1;
                 continue;
@@ -894,17 +903,13 @@ fn a_scalar_pair_is_answered_from_its_words_as_the_comparator_answers_it() {
                     Some(cmp.compare(*a, *b, mode)),
                     "{a:?} vs {b:?}"
                 );
-                assert_eq!(
-                    stored_scalar_equal(sa, sb),
-                    Some(cmp.equal(*a, *b, mode)),
-                    "{a:?} vs {b:?}"
-                );
+                assert_eq!(stored_equal(sa, sb), Some(cmp.equal(*a, *b, mode)), "{a:?} vs {b:?}");
             }
         }
     }
     assert!(
-        answered > 100 && declined > 100,
-        "{answered} answered, {declined} declined"
+        answered > 100 && declined > 100 && compared_binaries > 1,
+        "{answered} answered, {declined} declined, {compared_binaries} pairs of binaries"
     );
 }
 

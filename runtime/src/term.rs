@@ -66,13 +66,26 @@ pub(crate) fn stored_scalar_order(node: &Node, a: Stored, b: Stored) -> Option<O
     None
 }
 
-/// Whether two scalars of one kind are equal, from their stored words alone:
-/// integers and atoms by word. `None` for any other pair, as
-/// [`stored_scalar_order`].
+/// Whether two values are equal, when their stored words settle it: two
+/// integers and two atoms by word, two binaries by their bits. Any other pair
+/// is `None`. The mode never matters for the pairs this answers, so no
+/// registry or mode is needed to ask.
 #[inline(always)]
-pub(crate) fn stored_scalar_equal(a: Stored, b: Stored) -> Option<bool> {
+pub(crate) fn stored_equal(a: Stored, b: Stored) -> Option<bool> {
     let scalar = |kind: ValueKind| a.kind == u64::from(kind.tag()) && b.kind == a.kind;
-    (scalar(ValueKind::INT) || scalar(ValueKind::ATOM)).then_some(a.word == b.word)
+    if scalar(ValueKind::INT) || scalar(ValueKind::ATOM) {
+        return Some(a.word == b.word);
+    }
+    Some(stored_binary(a)? == stored_binary(b)?)
+}
+
+/// The binary a stored value is, or `None` for a value of another kind.
+#[inline(always)]
+fn stored_binary(value: Stored) -> Option<Bin> {
+    [ValueKind::BITSTRING, ValueKind::BINVIEW]
+        .into_iter()
+        .find(|kind| value.kind == u64::from(kind.tag()))
+        .map(|kind| unsafe { Bin::of_stored(value.word, kind) })
 }
 
 pub struct TermComparator<'a> {
@@ -537,12 +550,9 @@ fn same_simple_kind_cmp(node: &Node, a: AnyValue, b: AnyValue) -> Option<Orderin
 /// it: scalars by word, bitstrings by bits, identical float bits, pids and
 /// references by kind and word.
 fn same_simple_kind_equal(a: AnyValue, b: AnyValue) -> Option<bool> {
-    stored_scalar_equal(Stored::of(a), Stored::of(b)).or_else(|| match (a, b) {
+    stored_equal(Stored::of(a), Stored::of(b)).or_else(|| match (a, b) {
         (AnyValue::Float(x), AnyValue::Float(y)) if x == y => Some(true),
         (AnyValue::Opaque(x_kind, x), AnyValue::Opaque(y_kind, y)) => Some(x_kind == y_kind && x == y),
-        (AnyValue::HeapRef(_), AnyValue::HeapRef(_)) if is_bitstring(a) && is_bitstring(b) => {
-            Some(bin_of(a) == bin_of(b))
-        }
         _ => None,
     })
 }

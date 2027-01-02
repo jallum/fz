@@ -8371,7 +8371,7 @@ fn collect_extern_marshals_for_call_target(
 /// As in `ground_var`: this `Var` has no `ValueId`
 /// and so never appears in type inference's `value_types`. Registering its
 /// `Ty` here is what lets `lower_eq_binop`'s same-kind fast paths recognize
-/// it instead of falling back to the generic boxed `fz_value_eq_ref` path —
+/// it instead of falling back to the generic boxed `fz_op_identical` path —
 /// this is the exact site responsible for boxing the `{:cont, acc}` /
 /// `{:halt, acc}` tag on every `Enum.reduce` step.
 fn lower_dispatch_const(

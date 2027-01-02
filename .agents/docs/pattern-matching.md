@@ -1170,7 +1170,7 @@ are `IrBinOp::Identical`, which tells `1` from `1.0`. A matcher holds its
 message as a stored word and kind, and `lower_eq_binop` compares a value held
 that way with an unboxed atom, or under `Identical` an unboxed integer, by two
 inline compares, of the kind and of the word (`raw_scalar_vs_stored`). `==` and
-`!=` against an unboxed integer ask `fz_value_eq_widening_ref`, because a float
+`!=` against an unboxed integer ask `fz_op_eq`, because a float
 may equal it.
 Two unboxed ints or atoms, however held (including a constant of no recorded
 type), are decided without a call: the same kind compares the two words, and

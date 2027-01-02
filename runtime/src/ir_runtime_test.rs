@@ -241,8 +241,8 @@ fn range_equality_comes_from_struct_fields() {
         let [a_word, a_kind] = stored(AnyValue::from_ref(AnyValueRef::from_raw_word(a).unwrap()).unwrap());
         let [c_word, c_kind] = stored(AnyValue::from_ref(AnyValueRef::from_raw_word(c).unwrap()).unwrap());
 
-        assert_eq!(fz_value_eq_ref(process_ptr, a_word, a_kind, b_word, b_kind), 1);
-        assert_eq!(fz_value_eq_ref(process_ptr, a_word, a_kind, c_word, c_kind), 0);
+        assert_eq!(fz_op_identical(process_ptr, a_word, a_kind, b_word, b_kind), 1);
+        assert_eq!(fz_op_identical(process_ptr, a_word, a_kind, c_word, c_kind), 0);
     });
 }
 
@@ -687,8 +687,6 @@ fn a_comparison_takes_each_operand_as_word_and_kind() {
             let [rw, rk] = stored(right);
             let before = process.heap.node.alloc_stats();
             let answers = [
-                fz_value_eq_widening_ref(process, lw, lk, rw, rk),
-                fz_value_eq_ref(process, lw, lk, rw, rk),
                 fz_op_eq(process, lw, lk, rw, rk),
                 fz_op_neq(process, lw, lk, rw, rk),
                 fz_op_identical(process, lw, lk, rw, rk),
@@ -699,8 +697,6 @@ fn a_comparison_takes_each_operand_as_word_and_kind() {
             assert_eq!(
                 answers,
                 [
-                    u64::from(loose),
-                    u64::from(strict),
                     u64::from(loose),
                     u64::from(!loose),
                     u64::from(strict),
@@ -1040,7 +1036,7 @@ fn binary_comparison_functions_agree_with_the_generic_comparator() {
         for &left in &words {
             for &right in &words {
                 let ordering = fz_value_cmp_ref(process, left, kind, right, kind);
-                let equal = fz_value_eq_widening_ref(process, left, kind, right, kind) != 0;
+                let equal = fz_op_eq(process, left, kind, right, kind) != 0;
                 let answers = [
                     fz_op_eq_bb(process, left, right),
                     fz_op_neq_bb(process, left, right),

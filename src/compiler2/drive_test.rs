@@ -11552,7 +11552,7 @@ fn a_receive_matcher_compares_a_pinned_atom_in_place() {
         .split("\nfunction ")
         .find(|function| function.lines().next().is_some_and(|header| header.contains("-> i32")))
         .expect("the program's receive has a matcher");
-    for import in ["fz_value_eq_ref", "fz_value_eq_raw_const", "fz_value_eq_widening_ref"] {
+    for import in ["fz_op_identical", "fz_value_eq_raw_const", "fz_op_eq"] {
         assert!(
             !matcher.contains(import),
             "a matcher compares an atom with a field without `{import}`:\n{matcher}"
@@ -11580,7 +11580,7 @@ fn a_stored_field_is_compared_with_an_atom_in_place() {
         "  P.pick(receive do x -> x end)\n",
         "end\n",
     ));
-    for import in ["fz_value_eq_ref", "fz_value_eq_raw_const", "fz_value_eq_widening_ref"] {
+    for import in ["fz_op_identical", "fz_value_eq_raw_const", "fz_op_eq"] {
         assert!(
             !clif.contains(import),
             "a stored field is compared with an atom without `{import}`:\n{clif}"
@@ -11598,7 +11598,7 @@ fn a_pair_that_is_not_two_atoms_still_asks_the_runtime() {
             "[String.length(\"a\")], [String.length(\"abc\")]",
         )
     };
-    for (condition, import) in [("a == b", "fz_value_eq_widening_ref"), ("a < b", "fz_value_cmp_cold")] {
+    for (condition, import) in [("a == b", "fz_op_eq"), ("a < b", "fz_value_cmp_cold")] {
         let clif = lowered_clif_text(&program(condition));
         assert!(
             declares_import(&clif, import),
