@@ -188,12 +188,13 @@ pub(crate) fn derive_function_surface(
 
     let is_macro = super::quoted_surface::is_macro_definition_head(&form_head);
     let mut clauses = Vec::new();
-    let mut declared_failure: Option<(FnClause, DeclaredFailure)> = None;
+    let mut declared_failure = None;
     let mut group_name: Option<String> = None;
     let mut name_span = Span::DUMMY;
     let mut group_span = Span::DUMMY;
 
-    for (form, specs) in forms.into_iter().zip(clause_specs) {
+    let form_count = forms.len();
+    for (index, (form, specs)) in forms.into_iter().zip(clause_specs).enumerate() {
         let node = expect_ast_node(&form, "function clause", sources)?;
         let head_name = node.head.atom_name()?;
         if head_name != form_head {
@@ -202,16 +203,6 @@ pub(crate) fn derive_function_surface(
             )));
         }
         let (name, clause, clause_name_span, failure, has_body) = decode_function_clause(occurrences, &node, sources)?;
-        if let Some(failure) = failure {
-            if declared_failure.is_some() {
-                return Err(QuotedSourceError::user(
-                    crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION,
-                    Some(clause.span),
-                    "only one clause of a function declares `raises:`: it states the domain of the whole function",
-                ));
-            }
-            declared_failure = Some((clause.clone(), failure));
-        }
         match &group_name {
             None => {
                 group_name = Some(name);
@@ -225,13 +216,36 @@ pub(crate) fn derive_function_surface(
             }
         }
         group_span = group_span.merge(clause.span);
+        if let Some(failure) = failure {
+            if declared_failure.is_some() {
+                return Err(QuotedSourceError::user(
+                    crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION,
+                    Some(clause.span),
+                    "only one clause of a function declares `raises:`: it states the domain of the whole function",
+                ));
+            }
+            if !has_body && clause.guard.is_none() {
+                if index + 1 != form_count {
+                    return Err(QuotedSourceError::user(
+                        crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION,
+                        Some(clause.span),
+                        "an unguarded `raises:` fallback must be the last clause",
+                    ));
+                }
+                let mut fallback = super::bad_arguments::explicit_fallback(&failure, &clauses, &clause)?;
+                fallback.specs = specs;
+                clauses.push(fallback);
+                continue;
+            }
+            declared_failure = Some(failure_clause(&failure, &clause)?);
+        }
         if has_body {
             clauses.push(FnClause { specs, ..clause });
         }
     }
 
-    if let Some((domain, failure)) = &declared_failure {
-        clauses.push(failure_clause(failure, domain)?);
+    if let Some(failure) = declared_failure {
+        clauses.push(failure);
     }
 
     for (spec, spec_span) in specs.iter().zip(&spec_spans) {
@@ -411,6 +425,7 @@ fn decode_function_clause(
             guard,
             body,
             specs: Default::default(),
+            declared_failure: None,
             span,
         },
         name_span,

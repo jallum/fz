@@ -582,8 +582,23 @@ def atom_to_binary(atom, encoding) when is_atom(atom) and is_encoding(encoding),
 `decode_declared_failure` (`src/compiler2/quoted_function.rs`) reads the tail,
 and `failure_clause` (`src/compiler2/bad_arguments.rs`) adds a last clause to
 the function that raises `Exception` with `reason` through `__raise__/2`. A
-function declares `raises:` on one clause, the one whose guard states its
-domain; a `message:` is refused, since the message is derived. The guard's
+function can also state the failure as a separate final catch-all after one
+guarded definition. The catch-all supplies the admission spec and the guarded
+definition supplies the argument tests and names.
+
+```elixir
+@spec copy(binary(), integer()) :: binary()
+def copy(subject, n) when is_binary(subject) and is_integer(n) and n >= 0,
+  do: fz_binary_copy(subject, n)
+
+@spec copy(any(), any()) :: no_return()
+def copy(_, _), raises: ArgumentError, reason: :badarg
+```
+
+An explicit `any()` fallback accepts calls outside the successful domain.
+A generated failure for a guarded `raises:` declaration adds no input spec.
+Only one declaration can provide the failure, and the compiler derives the
+message from the guard. The guard's
 conjuncts are the failure's wording: a call to a test of one argument gives
 that argument the wording of the one table `WORDINGS`, and any other conjunct
 is a range, judged once the tests of the arguments it names have passed. The
@@ -594,8 +609,8 @@ line per failed argument.
 A declared definition's failure is a synthesized final clause, not a dispatch
 last resort: the clause builds the message from the call's arguments, and a
 last resort (`LastResort::declared`) carries only fixed text, which cannot say
-which argument failed which test. The `@spec` alone fixes the domain, so the
-clause widens nothing: a call the `@spec` refuses is refused when compiled.
+which argument failed which test. Only an authored spec widens the domain. A call outside every declared
+input domain is still refused at compile time.
 `send/2` tests `is_destination`, its own test, because "invalid destination"
 is true of no other test.
 

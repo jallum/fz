@@ -3971,6 +3971,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     guard: clause.guard.clone(),
                     body: clause.body.clone(),
                     specs: Default::default(),
+                    declared_failure: None,
                     span: clause.span,
                 })
                 .collect(),

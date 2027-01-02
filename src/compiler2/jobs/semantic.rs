@@ -3156,10 +3156,17 @@ fn refine_function_call_surface(
 /// user can act on nothing. The gate retires when activation evidence
 /// becomes correlation-sound. The lexical source owner is carried separately
 /// from the callsite's exact source-version span.
+/// A first source clause without a spec precedes the declared domain.
+/// Later clauses inherit a spec or start a new group. A generated final
+/// failure clause has no spec and adds no accepted inputs.
 fn function_contract_is_enforced(world: &World, function: FunctionId, caller_owner: SourceOwner) -> bool {
     let (_source, surface) = world.function_definition(function);
     surface.extern_abi.is_some()
-        || (!world.is_bootstrap(caller_owner) && surface.clauses.iter().all(|clause| !clause.specs.is_empty()))
+        || (!world.is_bootstrap(caller_owner)
+            && surface
+                .clauses
+                .iter()
+                .all(|clause| clause.declared_failure.is_some() || !clause.specs.is_empty()))
 }
 
 /// What a function's contract says of one row of input types.

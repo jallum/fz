@@ -69,6 +69,40 @@ struct Range {
     arguments: Vec<usize>,
 }
 
+/// The bare fallback borrows its argument tests and bindings from the
+/// guarded head. Its own parameter names are immaterial to the formatter.
+pub(super) fn explicit_fallback(
+    failure: &DeclaredFailure,
+    preceding: &[FnClause],
+    fallback: &FnClause,
+) -> Result<FnClause, QuotedSourceError> {
+    let [domain] = preceding else {
+        return Err(refused(
+            fallback.span,
+            "needs one preceding guarded clause to explain which arguments failed",
+        ));
+    };
+    let mut names = std::collections::BTreeSet::new();
+    for param in &fallback.params {
+        match &param.node {
+            Pattern::Wildcard => {}
+            Pattern::Var(var) if names.insert(&var.name) => {}
+            _ => {
+                return Err(refused(
+                    param.span,
+                    "needs a catch-all head with distinct variables or wildcards",
+                ));
+            }
+        }
+    }
+    if domain.params.len() != fallback.params.len() {
+        return Err(refused(fallback.span, "must have the same arity as the guarded clause"));
+    }
+    let mut clause = failure_clause(failure, domain)?;
+    clause.span = fallback.span;
+    Ok(clause)
+}
+
 /// The clause that raises `failure` for a call `clause` does not take.
 pub(super) fn failure_clause(failure: &DeclaredFailure, clause: &FnClause) -> Result<FnClause, QuotedSourceError> {
     let span = clause.span;
@@ -124,6 +158,7 @@ pub(super) fn failure_clause(failure: &DeclaredFailure, clause: &FnClause) -> Re
         guard: None,
         body,
         specs: Default::default(),
+        declared_failure: Some(failure.exception.clone()),
         span,
     })
 }

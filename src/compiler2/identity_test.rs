@@ -96,6 +96,7 @@ fn function_surface_with_int(name: &str, value: i64) -> FunctionSurface {
             guard: None,
             body: Spanned::dummy(Expr::Int(value)),
             specs: Default::default(),
+            declared_failure: None,
             span: crate::source::Span::DUMMY,
         }],
         is_macro: false,
