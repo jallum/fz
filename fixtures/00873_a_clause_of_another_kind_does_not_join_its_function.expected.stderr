@@ -1,0 +1,2 @@
+error[resolve/duplicate-function]: defp f/1 already defined as def
+  --> fixtures/00873_a_clause_of_another_kind_does_not_join_its_function.fz:4:3

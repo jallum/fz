@@ -420,7 +420,7 @@ pub(crate) struct TypePredicate {
 pub struct FunctionSource {
     pub owner: SourceOwner,
     pub owner_module: ModuleId,
-    pub namespace: Namespace,
+    pub(crate) scopes: ClauseScopes,
     pub capture_params: Vec<crate::ast::Var>,
     pub variadic: bool,
     /// What the function's per-clause `@spec`s say when it is a type
@@ -432,6 +432,55 @@ pub struct FunctionSource {
 impl FunctionSource {
     pub fn declared_root(&self) -> Option<&QuotedSourceRoot> {
         self.body.declared_root()
+    }
+
+    /// The namespace the definition captured. Expansion leaves every clause
+    /// readable in it.
+    pub fn namespace(&self) -> Namespace {
+        self.scopes.captured
+    }
+}
+
+/// The namespaces a function's clauses were written in. A definition is a list
+/// of items, its clauses and their `@spec`s, and an attribute, an `alias` or an
+/// `import` between two clauses puts the later one in another namespace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ClauseScopes {
+    /// The namespace the first clause was written in.
+    captured: Namespace,
+    /// Each item from which on the definition is in another namespace.
+    moves: Vec<(usize, Namespace)>,
+}
+
+impl ClauseScopes {
+    /// The items from `item` on were written in `namespace`.
+    pub(crate) fn move_to(&mut self, item: usize, namespace: Namespace) {
+        if self.at(item) != namespace {
+            self.moves.push((item, namespace));
+        }
+    }
+
+    /// The namespace the item at `item` was written in.
+    pub(crate) fn at(&self, item: usize) -> Namespace {
+        self.moves
+            .iter()
+            .rev()
+            .find(|(from, _)| *from <= item)
+            .map_or(self.captured, |(_, namespace)| *namespace)
+    }
+
+    /// Whether every item was written in the one namespace.
+    pub(crate) fn is_one(&self) -> bool {
+        self.moves.is_empty()
+    }
+}
+
+impl From<Namespace> for ClauseScopes {
+    fn from(captured: Namespace) -> Self {
+        Self {
+            captured,
+            moves: Vec::new(),
+        }
     }
 }
 
@@ -1364,7 +1413,7 @@ impl FunctionState {
 fn source_same(left: &FunctionSource, right: &FunctionSource) -> bool {
     left.owner == right.owner
         && left.owner_module == right.owner_module
-        && left.namespace == right.namespace
+        && left.scopes == right.scopes
         && left.capture_params == right.capture_params
         && left.variadic == right.variadic
         && left.body.same_as(&right.body)

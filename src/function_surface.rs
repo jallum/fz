@@ -38,6 +38,7 @@ pub(crate) trait CallableSurface {
         self.extern_abi()?;
         Some(SpecDecl {
             name: self.name().to_string(),
+            item: 0,
             param_body_tokens: self.extern_param_tokens().to_vec(),
             result_body_tokens: self.extern_ret_tokens().clone(),
             constraints: self.extern_constraints().to_vec(),

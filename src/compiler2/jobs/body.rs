@@ -13,8 +13,7 @@ use std::rc::Rc;
 
 use crate::ast::{
     AfterClause, BinOp, BitField, BitSize, CallableName, CatchClause, Expr, FnClause, LambdaClause, MatchClause,
-    ModuleTarget, Pattern, PatternBitSize, QuoteForm, RaisingForm, RescueClause, Spanned, TryForm, UnOp, Var,
-    WithBinding,
+    Pattern, PatternBitSize, QuoteForm, RaisingForm, RescueClause, Spanned, TryForm, UnOp, Var, WithBinding,
 };
 use crate::diag::Diagnostic;
 use crate::diag::codes;
@@ -500,7 +499,7 @@ pub(super) fn lower_function(
             collect_local_pattern_requirements(
                 world,
                 tel,
-                source.namespace,
+                source.namespace(),
                 user,
                 source.owner,
                 param,
@@ -512,7 +511,7 @@ pub(super) fn lower_function(
             collect_local_dispatch_requirements(
                 world,
                 tel,
-                source.namespace,
+                source.namespace(),
                 user,
                 source.owner,
                 guard,
@@ -523,7 +522,7 @@ pub(super) fn lower_function(
         collect_local_dispatch_requirements(
             world,
             tel,
-            source.namespace,
+            source.namespace(),
             user,
             source.owner,
             &clause.body,
@@ -669,7 +668,7 @@ fn collect_local_dispatch_requirements(
             }
             for clause in rescue {
                 for exception in &clause.exceptions {
-                    let module = world.resolve_module_name(namespace, &exception.node);
+                    let module = world.resolve_module_target(namespace, &exception.node);
                     record_struct_reference(
                         world,
                         tel,
@@ -1533,7 +1532,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         source: &'f FunctionSource,
         surface: &'f FunctionSurface,
     ) -> Self {
-        let namespace = source.namespace;
+        let namespace = source.namespace();
         Self {
             world,
             telemetry,
@@ -3477,7 +3476,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 return HandlerBinds::Every;
             }
             for exception in &rescue.exceptions {
-                modules.push(self.world.resolve_module_name(self.namespace, &exception.node));
+                modules.push(self.world.resolve_module_target(self.namespace, &exception.node));
             }
         }
         HandlerBinds::Modules(modules)
@@ -3509,9 +3508,14 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arms.push(HandlerArm::rescue(row(Pattern::Wildcard, bound.clone()), clause));
             }
             for exception in &rescue.exceptions {
-                let atom = self.world.module_alias_atom(self.namespace, &exception.node);
+                let module = self.world.resolve_module_target(self.namespace, &exception.node);
+                let atom = self
+                    .world
+                    .module_name(module)
+                    .expect("a rescued exception is a named module")
+                    .atom_name();
                 let named = Pattern::Struct {
-                    module: ModuleTarget::Unresolved(exception.node.clone()),
+                    module: exception.node.clone(),
                     fields: Vec::new(),
                 };
                 let value = match rescue.binding {

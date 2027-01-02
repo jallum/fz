@@ -698,10 +698,11 @@ pub(crate) trait QuotedExpansionCtx {
             .map(Some)
     }
 
-    /// Refuses a bare call inside a function that reaches an imported macro
-    /// when the function's module defines `head/arity` itself. A call that
-    /// reaches a function is lowered, and refused there.
-    fn refuse_imported_macro_the_module_defines(
+    /// Refuses a bare name inside a function that both an import and the
+    /// function's module give a meaning, where lowering could not: the name
+    /// reaches a macro, which expansion leaves no call of, or the scope has
+    /// moved past the one lowering reads.
+    fn refuse_import_conflict(
         &mut self,
         node: &QuotedAstNode,
         scope: ScopeSnapshot,
@@ -709,9 +710,12 @@ pub(crate) trait QuotedExpansionCtx {
         arity: usize,
         callable: &BareCallable,
     ) -> Result<(), fz_engine::FatalError> {
-        let (NamespaceSymbol::Macro(_), Some(function)) = (&callable.reached, scope.function_id()) else {
+        let Some(function) = scope.function_id() else {
             return Ok(());
         };
+        if !scope.is_rebound() && !matches!(callable.reached, NamespaceSymbol::Macro(_)) {
+            return Ok(());
+        }
         let user = BareUser {
             module: scope.module_id(),
             function,
@@ -737,7 +741,7 @@ pub(crate) trait QuotedExpansionCtx {
         if imported.is_none()
             && let Some(callable) = &callable
         {
-            self.refuse_imported_macro_the_module_defines(node, scope, head, arity, callable)?;
+            self.refuse_import_conflict(node, scope, head, arity, callable)?;
         }
         let symbol = callable.map(|callable| callable.reached);
         if let Some(NamespaceSymbol::Macro(function)) = symbol
@@ -862,9 +866,8 @@ pub(crate) trait QuotedExpansionCtx {
     /// Whether lowering, which reads only the namespace the definition
     /// captured, binds the unqualified name `name/arity` to `function`.
     fn lowering_resolves_to(&mut self, scope: ScopeSnapshot, name: &str, arity: usize, function: FunctionId) -> bool {
-        let origin = scope.body_origin().unwrap_or_else(|| scope.namespace());
         matches!(
-            self.world().lookup_callable_namespace(origin, name, arity),
+            self.world().lookup_callable_namespace(scope.captured(), name, arity),
             Some(NamespaceSymbol::Function(there) | NamespaceSymbol::Callable(there)) if there == function
         )
     }
@@ -1001,7 +1004,13 @@ pub(crate) trait QuotedExpansionCtx {
             if imported.is_none() && !scope.is_rebound() {
                 return Ok(None);
             }
-            let function = match call_node_symbol(self.world(), imported, scope, &name, wanted) {
+            let callable = call_node_callable(self.world(), imported, scope, &name, wanted);
+            if imported.is_none()
+                && let Some(callable) = &callable
+            {
+                self.refuse_import_conflict(&target_node, scope, &name, wanted, callable)?;
+            }
+            let function = match callable.map(|callable| callable.reached) {
                 Some(NamespaceSymbol::Callable(function)) => {
                     return Ok(Some(ExpandedValue::Blocked(Box::new(
                         self.wait_for_callable_module_interface(function),

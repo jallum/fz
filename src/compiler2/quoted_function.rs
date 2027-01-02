@@ -2,8 +2,8 @@ use super::identity::TypePredicate;
 use super::type_expr::{TypeExpr, parse_type_expr};
 use crate::ast::{
     AfterClause, Attribute, BinOp, BitField, BitFieldSpec, BitSize, BitType, CallableName, CatchClause, Endian, Expr,
-    FnClause, LambdaClause, MatchClause, Pattern, PatternBitSize, PatternField, QuoteForm, RescueClause, Spanned,
-    SpecDecl, TryForm, TypeExprBody, UnOp, Var, VarContext, WithBinding,
+    FnClause, LambdaClause, MatchClause, ModuleTarget, Pattern, PatternBitSize, PatternField, QuoteForm, RescueClause,
+    Spanned, SpecDecl, TryForm, TypeExprBody, UnOp, Var, VarContext, WithBinding,
 };
 use crate::dispatch_matrix::ProjectedProperty;
 use crate::function_surface::FunctionSurface;
@@ -154,7 +154,7 @@ pub(crate) fn derive_function_surface(
     let mut forms = Vec::new();
     let mut clause_specs: Vec<Vec<SpecDecl>> = Vec::new();
     let mut pending_specs = Vec::new();
-    for item in root.cursor().list_iter() {
+    for (index, item) in root.cursor().list_iter().enumerate() {
         let item = item?;
         let node = expect_ast_node(&item, "grouped function item", sources)?;
         let head = node.head.atom_name()?;
@@ -165,11 +165,12 @@ pub(crate) fn derive_function_surface(
         }
         if head.starts_with('@') {
             attr_spans.push(node.span.unwrap_or(Span::DUMMY));
-            let attr = decode_attribute(&item, sources)?;
-            let Attribute::Spec(spec) = &attr else {
+            let mut attr = decode_attribute(&item, sources)?;
+            let Attribute::Spec(spec) = &mut attr else {
                 attrs.push(attr);
                 continue;
             };
+            spec.item = index;
             pending_specs.push(spec.clone());
             attrs.push(attr);
         } else {
@@ -1317,7 +1318,7 @@ fn split_guarded_heads(
 
 /// What a rescue head says: the variable it binds, if any, and the
 /// exceptions it takes, each with the span of its name.
-type RescueHead = (Option<Spanned<Var>>, Vec<Spanned<ModuleName>>);
+type RescueHead = (Option<Spanned<Var>>, Vec<Spanned<ModuleTarget>>);
 
 /// The head of a rescue clause: `e`, `_`, `Alias`, `[A, B]`, `e in Alias` or
 /// `e in [A, B]`. Anything else is refused with Elixir's words and the head
@@ -1339,8 +1340,11 @@ fn decode_rescue_head(
     if cursor.is_list_like() {
         return Ok((
             None,
-            rescue_aliases(cursor, clause_span, sources)?.ok_or_else(|| invalid(clause_span))?,
+            rescue_exceptions(cursor, clause_span, sources)?.ok_or_else(|| invalid(clause_span))?,
         ));
+    }
+    if let Some(exception) = rescue_exception(cursor, clause_span, sources)? {
+        return Ok((None, vec![exception]));
     }
     let Some(node) = cursor.ast_node(sources)? else {
         return Err(invalid(clause_span));
@@ -1352,19 +1356,14 @@ fn decode_rescue_head(
             Vec::new(),
         ));
     }
-    if is_alias(cursor, sources)? {
-        return Ok((None, vec![rescue_alias(cursor, span, sources)?]));
-    }
     let Some((left, right)) = rescue_in_operands(&node)? else {
         return Err(invalid(span));
     };
     let binding = rescue_binding(&left, span, sources)?.ok_or_else(|| invalid(span))?;
     let exceptions = if right.is_list_like() {
-        rescue_aliases(&right, span, sources)?
-    } else if is_alias(&right, sources)? {
-        Some(vec![rescue_alias(&right, span, sources)?])
+        rescue_exceptions(&right, span, sources)?
     } else {
-        None
+        rescue_exception(&right, span, sources)?.map(|exception| vec![exception])
     };
     Ok((binding, exceptions.ok_or_else(|| invalid(span))?))
 }
@@ -1408,33 +1407,41 @@ fn rescue_binding(
     })
 }
 
-/// The aliases of a `[A, B]` rescue list; `None` when an item is not an alias.
-fn rescue_aliases(
+/// The exceptions of a `[A, B]` rescue list; `None` when an item names none.
+fn rescue_exceptions(
     cursor: &QuotedSourceCursor,
     clause_span: Span,
     sources: &SourceMap,
-) -> Result<Option<Vec<Spanned<ModuleName>>>, QuotedSourceError> {
-    let mut aliases = Vec::new();
+) -> Result<Option<Vec<Spanned<ModuleTarget>>>, QuotedSourceError> {
+    let mut exceptions = Vec::new();
     for item in cursor.list_items()? {
-        if !is_alias(&item, sources)? {
+        let Some(exception) = rescue_exception(&item, clause_span, sources)? else {
             return Ok(None);
-        }
-        aliases.push(rescue_alias(&item, clause_span, sources)?);
+        };
+        exceptions.push(exception);
     }
-    Ok((!aliases.is_empty()).then_some(aliases))
+    Ok((!exceptions.is_empty()).then_some(exceptions))
 }
 
-/// One rescued name with the span it was written at.
-fn rescue_alias(
+/// One rescued exception with the span it was written at: an alias, or the
+/// atom an alias became where the scope had moved past the definition's. An
+/// atom carries no span, so it takes the head's.
+fn rescue_exception(
     cursor: &QuotedSourceCursor,
-    clause_span: Span,
+    head_span: Span,
     sources: &SourceMap,
-) -> Result<Spanned<ModuleName>, QuotedSourceError> {
+) -> Result<Option<Spanned<ModuleTarget>>, QuotedSourceError> {
+    if let Some(module) = module_atom(cursor) {
+        return Ok(Some(Spanned::new(ModuleTarget::Exact(module), head_span)));
+    }
+    if !is_alias(cursor, sources)? {
+        return Ok(None);
+    }
     let node = expect_ast_node(cursor, "rescue alias", sources)?;
-    Ok(Spanned::new(
-        alias_from_args(&node.tail.list_items()?)?,
-        node.span.unwrap_or(clause_span),
-    ))
+    Ok(Some(Spanned::new(
+        ModuleTarget::Unresolved(alias_from_args(&node.tail.list_items()?)?),
+        node.span.unwrap_or(head_span),
+    )))
 }
 
 fn source_text(sources: &SourceMap, span: Span) -> String {
@@ -2485,6 +2492,7 @@ pub(crate) fn decode_spec_decl(
     parser.expect_eof("end of @spec")?;
     Ok(SpecDecl {
         name,
+        item: 0,
         param_body_tokens,
         result_body_tokens: TypeExprBody(result_body_tokens),
         constraints,

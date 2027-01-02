@@ -3155,7 +3155,11 @@ impl World {
             | super::identity::FunctionState::Noted { source } => source.as_ref(),
             super::identity::FunctionState::Placeholder => return None,
         };
-        Some(ScopeSnapshot::function(source.owner_module, source.namespace, function))
+        Some(ScopeSnapshot::function(
+            source.owner_module,
+            source.namespace(),
+            function,
+        ))
     }
 
     pub(crate) fn function_arity(&self, function: FunctionId) -> usize {
@@ -5448,7 +5452,7 @@ impl World {
         let fn_source = FunctionSource {
             owner: owner_source.owner,
             owner_module: owner_source.owner_module,
-            namespace,
+            scopes: namespace.into(),
             capture_params,
             variadic: surface.variadic,
             type_predicate: None,

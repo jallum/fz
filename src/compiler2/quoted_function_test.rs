@@ -806,7 +806,10 @@ fn rescue_shape(clause: &crate::ast::RescueClause) -> (Option<String>, Vec<Strin
         clause
             .exceptions
             .iter()
-            .map(|exception| exception.node.atom_name())
+            .map(|exception| match &exception.node {
+                crate::ast::ModuleTarget::Unresolved(name) => name.atom_name(),
+                crate::ast::ModuleTarget::Exact(name) => panic!("an alias as written names no module yet: {name}"),
+            })
             .collect(),
     )
 }

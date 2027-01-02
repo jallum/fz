@@ -77,12 +77,26 @@ qualified as <code>Math.double(21)</code>.</p>
 
 <p>The full name of that function is <code>App.Clock.tick/0</code>.</p>
 
-<p>A function is defined once in a module. Its clauses sit together; a
-second written definition further down the body is an error that points at
-both. A macro that expands to a clause of a function the module already
-defines adds that clause instead, and the clauses keep the order the module
-defines them in. A module can mark a function so that a later definition
-replaces it:</p>
+<p>The clauses of a function are tried in the order the module defines them,
+and they need not sit together. An attribute, an alias or an expression may
+stand between two clauses, and each clause reads the attributes, aliases and
+imports in force where it is written:</p>
+
+<pre><span class="kw">defmodule</span> <span class="ty">Price</span> <span class="kw">do</span>
+  @rate <span class="num">5</span>
+  <span class="kw">def</span> <span class="fn">tax</span>(<span class="str">:food</span>), <span class="kw">do:</span> @rate
+
+  @rate <span class="num">20</span>
+  <span class="kw">def</span> <span class="fn">tax</span>(_), <span class="kw">do:</span> @rate
+<span class="kw">end</span></pre>
+
+<p><code>Price.tax(:food)</code> is <code>5</code> and
+<code>Price.tax(:toys)</code> is <code>20</code>. Another function between two
+clauses gets a warning that the clauses should be grouped together. A later
+clause must be the same kind of definition: a <code>defp</code> after a
+<code>def</code> of one name and arity is an error that points at both. A macro
+can add a clause too. A module can also mark a function so that a later
+definition replaces it:</p>
 
 <pre><span class="kw">defmodule</span> <span class="ty">NotFound</span> <span class="kw">do</span>
   <span class="kw">def</span> <span class="fn">message</span>(_e), <span class="kw">do:</span> <span class="str">"not found"</span>

@@ -491,10 +491,9 @@ pub struct AfterClause {
 pub struct RescueClause {
     /// The variable the exception is bound to, when the head names one.
     pub binding: Option<Spanned<Var>>,
-    /// The exceptions the clause takes, by module name, each with the span
-    /// of the name as written. Empty takes every exception, the way a bare
-    /// variable does.
-    pub exceptions: Vec<Spanned<ModuleName>>,
+    /// The exceptions the clause takes, each with the span of the name as
+    /// written. Empty takes every exception, the way a bare variable does.
+    pub exceptions: Vec<Spanned<ModuleTarget>>,
     pub body: Spanned<Expr>,
     /// Span of the whole clause: `head -> body`.
     pub span: Span,
@@ -831,6 +830,9 @@ pub enum Attribute {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpecDecl {
     pub name: String,
+    /// Which of its definition's items wrote it, and so which scope its type
+    /// names are read in.
+    pub item: usize,
     /// Per-parameter type-expression body tokens. `param_body_tokens.len()`
     /// gives the declared arity (used for parse-time arity-vs-fn checks).
     pub param_body_tokens: Vec<TypeExprBody>,

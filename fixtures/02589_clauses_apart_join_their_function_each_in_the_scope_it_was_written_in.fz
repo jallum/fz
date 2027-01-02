@@ -1,0 +1,154 @@
+#---
+# purpose: "clauses of one function with an attribute, an alias, an import, a statement or a module between them are one function, and each clause reads the attributes, aliases and imports in force where it was written: in its head, its guard, its body, its closures and its spec"
+# oracle: self
+# oracle.stamp: d008d57be8fc2141
+#---
+defmodule Near do
+  defstruct x: 1
+
+  @type t :: integer
+end
+
+defmodule Far do
+  defstruct x: 2
+
+  @type t :: binary
+end
+
+defmodule NearError do
+  defexception message: "near"
+end
+
+defmodule FarError do
+  defexception message: "far"
+end
+
+defmodule Limits do
+  defguard big(n) when n > 10
+  def limit(), do: 10
+end
+
+defmodule Small do
+  defguard tiny(n) when n < 2
+end
+
+defmodule Make do
+  defmacro clause(n) do
+    quote do
+      def made(unquote(n)), do: {unquote(n), :made}
+    end
+  end
+end
+
+defmodule Apart do
+  require Make
+
+  @step 1
+  def attribute(0), do: @step
+  @step 2
+  def attribute(1), do: @step
+  @step 3
+  def attribute(n), do: Enum.map([n], fn x -> x + @step end)
+
+  alias String, as: Text
+  def aliased(0), do: Text.upcase("a")
+  alias Integer, as: Text
+  def aliased(n), do: {Text.to_string(n), Text, &Text.to_string/1}
+
+  alias Near, as: Point
+  def matched(%Point{x: x}), do: {:near, x}
+  alias Far, as: Point
+  def matched(%Point{x: x}), do: {:far, x, %Point{x: 5}}
+
+  alias Near, as: Kind
+  @spec specced(Kind.t()) :: integer
+  def specced(0), do: 0
+  alias Far, as: Kind
+  @spec specced(Kind.t()) :: integer
+  def specced(_), do: 1
+
+  alias NearError, as: Failure
+  def rescued(0) do
+    raise Failure
+  rescue
+    error in Failure -> {:near, error.message}
+  end
+  alias FarError, as: Failure
+  def rescued(_) do
+    raise Failure
+  rescue
+    error in Failure -> {:far, error.message}
+  end
+
+  def rescued_in_body() do
+    alias NearError, as: Failure
+    try do
+      raise Failure
+    rescue
+      error in [Failure, ArgumentError] -> {:near, error.message}
+    end
+  end
+
+  def imported(0), do: :none
+  import Limits
+  def imported(n) when big(n), do: {:big, limit(), (&limit/0).()}
+  import Small
+  def imported(n) when tiny(n), do: :tiny
+  def imported(_), do: :middling
+
+  def spoken(0), do: :before
+  IO.puts("between two clauses")
+  def spoken(_), do: :after
+
+  @step 10
+  def unquote(:mixed)(0), do: @step
+  @step 20
+  def mixed(1), do: @step
+  @step 30
+  def unquote(:mixed)(_), do: @step
+
+  def made(0), do: @step
+  Make.clause(1)
+  @step 40
+  def made(_), do: @step
+
+  @step 50
+  def replaced(0), do: @step
+  @step 60
+  def replaced(_), do: @step
+  defoverridable replaced: 1
+  @step 70
+  def replaced(5), do: @step
+  @step 80
+  def replaced(n), do: {super(n), @step}
+
+  @step 90
+  defmacro expanded(0), do: @step
+  @step 100
+  defmacro expanded(_), do: @step
+end
+
+defmodule Uses do
+  require Apart
+
+  def both(), do: {Apart.expanded(0), Apart.expanded(1)}
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect({Apart.attribute(0), Apart.attribute(1), Apart.attribute(2)})
+    {text, module, capture} = Apart.aliased(7)
+    IO.inspect({Apart.aliased(0), text, module, capture.(8)})
+    IO.inspect({Apart.matched(%Near{}), Apart.matched(%Far{})})
+    IO.inspect({Apart.specced(0), Apart.specced("abc")})
+    IO.inspect({Apart.rescued(0), Apart.rescued(1), Apart.rescued_in_body()})
+    IO.inspect({Apart.imported(0), Apart.imported(20), Apart.imported(1), Apart.imported(5)})
+    IO.inspect({Apart.spoken(0), Apart.spoken(1)})
+    IO.inspect({Apart.mixed(0), Apart.mixed(1), Apart.mixed(2)})
+    IO.inspect({Apart.made(0), Apart.made(1), Apart.made(2)})
+    IO.inspect({Apart.replaced(0), Apart.replaced(1), Apart.replaced(5)})
+    IO.inspect(Uses.both())
+  end
+end
+
+Main.main()

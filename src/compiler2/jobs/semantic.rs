@@ -1217,7 +1217,7 @@ fn raises_of(
     let (source, surface) = world.function_definition(function);
     let delivers = surface.extern_delivers;
     if let Some(raises) = &surface.extern_raises {
-        let (namespace, exception) = (source.namespace, raises.exception.clone());
+        let (namespace, exception) = (source.namespace(), raises.exception.clone());
         atoms.push(world.module_alias_atom(namespace, &exception));
     }
     let mut raises = atoms
@@ -1639,7 +1639,7 @@ fn forwarding_head(world: &World, function: FunctionId) -> Option<(Namespace, St
         index,
         index_offset,
     };
-    Some((source.namespace, callee.name, call_args.len(), forwarded))
+    Some((source.namespace(), callee.name, call_args.len(), forwarded))
 }
 
 /// The first clause is the one that reads; every other clause of such a

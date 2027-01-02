@@ -142,12 +142,12 @@ fn compiler_service_define_publishes_function_source_and_threads_namespace_forwa
     let bar_source = world.function_source(bar_id).expect("bar source");
     let foo_source = world.function_source(foo_id).expect("foo source");
     assert_eq!(
-        world.lookup_namespace(foo_source.namespace, "foo"),
+        world.lookup_namespace(foo_source.namespace(), "foo"),
         Some(NamespaceSymbol::Function(foo_id)),
         "a service-defined function should capture a namespace that includes its own binding",
     );
     assert_eq!(
-        world.lookup_namespace(bar_source.namespace, "foo"),
+        world.lookup_namespace(bar_source.namespace(), "foo"),
         Some(NamespaceSymbol::Function(foo_id)),
         "the service-updated namespace should be visible to later source forms",
     );
@@ -204,15 +204,15 @@ fn compiler_service_define_and_direct_source_publish_identical_raw_function_fact
         .function_source(service_id)
         .expect("service function source");
     assert_eq!(direct_source.owner_module, service_source.owner_module);
-    assert_eq!(direct_source.namespace, service_source.namespace);
+    assert_eq!(direct_source.namespace(), service_source.namespace());
     assert_eq!(direct_source.variadic, service_source.variadic);
     assert_eq!(
         direct_source.declared_root().unwrap().key(),
         service_source.declared_root().unwrap().key()
     );
     assert_eq!(
-        world_lookup(&direct_world, direct_source.namespace, "foo"),
-        world_lookup(&service_world, service_source.namespace, "foo"),
+        world_lookup(&direct_world, direct_source.namespace(), "foo"),
+        world_lookup(&service_world, service_source.namespace(), "foo"),
         "both entry paths should capture the same namespace self-binding",
     );
 }
@@ -914,5 +914,53 @@ fn clauses_written_after_the_last_item_that_adds_clauses_publish_with_it() {
         publications_of(&source, "t", 1),
         1,
         "the walk holds a function while a written clause of it is still to come"
+    );
+}
+
+/// Whether the walk of `text` reads `small/1` as a type predicate.
+fn small_is_a_type_predicate(text: &str) -> bool {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    let code = world.submit_code(Some("predicate.fz".to_string()), text.to_string());
+    let root = grouped_function_root(&world, code, &tel);
+    let ScopePublication::Complete { .. } = publish_compiler_fragment_scope(&mut world, &tel, code, &root) else {
+        panic!("nothing in the source should block the walk");
+    };
+    let small = world.reference_function(ModuleId::GLOBAL, "small", 1);
+    let source = world.function_source(small).expect("the walk publishes small/1");
+    source.type_predicate.is_some()
+}
+
+#[test]
+fn a_function_whose_clauses_were_written_in_two_scopes_is_no_type_predicate() {
+    // A predicate is read from its source as written, against one namespace.
+    // With an alias between the clauses, one namespace would misread one of
+    // them.
+    let first = "@spec small(integer) :: true\ndef small(x) when is_integer(x), do: true\n";
+    let last = "@spec small(any) :: false\ndef small(_), do: false\n";
+    assert!(small_is_a_type_predicate(&format!("{first}{last}")));
+    assert!(!small_is_a_type_predicate(&format!(
+        "{first}alias String, as: Text\n{last}"
+    )));
+}
+
+#[test]
+fn an_extern_declared_again_is_refused_and_not_joined() {
+    // An extern is one declaration with no clauses, so nothing joins it.
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &[]);
+    let mut world = World::new();
+    let extern_abs = "extern \"C\" defp abs(integer) :: integer\n";
+    let text = format!("{extern_abs}alias String, as: Text\n{extern_abs}");
+    let code = world.submit_code(Some("externs.fz".to_string()), text);
+    let root = grouped_function_root(&world, code, &tel);
+    let surface = read_compiler_fragment_surface(&root, &world.source_map().borrow()).expect("fragment surface");
+    let scope = ScopeSnapshot::module(ModuleId::GLOBAL, Namespace::default());
+    assert!(publish_scope(&mut world, &tel, None, code, scope, &surface).is_err());
+    let refused = capture.last(&["fz", "diag", "error"]).expect("a diagnostic");
+    assert_eq!(
+        crate::compiler2::drive_harness::metadata_str(&refused, "message"),
+        "extern abs/1 already defined as extern"
     );
 }
