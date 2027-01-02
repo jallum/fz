@@ -128,6 +128,12 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
   (`fold_module_atom_alias`, `quoted_expander.rs`); outside any module the
   `nil` segment drops out. A remote call on such an alias expands the alias
   first, so decoding and the call's module lookup only ever see the atom.
+- A struct quotes as `{:%, meta, [name, {:%{}, meta, entries}]}`. The front door
+  reads any operand with its dots and calls as `name` (`parse_struct_name`), so
+  `%unquote(m){}`, `%G.name(){}` and `%@p{}` all parse. Expansion replaces the
+  name like any other expression, and decoding then takes an alias or a
+  module's atom, or in a pattern a variable, `_` or a pin; anything else is a
+  `parse/struct-name` error. `fixtures/02679_*` checks these against Elixir.
 - Keyword items are ordinary 2-tuples inside lists.
 - FZ `extern` items are quoted as `{:extern, meta, [abi_binary, options_map]}`.
   `options_map` carries the symbol `name`, `variadic`, and token payloads for

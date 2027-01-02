@@ -308,8 +308,9 @@ map pattern `%{__struct__: m = <atom>, f: p}`, where `<atom>` is
 `Pattern::AnyAtom`, which asks `Region::Type(atom)` of the subject. Elixir
 guards the module with `is_atom`, so a map whose `__struct__` is `3` is no
 struct for any of the three. The same spelling as an expression is refused with
-`parse/struct-name`. `fixtures/02055_*` checks the patterns against Elixir on
-all three paths.
+`parse/struct-name`, and so is a call or a literal that names no module, in
+either place. `fixtures/02055_*` checks the patterns against Elixir on all
+three paths.
 
 ## Pattern Payloads
 

@@ -127,22 +127,6 @@ enum ExternOption {
     Reads(Stored),
 }
 
-enum StructName {
-    Path(Vec<String>),
-    /// `__MODULE__` and the `.Upper` segments after it, if any.
-    EnclosingModule(Vec<String>),
-    /// A variable (`%module{}`), `_` or a pinned variable (`%^module{}`): the
-    /// quoted form Elixir reads, which only a pattern can use.
-    Binder(StructBinder),
-}
-
-enum StructBinder {
-    Variable(String),
-    Underscore,
-    /// The pinned name, and where the pin stands.
-    Pinned(String, Span),
-}
-
 struct BlockEnd {
     body: Stored,
     /// Where the last body line ends.
@@ -965,24 +949,8 @@ impl<'t> FrontDoorParser<'t> {
             // none of the arms below match it and the loop falls through
             // to `break`, handing the boundary to the caller's
             // `skip_newlines` (the block/`eoe` layer).
-            if self.peek_is(&Tok::LParen) && !self.space_before_at(0) {
-                lhs = self.finish_call(lhs, module_path, scope)?;
-                continue;
-            }
-            if self.peek_is(&Tok::Dot) && self.peek_is_at(1, &Tok::LParen) {
-                lhs = self.finish_closure_call(lhs, module_path, scope)?;
-                continue;
-            }
-            if self.peek_is(&Tok::Dot) && self.names_enclosing_module(&lhs) && self.dot_then_upper() {
-                lhs = self.finish_enclosing_module_alias(lhs)?;
-                continue;
-            }
-            if self.peek_is(&Tok::Dot) {
-                lhs = self.finish_remote_target(lhs)?;
-                continue;
-            }
-            if self.peek_is(&Tok::LBrack) && !self.space_before_at(0) {
-                lhs = self.finish_bracket_access(lhs, module_path, scope)?;
+            if self.postfix_follows() {
+                lhs = self.finish_postfix(lhs, module_path, scope)?;
                 continue;
             }
             if self.peek_is(&Tok::Eq) {
@@ -1075,6 +1043,30 @@ impl<'t> FrontDoorParser<'t> {
             lhs = ParsedExpr::plain(self.builder.call(op, &meta, &[lhs.root, rhs.root]), span);
         }
         Ok(lhs)
+    }
+
+    /// Whether a call, a dot or a bracket access applies to what was just read.
+    fn postfix_follows(&self) -> bool {
+        match self.peek() {
+            Tok::Dot => true,
+            Tok::LParen | Tok::LBrack => !self.space_before_at(0),
+            _ => false,
+        }
+    }
+
+    fn finish_postfix(
+        &mut self,
+        lhs: ParsedExpr<'t>,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<ParsedExpr<'t>, FrontDoorError> {
+        match self.peek() {
+            Tok::LParen => self.finish_call(lhs, module_path, scope),
+            Tok::LBrack => self.finish_bracket_access(lhs, module_path, scope),
+            _ if self.peek_is_at(1, &Tok::LParen) => self.finish_closure_call(lhs, module_path, scope),
+            _ if self.names_enclosing_module(&lhs) && self.dot_then_upper() => self.finish_enclosing_module_alias(lhs),
+            _ => self.finish_remote_target(lhs),
+        }
     }
 
     fn parse_prefix(&mut self, module_path: &[String], scope: &[String]) -> Result<ParsedExpr<'t>, FrontDoorError> {
@@ -1594,72 +1586,46 @@ impl<'t> FrontDoorParser<'t> {
         scope: &[String],
         start: Span,
     ) -> Result<ParsedExpr<'t>, FrontDoorError> {
-        let name = self.parse_struct_name()?;
+        let name = self.parse_struct_name(module_path, scope)?;
         self.expect(&Tok::LBrace, "`{`")?;
         let entries = self.parse_map_entries(module_path, scope, false)?;
         self.expect(&Tok::RBrace, "`}`")?;
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        let alias = match name {
-            StructName::Path(path) => self.builder.alias(&meta, &segments_ref(&path)),
-            StructName::Binder(binder) => self.struct_binder_node(binder, &meta)?,
-            StructName::EnclosingModule(rest) => {
-                let module = self.builder.user_variable(ENCLOSING_MODULE, &meta);
-                if rest.is_empty() {
-                    module
-                } else {
-                    self.enclosing_module_alias(&meta, module, &rest)
-                }
-            }
-        };
         let map = self.builder.call("%{}", &meta, &entries);
-        Ok(ParsedExpr::plain(self.builder.call("%", &meta, &[alias, map]), span))
+        Ok(ParsedExpr::plain(
+            self.builder.call("%", &meta, &[name.root, map]),
+            span,
+        ))
     }
 
-    fn struct_binder_node(&self, binder: StructBinder, meta: &QuotedSourceMetadata) -> Result<Stored, FrontDoorError> {
-        Ok(match binder {
-            StructBinder::Variable(name) => self.builder.user_variable(&name, meta),
-            StructBinder::Underscore => self.builder.user_variable("_", meta),
-            StructBinder::Pinned(name, span) => {
-                let meta = self.meta(span)?;
-                let variable = self.builder.user_variable(&name, &meta);
-                self.builder.call("^", &meta, &[variable])
-            }
-        })
-    }
-
-    /// The struct a `%Name{}` names: a module path, `__MODULE__` for the
-    /// module the expression stands in, or, in a pattern, a variable, `_` or a
-    /// pin that stands for the module.
-    fn parse_struct_name(&mut self) -> Result<StructName, FrontDoorError> {
+    /// The expression between `%` and `{`. Any operand is read, as Elixir reads
+    /// it: which ones name a struct is known only once macros and `unquote` have
+    /// run. An operand ends where its dots and calls do, so the `{` after it is
+    /// the struct's own even when a space stands before it.
+    fn parse_struct_name(
+        &mut self,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<ParsedExpr<'t>, FrontDoorError> {
+        let start = self.cur_span();
         match self.peek() {
-            Tok::Underscore => {
-                self.advance();
-                return Ok(StructName::Binder(StructBinder::Underscore));
-            }
+            Tok::LParen => return Err(FrontDoorError::syntax("expected %{ to define a map, got: %(", start)),
+            Tok::LBrack => return Err(FrontDoorError::syntax("expected %{ to define a map, got: %[", start)),
             Tok::Caret => {
-                let caret = self.cur_span();
                 self.advance();
-                return match self.bump() {
-                    Tok::Ident(name) => {
-                        let pin = caret.merge(self.prev_span());
-                        Ok(StructName::Binder(StructBinder::Pinned(name.clone(), pin)))
-                    }
-                    other => self.err(format!("expected a variable after `^`, got {:?}", other)),
-                };
-            }
-            Tok::Ident(name) if name != ENCLOSING_MODULE => {
-                let name = name.clone();
-                self.advance();
-                return Ok(StructName::Binder(StructBinder::Variable(name)));
+                let pinned = self.parse_struct_name(module_path, scope)?;
+                let span = start.merge(pinned.span);
+                let meta = self.meta(span)?;
+                return Ok(ParsedExpr::plain(self.builder.call("^", &meta, &[pinned.root]), span));
             }
             _ => {}
         }
-        if matches!(self.peek(), Tok::Ident(name) if name == ENCLOSING_MODULE) {
-            self.advance();
-            return Ok(StructName::EnclosingModule(self.parse_dotted_upper_segments()?));
+        let mut name = self.parse_prefix(module_path, scope)?;
+        while self.postfix_follows() {
+            name = self.finish_postfix(name, module_path, scope)?;
         }
-        self.parse_upper_path("struct").map(StructName::Path)
+        Ok(name)
     }
 
     fn parse_bitstring_literal(
@@ -2916,18 +2882,35 @@ impl<'t> FrontDoorParser<'t> {
         }
         match self.peek_at(offset) {
             Tok::Minus | Tok::Plus => !self.space_before_at(offset + 1),
-            // `x % y` and `x %y` are the modulus; `x %Point{}` and
-            // `x %__MODULE__{}` start a struct argument.
+            // `x % y` and `x %y` are the modulus; `x %Point{}`,
+            // `x %__MODULE__{}` and `x %unquote(m){}` start a struct argument.
             Tok::Percent => {
                 !self.space_before_at(offset + 1)
                     && match self.peek_at(offset + 1) {
                         Tok::Upper(_) => true,
-                        Tok::Ident(name) => name == ENCLOSING_MODULE || *self.peek_at(offset + 2) == Tok::LBrace,
+                        Tok::Ident(name) => name == ENCLOSING_MODULE || self.braces_follow_name_at(offset + 2),
                         _ => false,
                     }
             }
             Tok::KwKey(_) | Tok::ComputedKwKey(_) => true,
             tok => tok.starts_expression(),
+        }
+    }
+
+    /// Whether a name that ends at `offset`, with the parenthesised arguments it
+    /// may have, has a `{` after it.
+    fn braces_follow_name_at(&self, offset: usize) -> bool {
+        let mut offset = offset;
+        let mut depth = 0usize;
+        loop {
+            match self.peek_at(offset) {
+                Tok::LParen => depth += 1,
+                Tok::RParen if depth > 0 => depth -= 1,
+                Tok::Eof => return false,
+                tok if depth == 0 => return *tok == Tok::LBrace,
+                _ => {}
+            }
+            offset += 1;
         }
     }
 

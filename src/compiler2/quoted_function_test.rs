@@ -305,6 +305,27 @@ fn a_struct_expression_naming_its_module_with_a_variable_underscore_or_pin_is_re
 }
 
 #[test]
+fn a_struct_named_by_a_call_or_a_literal_is_refused_as_elixir_words_it() {
+    for (written, named) in [
+        ("%g(1){}", "g(1)"),
+        ("%1{}", "1"),
+        ("%\"a\"{}", "\"a\""),
+        ("%A.b(){}", "A.b()"),
+    ] {
+        let (root, sources) = grouped_function_root("struct_expr.fz", &format!("def f(), do: {written}\n"));
+        let error = derive_function_surface(&root, &sources).expect_err("the name is no module");
+        let expected = format!("expected struct name to be a compile time atom or alias, got: {named}");
+        assert!(error.to_string().contains(&expected), "{written}: {error}");
+
+        let (root, sources) = grouped_function_root("struct_pattern.fz", &format!("def f({written}), do: 1\n"));
+        let error = derive_function_surface(&root, &sources).expect_err("the name is no module and binds none");
+        let expected =
+            format!("expected struct name in a match to be a compile time atom, alias or a variable, got: {named}");
+        assert!(error.to_string().contains(&expected), "{written}: {error}");
+    }
+}
+
+#[test]
 fn source_less_ast_child_stays_source_less_under_a_spanned_parent() {
     let mut sources = crate::source::SourceMap::default();
     let version = sources.add_code(Some("generated-child.fz"), "def main(), do: generated\n");
