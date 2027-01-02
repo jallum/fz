@@ -9,8 +9,8 @@ use super::contract::{ContractArrow, ResolvedContractArrow};
 use super::drive_harness::{Drive, function_id_in_module, metadata_str};
 use super::protocol::ProtocolDomainObligation;
 use super::{
-    CallableValueKind, ClosureTarget, CodeSubmission, Compiler2, ExecutableNeed, FunctionContract, MapKey, ModuleId,
-    RootSubmission, TypeVarId, Types,
+    CallableValueKind, ClosureTarget, CodeSubmission, Compiler2, ExecutableNeed, FunctionContract, Job, MapKey,
+    ModuleId, RootSubmission, TypeVarId, Types,
 };
 use fz_engine::DriveOutcome;
 
@@ -816,7 +816,7 @@ fn derive_function_contract_carries_protocol_domain_obligation_through_transitiv
         arity: 1,
         need: ExecutableNeed::Value,
     });
-    compiler.submit_code(CodeSubmission {
+    let source = compiler.submit_code(CodeSubmission {
         name: Some("alias_protocol_domain_contract.fz".to_string()),
         text: concat!(
             "defprotocol Enumerable do\n",
@@ -832,6 +832,7 @@ fn derive_function_contract_carries_protocol_domain_obligation_through_transitiv
         )
         .to_string(),
     });
+    compiler.demand(Job::CheckDeclarations(source));
 
     assert!(
         matches!(compiler.drive(), DriveOutcome::Resolved),
@@ -919,11 +920,6 @@ fn a_union_with_a_member_no_clause_accepts_is_answered_on_the_overlap() {
         "the int member overlaps the (int, int) clause, so the call is not proven to fail"
     );
     let result = applied.result.expect("the overlap answers the clause's result");
-    assert_eq!(
-        applied.overlap_result,
-        Some(result),
-        "every overlapping clause admitted the row"
-    );
     assert!(types.is_equivalent(&result, &int), "got {}", types.display(&result));
 }
 
@@ -1182,9 +1178,8 @@ fn an_extern_refusal_says_whether_the_row_overlaps_its_domain() {
         "int | float does not fit an integer parameter whole"
     );
     assert!(partly.overlapped, "its integers are values the extern takes");
-    assert_eq!(partly.result, None, "no clause admits the row");
     assert_eq!(
-        partly.overlap_result, fits.result,
+        partly.result, fits.result,
         "the part that is taken returns what the declaration says"
     );
 
@@ -1415,7 +1410,7 @@ fn an_extern_refuses_a_union_that_spills_outside_its_domain_and_answers_for_the_
         "an extern is a raw machine call with no clause tests, so a value outside its domain would reach the wire"
     );
     let result = applied
-        .overlap_result
+        .result
         .expect("the integer part of the union is a call that returns");
     assert!(types.is_equivalent(&result, &int), "got {}", types.display(&result));
 }

@@ -1,0 +1,21 @@
+#---
+# purpose: "A clause returns a literal of a type its spec does not name, alone and beside a clause inside the spec, and the caller reads the literal"
+# kind: run
+# oracle: self
+# oracle.stamp: 19fd0cdd2712cc0e
+#---
+defmodule Main do
+  @spec text(integer) :: atom
+  def text(_), do: "s"
+
+  @spec either(integer) :: atom
+  def either(0), do: "zero"
+  def either(_), do: :other
+
+  def main() do
+    IO.inspect(text(1))
+    IO.inspect({either(0), is_binary(either(0))})
+    IO.inspect({either(1), is_atom(either(1))})
+  end
+end
+Main.main()

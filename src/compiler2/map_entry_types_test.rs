@@ -114,17 +114,6 @@ fn a_for_generator_over_a_map_binds_a_key_and_a_value_of_the_maps_types() {
 }
 
 #[test]
-fn a_map_whose_body_the_compiler_cannot_type_takes_the_types_its_spec_declares() {
-    probe_returns(
-        BY_BINARY,
-        RECEIVED,
-        "Map.to_list(m)",
-        list_of_binary_int_pairs,
-        "a map the spec types",
-    );
-}
-
-#[test]
 fn a_mixed_map_keeps_each_key_paired_with_its_own_value() {
     probe_returns(
         "%{required(:a) => integer, binary => float}",

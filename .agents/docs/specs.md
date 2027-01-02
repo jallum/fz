@@ -244,13 +244,12 @@ Compiler2 owns the active contract path:
     ([semantic-fixpoint.md](semantic-fixpoint.md)).
   - A call with an uninhabited column cannot be made; it is never refused and
     answers nothing.
-  - Result: the union, over the clauses that matched, of each clause's result
-    on its narrowed row. An extern answers instead with that union over every
-    clause the row overlaps, admitted or not (`overlap_result`): no body can say
-    what the part it takes returns. `(int | float, int)` against `+/2` takes `int` from the
-    `(int, int)` clause and `float` from the `(float, int)` clause and answers
-    `int | float`; no separate coverage pass exists
-    (`fixtures/01618_spec_polymorphic_clause_set_coverage.fz`).
+  - Result (`AppliedFunctionContract::result`): the union, over every clause the
+    row overlaps, admitted or not, of each clause's result on its narrowed row.
+    Only an extern's is read, since it has no body to say what the part it takes
+    returns. `(int | float, int)` against `+/2` is admitted by the `(int, int)`
+    clause for `int` and by the `(float, int)` clause for `float`; no separate
+    coverage pass exists (`fixtures/01618_spec_polymorphic_clause_set_coverage.fz`).
 - A variadic extern's contract carries a tail domain alongside its fixed
   parameters: the type every argument past the declared prefix must belong
   to (`extern_contract::variadic_tail_domain`). `FunctionContract::apply`
@@ -304,9 +303,15 @@ Compiler2 owns the active contract path:
   two shapes apart and it masked the partial join above, since dropping a
   `{:done, []}` rung's binding suppressed the claim without saying why it was
   wrong.
+- A caller reads what the body returned. The return a `@spec` declares is a
+  claim that nothing has proved, so it never narrows or fills in the type of a
+  call. Under `@spec trim(binary) :: binary`, a last clause `def trim(b), do: b`
+  handed a value of unknown type returns a value of unknown type: with `1` it
+  answers `1`, and `is_binary/1` of the answer is tested and is false, as in
+  Elixir (`fixtures/02473_*`). A body that returns a literal outside its spec
+  answers with that literal (`fixtures/02474_*`, `fixtures/02475_*`).
 - An extern activation's return evidence is its `FunctionContract` applied to
-  the activation's row, set directly rather than refined against a body
-  observation: an extern has no body to observe, so its declaration is the
+  the activation's row: an extern has no body to observe, so its declaration is the
   only witness of what it returns. A value outside the declared domain makes
   the call raise, so a row that may fit in part returns what the declaration
   says for the part that fits, and a row no part of which can fit never returns

@@ -309,13 +309,10 @@ end
 
 /// `Enumerable.slice(map)` returns `{:ok, n, slicer}` where `slicer` is an
 /// uncalled closure: its surface still carries a free variable for its
-/// argument and its result. `@spec slice(t(a)) :: {:ok, integer, any} | ...`
-/// bounds the third field with `any`, so this is the shape
-/// `observed_is_unconstrained`'s dead `has_vars(observed)` disjunct used to
-/// see. The disjunct is gone; the calculator alone must still read the
-/// closure through, rather than collapsing it to `any`.
+/// argument and its result. The caller reads that closure, not the `any` the
+/// callback's spec declares for the field.
 #[test]
-fn refine_observed_return_keeps_a_var_carrying_closure_out_of_a_protocol_return() {
+fn a_protocol_return_keeps_the_type_of_an_uncalled_closure_it_carries() {
     let tel = ConfiguredTelemetry::new();
     let mut world = World::new();
     world.submit_code(
@@ -359,7 +356,7 @@ end
     );
     assert!(
         !world.types().is_equivalent(&slicer, &any),
-        "the calculator should read the var-carrying closure through, not widen it to any",
+        "the caller reads the closure the body returned, not the any its spec declares",
     );
 }
 
@@ -1872,10 +1869,13 @@ fn adding_a_spec_to_a_callback_rechecks_its_existing_caller() {
     rejects_call(callback_driver(ConfiguredTelemetry::new(), CHECKED).0);
     let (mut retained, _) = callback_driver(ConfiguredTelemetry::new(), "def value(_x), do: 7");
     assert!(matches!(retained.drive(), DriveOutcome::Resolved));
-    retained.submit_code(CodeSubmission {
+    let edit = retained.submit_code(CodeSubmission {
         name: Some("new_spec.fz".into()),
         text: CHECKED.into(),
     });
+    // Every product waits for its submissions' declarations
+    // (`World::submissions_checked`); a bare drive has to ask.
+    retained.demand(Job::CheckDeclarations(edit));
     rejects_call(retained);
 }
 

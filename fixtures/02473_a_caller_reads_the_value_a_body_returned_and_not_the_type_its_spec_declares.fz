@@ -1,0 +1,40 @@
+#---
+# purpose: "A body hands back a value of unknown type that its spec says is of another type, and the caller reads the value that came"
+# kind: run
+# oracle: self
+# oracle.stamp: fb76351e0fd89d1e
+#---
+defmodule Main do
+  @spec trim(binary) :: binary
+  def trim(<<" ", rest :: binary>>), do: trim(rest)
+  def trim(other), do: other
+
+  @spec arrive() :: integer
+  def arrive() do
+    receive do
+      value -> value
+    end
+  end
+
+  def inbox() do
+    receive do
+      value -> value
+    end
+  end
+
+  @spec two(integer) :: integer
+  def two(a), do: a
+
+  def main() do
+    send(self(), 1)
+    trimmed = trim(inbox())
+    IO.inspect({trimmed, is_binary(trimmed), is_integer(trimmed)})
+    send(self(), :oops)
+    arrived = arrive()
+    IO.inspect({arrived, is_integer(arrived), is_atom(arrived)})
+    send(self(), "s")
+    passed = two(inbox())
+    IO.inspect({passed, is_integer(passed), is_binary(passed)})
+  end
+end
+Main.main()
