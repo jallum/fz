@@ -1,4 +1,4 @@
-Main.bits/1[int | bitstring] | @231-244 | direct | Main.after_bits/1(int) => {:after_bits, int} => {:after_bits, int}
+Main.bits/1[int | bitstring and not binary] | @231-244 | direct | Main.after_bits/1(int) => {:after_bits, int} => {:after_bits, int}
 Main.kind/1[int | bitstring] | @159-166 | direct | Main.rest/1(int | bitstring and not binary) => {:rest, int | bitstring and not binary} => {:rest, int | bitstring and not binary}
 Main.main/0[] | @343-364 | direct | Kernel.length/1([binary]) => int => int
 Main.main/0[] | @350-363 | direct | System.argv/0() => [binary] => [binary]
@@ -7,13 +7,13 @@ Main.main/0[] | @370-477 | direct | Enum.reverse/1([{:after_bits, int} | {:bits,
 Main.main/0[] | @383-388 | direct | Kernel.+/2(int, int) => int => int
 Main.main/0[] | @390-395 | direct | Kernel.+/2(int, int) => int => int
 Main.main/0#lambda@0/2[int, [{:after_bits, int} | {:bits, bitstring}, ...]] | @410-417 | direct | Main.pick/1(int) => int | bitstring => int | bitstring
-Main.main/0#lambda@0/2[int, [{:after_bits, int} | {:bits, bitstring}, ...]] | @424-443 | direct | IO.inspect/1({:binary, binary} | {:rest, int | bitstring and not binary}) => {:binary, binary} | {:rest, int | bitstring and not binary} => {:binary, binary} | {:rest, int | bitstring and not binary}
+Main.main/0#lambda@0/2[int, [{:after_bits, int} | {:bits, bitstring}, ...]] | @424-443 | direct-multi | IO.inspect/1({:binary, binary}) => {:binary, binary} || IO.inspect/1({:rest, int | bitstring and not binary}) => {:rest, int | bitstring and not binary} => {:binary, binary} | {:rest, int | bitstring and not binary}
 Main.main/0#lambda@0/2[int, [{:after_bits, int} | {:bits, bitstring}, ...]] | @435-442 | direct | Main.kind/1(int | bitstring) => {:binary, binary} | {:rest, int | bitstring and not binary} => {:binary, binary} | {:rest, int | bitstring and not binary}
-Main.main/0#lambda@0/2[int, [{:after_bits, int} | {:bits, bitstring}, ...]] | @450-469 | direct | IO.inspect/1({:after_bits, int} | {:bits, bitstring}) => {:after_bits, int} | {:bits, bitstring} => {:after_bits, int} | {:bits, bitstring}
-Main.main/0#lambda@0/2[int, [{:after_bits, int} | {:bits, bitstring}, ...]] | @461-468 | direct | Main.bits/1(int | bitstring) => {:after_bits, int} | {:bits, bitstring} => {:after_bits, int} | {:bits, bitstring}
+Main.main/0#lambda@0/2[int, [{:after_bits, int} | {:bits, bitstring}, ...]] | @450-469 | direct-multi | IO.inspect/1({:after_bits, int} | {:bits, bitstring and not binary}) => {:after_bits, int} | {:bits, bitstring and not binary} || IO.inspect/1({:bits, binary}) => {:bits, binary} => {:after_bits, int} | {:bits, bitstring}
+Main.main/0#lambda@0/2[int, [{:after_bits, int} | {:bits, bitstring}, ...]] | @461-468 | direct-multi | Main.bits/1(binary) => {:bits, binary} || Main.bits/1(int | bitstring and not binary) => {:after_bits, int} | {:bits, bitstring and not binary} => {:after_bits, int} | {:bits, bitstring}
 Main.main/0#lambda@0/2[int, []] | @410-417 | direct | Main.pick/1(int) => int | bitstring => int | bitstring
-Main.main/0#lambda@0/2[int, []] | @424-443 | direct | IO.inspect/1({:binary, binary} | {:rest, int | bitstring and not binary}) => {:binary, binary} | {:rest, int | bitstring and not binary} => {:binary, binary} | {:rest, int | bitstring and not binary}
+Main.main/0#lambda@0/2[int, []] | @424-443 | direct-multi | IO.inspect/1({:binary, binary}) => {:binary, binary} || IO.inspect/1({:rest, int | bitstring and not binary}) => {:rest, int | bitstring and not binary} => {:binary, binary} | {:rest, int | bitstring and not binary}
 Main.main/0#lambda@0/2[int, []] | @435-442 | direct | Main.kind/1(int | bitstring) => {:binary, binary} | {:rest, int | bitstring and not binary} => {:binary, binary} | {:rest, int | bitstring and not binary}
-Main.main/0#lambda@0/2[int, []] | @450-469 | direct | IO.inspect/1({:after_bits, int} | {:bits, bitstring}) => {:after_bits, int} | {:bits, bitstring} => {:after_bits, int} | {:bits, bitstring}
-Main.main/0#lambda@0/2[int, []] | @461-468 | direct | Main.bits/1(int | bitstring) => {:after_bits, int} | {:bits, bitstring} => {:after_bits, int} | {:bits, bitstring}
+Main.main/0#lambda@0/2[int, []] | @450-469 | direct-multi | IO.inspect/1({:after_bits, int} | {:bits, bitstring and not binary}) => {:after_bits, int} | {:bits, bitstring and not binary} || IO.inspect/1({:bits, binary}) => {:bits, binary} => {:after_bits, int} | {:bits, bitstring}
+Main.main/0#lambda@0/2[int, []] | @461-468 | direct-multi | Main.bits/1(binary) => {:bits, binary} || Main.bits/1(int | bitstring and not binary) => {:after_bits, int} | {:bits, bitstring and not binary} => {:after_bits, int} | {:bits, bitstring}
 main/0[] | @489-500 | direct | Main.main/0() => [{:after_bits, int} | {:bits, bitstring}, ...] => [{:after_bits, int} | {:bits, bitstring}, ...]

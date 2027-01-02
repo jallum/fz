@@ -1,0 +1,28 @@
+#---
+# purpose: "a case that splits n by is_integer before calling tag and val gives each branch only its own pair: the control the automatic split must match"
+#---
+extern "C" defp libc::abs(c_int) :: c_int
+defmodule Main do
+  def tag(n) when is_integer(n), do: :int
+  def tag(_), do: :list
+
+  def val(n) when is_integer(n), do: n
+  def val(_), do: [7]
+
+  def use2(:int, v), do: libc::abs(v)
+  def use2(:list, [v]), do: v
+
+  def main() do
+    send(self(), 5)
+    n = receive do
+      term -> term
+    end
+    r = case n do
+      m when is_integer(m) -> use2(tag(m), val(m))
+      m -> use2(tag(m), val(m))
+    end
+    IO.inspect(r)
+  end
+end
+
+Main.main()

@@ -41,9 +41,11 @@ fn settled() -> Settled {
   def not_member_hit(x), do: x
   def not_member_miss(x), do: x
 
+  # Each helper is handed its own value. Handed one value, the first call
+  # would decide the later ones and key each helper once per branch.
   def main() do
-    v = pick(length(System.argv()))
-    {member(v), number(v), mixed(v), not_member(v)}
+    n = length(System.argv())
+    {member(pick(n)), number(pick(n)), mixed(pick(n)), not_member(pick(n))}
   end
 end
 

@@ -5971,7 +5971,8 @@ fn compiler2_runtime_refs_pull_only_the_reached_runtime_modules() {
     let _ = root_id;
 }
 
-// Four calls to three callees need three activation claims and no per-site facts.
+// Four calls to three callees need three activation claims and no per-site
+// facts; main/0's one clause answers once beside its return.
 #[test]
 fn compiler2_analyze_activation_publishes_no_fact_per_call_site() {
     let tel = ConfiguredTelemetry::new();
@@ -6013,6 +6014,11 @@ fn compiler2_analyze_activation_publishes_no_fact_per_call_site() {
     assert_eq!(of_kind(|fact| matches!(fact, FactKey::ActivationAnalyzed(_))), 1);
     assert_eq!(of_kind(|fact| matches!(fact, FactKey::ReturnType(_))), 1);
     assert_eq!(
+        of_kind(|fact| matches!(fact, FactKey::ClauseReturn(..))),
+        1,
+        "one return per clause of main/0, none per call: {published:?}",
+    );
+    assert_eq!(
         of_kind(|fact| matches!(fact, FactKey::Activation(_))),
         3,
         "one claim per distinct callee activation: {published:?}",
@@ -6025,6 +6031,7 @@ fn compiler2_analyze_activation_publishes_no_fact_per_call_site() {
                 fact,
                 FactKey::ActivationAnalyzed(_)
                     | FactKey::ReturnType(_)
+                    | FactKey::ClauseReturn(..)
                     | FactKey::Activation(_)
                     | FactKey::ActivationInputs(_)
                     | FactKey::NameableModules
@@ -16274,12 +16281,12 @@ const SURFACE_MEMBERSHIP_CENSUS: [(&str, usize, usize); 9] = [
     ),
     (
         "fixtures/01130_a_reducer_wrapped_in_a_new_closure_on_each_lap_compiles_and_reduces.fz",
-        6,
+        8,
         0,
     ),
     (
         "fixtures/01135_two_reduces_over_one_value_through_a_user_enumerable_each_keep_their_own_accumulator_type.fz",
-        6,
+        8,
         0,
     ),
     ("fixtures/01425_callable_union_capture_containment.fz", 5, 0),

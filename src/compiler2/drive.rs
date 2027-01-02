@@ -394,6 +394,8 @@ pub enum FactKey {
     ActivationAnalyzed(ActivationKey),
     ReturnType(ActivationKey),
     ReturnForInputs(ActivationKey, Rc<[Ty]>),
+    /// What one clause of an activation answers, by its body.
+    ClauseReturn(ActivationKey, u32),
     Executable(ExecutableKey),
     ExecutableFacts(ExecutableKey),
     CallableConstructionTargets(CallableConstructionTargetsKey),
@@ -461,6 +463,7 @@ impl FactKey {
             FactKey::ActivationInputs(_) => "a call's activation inputs",
             FactKey::ActivationAnalyzed(_) => "a call's activation analysis",
             FactKey::ReturnType(_) | FactKey::ReturnForInputs(..) => "a call's return type",
+            FactKey::ClauseReturn(..) => "a clause's return type",
             FactKey::Executable(_) => "an executable",
             FactKey::ExecutableFacts(_) => "an executable's facts",
             FactKey::CallableConstructionTargets(_) => "a callable's construction target",
@@ -509,6 +512,9 @@ impl FactKey {
             (FactKey::ReturnForInputs(left, a), FactKey::ReturnForInputs(right, b)) => left
                 .semantic_cmp(right, types)
                 .then_with(|| types.cmp_activation_tys(a, b)),
+            (FactKey::ClauseReturn(left, a), FactKey::ClauseReturn(right, b)) => {
+                left.semantic_cmp(right, types).then_with(|| a.cmp(b))
+            }
             (FactKey::UnseenCaller(left), FactKey::UnseenCaller(right)) => left.semantic_cmp(right, types),
             (FactKey::CallableConstructionTargets(left), FactKey::CallableConstructionTargets(right)) => {
                 left.semantic_cmp(right, types)
@@ -574,6 +580,7 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::ReturnReceivers(_) => 46,
         FactKey::UnseenCaller(_) => 47,
         FactKey::MaterializedExecutable(_) => 48,
+        FactKey::ClauseReturn(..) => 49,
     }
 }
 
@@ -587,6 +594,7 @@ impl ClaimShape for FactKey {
             self,
             FactKey::ReturnType(_)
                 | FactKey::ReturnForInputs(..)
+                | FactKey::ClauseReturn(..)
                 | FactKey::ActivationInputs(_)
                 | FactKey::RuntimeDemandInput(_)
                 | FactKey::IncomingInputSlot(_)
@@ -1063,7 +1071,8 @@ impl World {
             // seed is demanded along with it.
             FactKey::ActivationAnalyzed(activation)
             | FactKey::ReturnType(activation)
-            | FactKey::ReturnForInputs(activation, _) => {
+            | FactKey::ReturnForInputs(activation, _)
+            | FactKey::ClauseReturn(activation, _) => {
                 let activation = activation.clone();
                 let mut pokes = 0;
                 if let Some(seed) = self.seed_activation_producer(&activation) {
@@ -1282,7 +1291,8 @@ impl World {
             }
             FactKey::ActivationAnalyzed(activation)
             | FactKey::ReturnType(activation)
-            | FactKey::ReturnForInputs(activation, _) => Some(Job::AnalyzeActivation(activation.clone())),
+            | FactKey::ReturnForInputs(activation, _)
+            | FactKey::ClauseReturn(activation, _) => Some(Job::AnalyzeActivation(activation.clone())),
             FactKey::ExecutableFacts(executable) => Some(Job::DeriveExecutableFacts(executable.clone())),
             FactKey::CallableConstructionTargets(key) => Some(Job::DeriveCallableConstructionTargets(key.clone())),
             FactKey::UnseenCaller(key) => Some(Job::DeriveUnseenCaller(key.clone())),

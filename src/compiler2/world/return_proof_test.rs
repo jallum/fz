@@ -105,7 +105,7 @@ impl Settled {
         let mut effects = self.run(&job).expect("the activation is analysed again");
         if let Some(answer) = answer {
             let published = ExecutionContext::new(&mut self.world, &self.tel)
-                .publish_activation_return(key, ReturnEvidence::Whole(answer));
+                .publish_activation_return(key, ReturnEvidence::Whole(answer), std::collections::BTreeMap::new());
             let moved = published.into_iter().filter_map(|(fact, moved)| moved.then_some(fact));
             effects.changed.extend(moved);
         }
@@ -711,7 +711,7 @@ fn a_return_published_as_rows_is_read_whole_before_anyone_asked_for_it() {
     ];
     // No reader listens here, so nothing asks for the join while publishing.
     ExecutionContext::new(&mut settled.world, &ConfiguredTelemetry::new())
-        .publish_activation_return(&key, ReturnEvidence::Guarded(rows));
+        .publish_activation_return(&key, ReturnEvidence::Guarded(rows), std::collections::BTreeMap::new());
     let whole = settled.world.types_mut().union(int, atom);
     let shown = settled.world.types().display(&whole);
     let text = settled.world.return_text(&key);

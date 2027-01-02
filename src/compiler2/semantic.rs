@@ -1588,6 +1588,9 @@ pub struct ActivationSlot {
     whole_return: Option<PathResult>,
     whole_observed: bool,
     guarded_returns: Vec<(Rc<[Ty]>, PathResult)>,
+    /// What each reachable clause answers, by its body, each joined with its
+    /// own earlier answer by the rule that joins the whole return.
+    clause_returns: BTreeMap<u32, PathResult>,
     analysis: Option<ActivationAnalysis>,
 }
 
@@ -2179,6 +2182,7 @@ impl ActivationMap {
         slot.whole_return = None;
         slot.whole_observed = false;
         slot.guarded_returns.clear();
+        slot.clause_returns.clear();
         true
     }
 
@@ -2226,6 +2230,32 @@ impl ActivationMap {
         slot.return_base = Some(next);
         slot.whole_return = None;
         return_moved(prior, next)
+    }
+
+    /// Install what each clause answered this round, each joined with its own
+    /// earlier answer as [`Self::define_return`] joins the whole. A clause this
+    /// round did not reach keeps what it gave. Returns, for each clause
+    /// answered, whether its readers have to read it again.
+    pub(crate) fn define_clause_returns(
+        &mut self,
+        types: &mut Types,
+        key: &ActivationKey,
+        observed: BTreeMap<u32, PathResult>,
+        rebased: bool,
+    ) -> Vec<(u32, bool)> {
+        let slot = self.slot(key);
+        if rebased {
+            slot.clause_returns.clear();
+        }
+        observed
+            .into_iter()
+            .map(|(body, answer)| {
+                let prior = slot.clause_returns.get(&body).copied();
+                let next = join_return(types, prior, answer, rebased);
+                slot.clause_returns.insert(body, next);
+                (body, return_moved(prior, next))
+            })
+            .collect()
     }
 
     pub(crate) fn define_guarded_returns(
@@ -2571,6 +2601,7 @@ impl ActivationSlot {
             whole_return: None,
             whole_observed: false,
             guarded_returns: Vec::new(),
+            clause_returns: BTreeMap::new(),
             analysis: None,
         }
     }
@@ -2631,6 +2662,11 @@ impl ActivationSlot {
                 .is_some_and(|whole| types.is_equivalent(&whole, &answer));
         }
         self.return_values().all(|part| types.is_subtype(&part, &answer))
+    }
+
+    /// What each reachable clause answered, by its body.
+    pub(crate) fn clause_returns(&self) -> &BTreeMap<u32, PathResult> {
+        &self.clause_returns
     }
 
     pub(crate) fn guarded_returns(&self) -> &[(Rc<[Ty]>, PathResult)] {

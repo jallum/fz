@@ -1,0 +1,21 @@
+#---
+# purpose: "run receives tag(n) and val(n), decided by the same guard on n; the clause that calls the extern is reached only with the integer val gives beside [:i]"
+#---
+extern "C" defp libc::abs(c_int) :: c_int
+defmodule Main do
+  def run(0, _s, x), do: x
+  def run(n, [:i | s], x), do: run(n - 1, [:l, :i | s], [libc::abs(x)])
+  def run(n, [:l | s], [x]), do: run(n - 1, [:i, :l | s], x)
+  def tag(n) when is_integer(n) and n > 0, do: [:i]
+  def tag(_), do: [:l]
+  def val(n) when is_integer(n) and n > 0, do: n
+  def val(_), do: [7]
+  def main() do
+    send(self(), 5)
+    n = receive do
+      term -> term
+    end
+    IO.inspect(run(6, tag(n), val(n)))
+  end
+end
+Main.main()
