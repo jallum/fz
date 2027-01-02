@@ -1747,6 +1747,31 @@ fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
     );
 }
 
+/// A binary a minor collection promotes and that then dies is freed only by a
+/// major collection. Its off-heap bytes are old bytes like any other: dead old
+/// binaries reaching `MAJOR_GROWTH_FACTOR` times what the last major collection
+/// left make the next collection major, though the heap's own bytes barely grow.
+#[test]
+fn binaries_that_die_old_are_freed_by_a_major_collection_they_make_due() {
+    const ROUNDS: usize = 20;
+    const BINARY: usize = 100_000;
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut most_held = 0;
+    for _ in 0..ROUNDS {
+        let binary = h.alloc_bitstring_with(BINARY, (BINARY * 8) as u64, |dest| dest.fill(MaybeUninit::new(1)));
+        let mut roots = [heap_ref(heap_object_word(
+            binary.heap_addr().expect("a shared binary's view"),
+            ValueKind::BINVIEW,
+        ))];
+        h.collect_stats(&mut roots);
+        most_held = most_held.max(h.binary_budget.held_binary_bytes());
+    }
+    assert!(
+        most_held <= (MAJOR_GROWTH_FACTOR + 1) * BINARY,
+        "the old generation held {most_held} binary bytes, though one binary of {BINARY} is live at a time"
+    );
+}
+
 /// Under increasing load, each round's list replaces the last. A major
 /// collection leaves exactly the live bytes. A minor collection leaves the live
 /// bytes plus old data that has died since, and that is bounded: old data

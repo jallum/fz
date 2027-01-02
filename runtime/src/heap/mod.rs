@@ -32,7 +32,7 @@
 //! young blocks, so old blocks stay where they are and are not traced through:
 //! nothing old points at anything young, because data is immutable and a write in
 //! place goes only to an object the age table reads young: an old one is copied. A major collection's from-space is every block, and runs once the old
-//! blocks have outgrown what the last major collection left. A grafted gift
+//! bytes, on and off the heap, have outgrown what the last major collection left. A grafted gift
 //! block is young, parked with the blocks allocation parked: a minor
 //! collection reclaims it if the message is dead and copies it once if live.
 //!
@@ -268,8 +268,8 @@ pub struct Heap {
     /// by allocation and by a graft. Zero until the first collection. `should_gc` counts the young bytes against
     /// it, and a major collection's to-space guess is sized to it.
     pub(crate) live_baseline: usize,
-    /// The old bytes the last major collection left: what the next one is
-    /// measured against. Zero until the first major collection.
+    /// The old bytes, on and off the heap, the last major collection left: what
+    /// the next one is measured against. Zero until the first major collection.
     old_after_last_major: usize,
     /// The bytes the last minor collection copied: the guess for how many the
     /// next one will, and what the young budget is sized from. Zero until the

@@ -229,9 +229,12 @@ A collection is minor or major (`Heap::next_generation`). A minor collection's
 from-space is the young blocks (the granules the age table reads young, see
 `runtime/src/heap/arena.rs`), so old blocks stay where they are and a
 pointer into one is left as it is. A major collection's from-space is every
-block, and it runs once `live_baseline` exceeds `MAJOR_GROWTH_FACTOR` (2) times
-the larger of the old bytes the last major collection left and half the smallest
-tip; a heap with nothing old is always minor. Either way the survivors are
+block, and it runs once the old bytes (`Heap::old_bytes`: the live total plus the
+off-heap binary bytes the old BinRefs hold, live or dead) exceed
+`MAJOR_GROWTH_FACTOR` (2) times the larger of what the last major collection
+left and half the smallest tip; a heap with nothing old is always minor. A
+binary that a minor collection promotes and that then dies is freed only by a
+major collection, so its bytes count toward one. Either way the survivors are
 copied into to-space and made old: list cells into a cell region of their own,
 everything else by `Heap::bump_to_space` into a to-space block. Each region's
 first block is taken at its first copy and its capacity is a guess
