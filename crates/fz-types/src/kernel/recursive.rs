@@ -1162,7 +1162,59 @@ impl Types {
         if let Some(list) = self.list_equation(key) {
             return Some(vec![list]);
         }
-        self.interner.recursion.by_key.get(key).cloned()
+        if let Some(members) = self.interner.recursion.by_key.get(key) {
+            return Some(members.clone());
+        }
+        let members = self.reuse_named_solution(key)?;
+        self.interner.recursion.by_key.insert(key.to_vec(), members.clone());
+        Some(members)
+    }
+
+    /// Refine this cycle together with the finished recursive types it names.
+    /// When each equation and a finished type unfold to the same partition
+    /// class, the finished types already solve the system.
+    fn reuse_named_solution(&mut self, key: &[Descr]) -> Option<Vec<Ty>> {
+        let mut finished = Vec::new();
+        let mut seen = HashSet::default();
+        let mut pending: Vec<_> = key.iter().flat_map(|d| d.children().map(|(child, _)| child)).collect();
+        while let Some(ty) = pending.pop() {
+            if !seen.insert(ty) || !self.ctx().attrs(&ty).recursive() {
+                continue;
+            }
+            let descr = self.descr(&ty);
+            if self.interner.lookup_existing(descr) == Some(ty) {
+                finished.push(ty);
+                pending.extend(descr.children().map(|(child, _)| child));
+            }
+        }
+        if finished.is_empty() {
+            return None;
+        }
+        finished.sort_unstable();
+        let names = (0..key.len() as u32).map(|at| {
+            self.interner
+                .lookup_existing(&Descr::var(TypeVarId(CANON_TAG | at)))
+                .expect("a partition's names have been interned")
+        });
+        let nodes: HashMap<Ty, Ty> = names
+            .chain(finished.iter().copied())
+            .zip((NODE_BASE..).map(Ty))
+            .collect();
+        let graph: Vec<_> = key
+            .iter()
+            .chain(finished.iter().map(|ty| self.descr(ty)))
+            .map(|d| {
+                let mut d = d.clone();
+                d.map_children(&mut |child, _| nodes.get(&child).copied().unwrap_or(child));
+                d
+            })
+            .collect();
+        let (classes, _) = self.refine(&graph);
+        let by_class: HashMap<_, _> = classes[key.len()..].iter().copied().zip(finished).rev().collect();
+        classes[..key.len()]
+            .iter()
+            .map(|class| by_class.get(class).copied())
+            .collect()
     }
 
     /// A cluster of one member that is `[] | [h | itself]`, with `h` a type

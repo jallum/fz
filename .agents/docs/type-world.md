@@ -287,3 +287,9 @@ When all solved equation classes form one cyclic component, their global
 class order is already the cluster's canonical order. The solver uses those
 shapes as the interning key. Components embedded in a larger graph get a
 local partition after their outgoing references resolve.
+
+A recursive equation can name a finished type that already solves it. Joint
+partition refinement recognises that solution and returns its existing IDs.
+Clash folding reports a solved equation even when it returns the type of the
+existing join. The activation input writer may still need that joined type in
+place of the narrower offer that triggered the fold.

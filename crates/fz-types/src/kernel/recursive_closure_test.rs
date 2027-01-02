@@ -48,6 +48,54 @@ fn a_recursive_tail_union_can_close_when_one_operand_has_no_self_edge() {
 }
 
 #[test]
+fn a_recursive_equation_can_reuse_the_finished_tree_family_it_names() {
+    let mut t = Types::new();
+    let (int, atom) = (t.int(), t.atom());
+    let tree = t.recursive(1, |t, nodes| {
+        let fork = t.tuple(&[nodes[0], nodes[0]]);
+        vec![t.union(int, fork)]
+    })[0];
+    let spelled_again = t.recursive(1, |t, nodes| {
+        let fork = t.tuple(&[tree, nodes[0]]);
+        vec![t.union(int, fork)]
+    })[0];
+    let fork = t.tuple(&[int, int]);
+    let wrong_fork = t.tuple(&[int, atom]);
+    for family in [tree, spelled_again] {
+        assert!(t.is_subtype(&fork, &family));
+        assert!(t.is_disjoint(&wrong_fork, &family));
+    }
+    assert!(t.is_equivalent(&spelled_again, &tree));
+    assert_eq!(spelled_again, tree, "the same tree language has a single ID");
+}
+
+#[test]
+fn equations_that_name_members_of_a_finished_cycle_keep_both_ids() {
+    let mut t = Types::new();
+    let (a, b) = (t.atom_lit("a"), t.atom_lit("b"));
+    let finished = t.recursive(2, |t, nodes| {
+        let pair = t.tuple(&[nodes[0], nodes[1]]);
+        vec![t.union(a, pair), t.union(b, pair)]
+    });
+    for (left_published, right_published) in [(true, false), (false, true), (true, true)] {
+        let rewritten = t.recursive(2, |t, nodes| {
+            let left = if left_published { finished[0] } else { nodes[0] };
+            let right = if right_published { finished[1] } else { nodes[1] };
+            let x = t.tuple(&[left, nodes[1]]);
+            let y = t.tuple(&[nodes[0], right]);
+            vec![t.union(a, x), t.union(b, y)]
+        });
+        let pair = t.tuple(&[a, b]);
+        for member in &rewritten {
+            assert!(t.is_subtype(&pair, member));
+        }
+        assert!(t.is_disjoint(&a, &rewritten[1]));
+        assert!(t.is_disjoint(&b, &rewritten[0]));
+        assert_eq!(rewritten, finished);
+    }
+}
+
+#[test]
 fn a_fold_join_keeps_its_endings_through_repeated_tail_projection() {
     let mut t = Types::new();
     let (int, b, other) = (t.int(), t.atom_lit("b"), t.atom_lit("other"));

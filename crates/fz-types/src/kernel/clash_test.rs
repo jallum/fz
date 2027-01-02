@@ -1321,3 +1321,84 @@ fn folding_another_equal_pair_preserves_both_recursive_inputs() {
     let expected = step(&mut t, values, tree, values);
     assert!(t.is_subtype(&folded, &expected) && t.is_subtype(&expected, &folded));
 }
+
+#[test]
+fn a_partner_keeps_its_leaf_under_the_constructor_in_either_spelling() {
+    let mut t = Types::new();
+    let (a, b, x, y) = (t.atom_lit("a"), t.atom_lit("b"), t.atom_lit("x"), t.atom_lit("y"));
+    let family = t.recursive(2, |t, nodes| {
+        let left = t.tuple(&[x, nodes[0]]);
+        let right = t.tuple(&[y, nodes[1]]);
+        let wrapped = t.union(left, right);
+        vec![t.union(a, wrapped), t.union(b, wrapped)]
+    });
+    let slot = family[0];
+    let separate = t.recursive(1, |t, nodes| {
+        let left = t.tuple(&[x, slot]);
+        let right = t.tuple(&[y, nodes[0]]);
+        let wrapped = t.union(left, right);
+        vec![t.union(b, wrapped)]
+    })[0];
+    assert_eq!(separate, family[1]);
+    let old = t.tuple(&[slot]);
+    let bare = t.tuple(&[b]);
+    let c = t.atom_lit("c");
+    let nested = t.union(separate, c);
+    let left = t.tuple(&[x, slot]);
+    let right = t.tuple(&[y, nested]);
+    let both = t.union(left, right);
+    let grown = t.union(a, both);
+    let new = t.tuple(&[grown]);
+    let folded = t.clash_fold(old, new).expect("the local cycle folds");
+    assert!(t.is_subtype(&new, &folded));
+    assert!(t.is_disjoint(&new, &bare));
+    assert!(
+        t.is_disjoint(&folded, &bare),
+        "partner leaf escaped: {}",
+        t.display(&folded)
+    );
+}
+
+/// The final field keeps the marker alternative distinct during tuple normalization.
+#[test]
+fn a_paired_return_closes_both_paths_only_in_the_tuple_that_repeats_the_state() {
+    let mut t = Types::new();
+    let (leaf, tag, value, marker) = (
+        t.atom_lit("leaf"),
+        t.atom_lit("x"),
+        t.atom_lit("v"),
+        t.atom_lit("marker"),
+    );
+    let wrapped = t.recursive(2, |t, nodes| {
+        let pair = t.tuple(&[nodes[1], value]);
+        let row = t.tuple(&[tag, nodes[0], nodes[1], value]);
+        vec![pair, t.union(leaf, row)]
+    })[0];
+    let wider = t.recursive(1, |t, nodes| {
+        let pair = t.tuple(&[nodes[0], value]);
+        let row = t.tuple(&[tag, nodes[0], nodes[0], value]);
+        let alternatives = t.union(leaf, pair);
+        vec![t.union(alternatives, row)]
+    })[0];
+    let previous = t.tuple(&[tag, wrapped, wider, value]);
+    let old = t.union(leaf, previous);
+    let step = |t: &mut Types, state| {
+        let pair = t.tuple(&[state, value]);
+        t.tuple(&[tag, pair, state, value])
+    };
+    let repeated = step(&mut t, old);
+    let sibling = t.tuple(&[tag, marker, old, leaf]);
+    let offer = t.union(repeated, sibling);
+    let joined = t.union(old, offer);
+    let folded = t.clash_fold(old, joined).expect("the two uses return to the root");
+    let next = step(&mut t, folded);
+    let bare = t.tuple(&[tag, leaf, leaf, value]);
+    let leaked = t.tuple(&[tag, marker, repeated, leaf]);
+    assert!(t.is_subtype(&joined, &folded));
+    assert!(t.is_subtype(&next, &folded), "the next step still grows");
+    assert!(t.is_disjoint(&bare, &folded), "a leaf escaped its wrapper");
+    assert!(
+        !t.is_subtype(&leaked, &folded),
+        "the marker branch inherited another branch's return"
+    );
+}

@@ -11,8 +11,13 @@
 //! cycle; otherwise it is a replacement, and the ancestor grows by the node.
 //! The result is a recursive type.
 //!
-//! A slot that holds a recursive member a live member mentions or strictly
-//! contains reopens: the slot becomes an equation of its own that takes the
+//! Widening can also close a root repeated directly and under a constructor
+//! in one tuple, even if a retained alternative blocks a whole-slot return.
+//! Only the tuple witnessing both paths gets the paired back edge.
+//!
+//! A slot that outgrows a recursive member reopens. A reference to a tuple
+//! family can first expose a local return through its old fields.
+//! On reopening the slot becomes an equation of its own that takes the
 //! members' bodies in. The members taken are a cluster. The take-in set (the
 //! reopened olds, the members nested in them that mention their container, and
 //! the outgrowing live members with their nested members) is closed over every
@@ -31,7 +36,7 @@
 //! interner untouched.
 //!
 //! A recursive type met on the walk is already its own fixpoint, so the walk
-//! enters only the other members of a node. Growth is judged on those members
+//! enters only the other live members of a node. Growth is judged on those members
 //! too, and a recursive member does not absorb a neighbour: tuple
 //! slots gather the members of every rectangle, so a finite tree lying within
 //! a recursive tree from another rectangle has still grown in its own. A plan
@@ -152,6 +157,21 @@ impl Pf {
         Pf { heads }
     }
 
+    /// A retained leaf (for example the tag in {tree, :q}) has no path
+    /// back to the equation. It cannot justify descending into a sibling.
+    fn extends_tuple_field(&self, old: &Self, types: &Types) -> bool {
+        self.heads.iter().any(|(head, slots)| {
+            let Head::Tuple(..) = head else { return false };
+            let Some(previous) = old.slots(head) else { return false };
+            previous.iter().zip(slots).any(|(before, after)| {
+                after
+                    .iter()
+                    .any(|m| before.contains(m) && types.descr(m).has_constructors())
+                    && after.iter().any(|m| !before.contains(m))
+            })
+        })
+    }
+
     fn slots(&self, head: &Head) -> Option<&Vec<Vec<Ty>>> {
         self.heads.iter().find(|(h, _)| h == head).map(|(_, s)| s)
     }
@@ -204,6 +224,8 @@ fn atom_only(types: &Types, ty: &Ty) -> Option<Ty> {
 #[derive(Clone)]
 enum Cut {
     Fold(ClashKind, usize, Rc<[Ty]>),
+    /// Only a tuple containing both a direct and a wrapped use of this root.
+    Paired(Ty),
     /// The slot holds a recursive cluster that a live member has outgrown: the
     /// slot becomes an equation of its own, taking every member's body in.
     Reopen(Rc<[Ty]>),
@@ -213,6 +235,11 @@ enum Cut {
 struct Descent {
     children: Vec<Ty>,
     plan: Plan,
+}
+
+enum Reopening {
+    Immediate(Vec<Ty>),
+    AfterChildren(Vec<Ty>),
 }
 
 /// Paths to fold, keyed by (head, slot). Empty means no clash.
@@ -236,11 +263,42 @@ enum ReturnSupport {
     Incomplete,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct SlotEvidence {
+    paired: bool,
+    retained: bool,
+}
+
+impl Types {
+    fn wraps_root(&self, field: Ty, root: Ty) -> bool {
+        field != root && !self.is_recursive_member(&field) && self.mentions(&field, &root)
+    }
+
+    fn exposes_partner_leaf(&self, members: &[Ty], olds: &[Ty], live: &[Ty]) -> bool {
+        let cx = self.ctx();
+        let offered = live
+            .iter()
+            .chain(olds)
+            .fold(Descr::none(), |set, m| set.union(cx, &self.descr(m).scalar_part()));
+        members
+            .iter()
+            .any(|m| !olds.contains(m) && !self.descr(m).scalar_part().is_subtype(cx, &offered))
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct SlotKey {
+    olds: Vec<Ty>,
+    live: Vec<Ty>,
+    depth: usize,
+    evidence: SlotEvidence,
+}
+
 struct Walk<'a> {
     types: &'a Types,
     frames: Vec<Frame>,
     support: ReturnSupport,
-    seen: HashMap<(Vec<Ty>, Vec<Ty>, usize), Option<Cut>>,
+    seen: HashMap<SlotKey, Option<Cut>>,
     path: Vec<u16>,
     folds: Vec<ClashFold>,
     empty: Ty,
@@ -258,7 +316,7 @@ impl Walk<'_> {
             let Some(old_slots) = po.slots(head) else { continue };
             for (i, (os, ns)) in old_slots.iter().zip(new_slots).enumerate() {
                 self.path.push(i as u16);
-                if let Some(cut) = self.slot(os, ns) {
+                if let Some(cut) = self.slot(os, ns, head, new_slots) {
                     plan.cuts.push(((head.clone(), i), cut));
                 }
                 self.path.pop();
@@ -268,7 +326,7 @@ impl Walk<'_> {
         plan
     }
 
-    fn slot(&mut self, os: &[Ty], ns: &[Ty]) -> Option<Cut> {
+    fn slot(&mut self, os: &[Ty], ns: &[Ty], head: &Head, slots: &[Vec<Ty>]) -> Option<Cut> {
         let types = self.types;
         let live: Vec<Ty> = ns
             .iter()
@@ -284,20 +342,51 @@ impl Walk<'_> {
         if live.is_empty() || olds.is_empty() {
             return None;
         }
-        let key = (olds, live, self.frames.len());
-        if let Some(cut) = self.seen.get(&key).cloned() {
-            if let Some(Cut::Fold(kind, depth, _)) = &cut {
-                self.folds.push(ClashFold {
-                    path: self.path.clone(),
-                    kind: *kind,
-                    ancestor_depth: *depth,
-                });
+        let evidence = self.slot_evidence(&olds, &live, ns, head, slots);
+        let key = SlotKey {
+            olds,
+            live,
+            depth: self.frames.len(),
+            evidence,
+        };
+        let cut = match self.seen.get(&key) {
+            Some(cut) => cut.clone(),
+            None => {
+                let cut = self.judge(&key.olds, &key.live, evidence);
+                self.seen.insert(key, cut.clone());
+                cut
             }
-            return cut;
-        }
-        let cut = self.judge(&key.0, &key.1);
-        self.seen.insert(key, cut.clone());
+        };
+        let (kind, ancestor_depth) = match &cut {
+            Some(Cut::Fold(kind, depth, _)) => (*kind, *depth),
+            Some(Cut::Paired(_)) => (ClashKind::Replace, 0),
+            _ => return cut,
+        };
+        self.folds.push(ClashFold {
+            path: self.path.clone(),
+            kind,
+            ancestor_depth,
+        });
         cut
+    }
+
+    fn slot_evidence(&self, olds: &[Ty], live: &[Ty], ns: &[Ty], head: &Head, slots: &[Vec<Ty>]) -> SlotEvidence {
+        let types = self.types;
+        let root = self.frames[0].olds[0];
+        // Tuple fields have one entry per clause, in the same order in every slot.
+        let paired = self.support == ReturnSupport::Widen
+            && matches!(head, Head::Tuple(..))
+            && live.contains(&root)
+            && live.iter().any(|m| *m != root && olds.contains(m))
+            && ns
+                .iter()
+                .enumerate()
+                .any(|(row, &m)| m == root && slots.iter().any(|slot| types.wraps_root(slot[row], root)));
+        let parent = self.frames.last().expect("slots belong to a frame");
+        let retained = olds
+            .iter()
+            .any(|m| live.contains(m) && (matches!(head, Head::List) || parent.olds.contains(m)));
+        SlotEvidence { paired, retained }
     }
 
     /// `new` lies inside `old`, or inside `old` together with the empty list.
@@ -322,7 +411,7 @@ impl Walk<'_> {
         })
     }
 
-    fn judge(&mut self, olds: &[Ty], live: &[Ty]) -> Option<Cut> {
+    fn judge(&mut self, olds: &[Ty], live: &[Ty], evidence: SlotEvidence) -> Option<Cut> {
         let types = self.types;
         if let Some(depth) = self.returned_ancestor(olds, live) {
             let members: Vec<Ty> = olds.iter().chain(live).copied().collect();
@@ -336,24 +425,16 @@ impl Walk<'_> {
             } else {
                 ClashKind::Cycle
             };
-            self.folds.push(ClashFold {
-                path: self.path.clone(),
-                kind,
-                ancestor_depth: depth,
-            });
             return Some(Cut::Fold(kind, depth, self.frames[depth].olds.as_slice().into()));
         }
-        if let Some(members) = types.reopened_cluster(olds, live) {
-            if self.support == ReturnSupport::WholeInput {
-                self.support = ReturnSupport::Incomplete;
-            }
-            self.folds.push(ClashFold {
-                path: self.path.clone(),
-                kind: ClashKind::Replace,
-                ancestor_depth: self.frames.len(),
-            });
-            return Some(Cut::Reopen(members.into()));
+        if evidence.paired {
+            return Some(Cut::Paired(self.frames[0].olds[0]));
         }
+        let after_children = match types.reopened_cluster(olds, live) {
+            Some(Reopening::Immediate(members)) => return Some(self.reopen(members)),
+            Some(Reopening::AfterChildren(members)) => Some(members),
+            None => None,
+        };
         let walked = |set: &[Ty]| -> Vec<Ty> {
             set.iter()
                 .copied()
@@ -361,16 +442,52 @@ impl Walk<'_> {
                 .collect()
         };
         let children = walked(live);
-        let (po, pn) = (Pf::of(types, &walked(olds)), Pf::of(types, &children));
+        // A mention alone may pull in partners beyond this slot or collapse
+        // growth in different tuple fields. Look for a local return through
+        // the old equations before widening them.
+        // The live side still descends only through nonrecursive members.
+        let po = if after_children.is_some() {
+            Pf::of(types, olds)
+        } else {
+            Pf::of(types, &walked(olds))
+        };
+        let pn = Pf::of(types, &children);
+        if let Some(members) = after_children.as_ref()
+            && !evidence.retained
+            && !olds
+                .iter()
+                .any(|m| live.contains(m) && live.iter().all(|n| types.is_subtype(n, m)))
+            && !pn.extends_tuple_field(&po, types)
+            && !types.exposes_partner_leaf(members, olds, live)
+        {
+            return after_children.map(|members| self.reopen(members));
+        }
         let plan = self.descend(olds, live, &po, &pn);
-        (!plan.cuts.is_empty()).then(|| Cut::Below(Rc::new(Descent { children, plan })))
+        if plan.cuts.is_empty() {
+            return after_children.map(|members| self.reopen(members));
+        }
+        Some(Cut::Below(Rc::new(Descent { children, plan })))
+    }
+
+    fn reopen(&mut self, members: Vec<Ty>) -> Cut {
+        if self.support == ReturnSupport::WholeInput {
+            self.support = ReturnSupport::Incomplete;
+        }
+        self.folds.push(ClashFold {
+            path: self.path.clone(),
+            kind: ClashKind::Replace,
+            ancestor_depth: self.frames.len(),
+        });
+        Cut::Reopen(members.into())
     }
 }
 
 impl Types {
     /// The members a reopen replaces when the whole cluster they belong to is replaced.
-    /// `None` when no member reopens, or when the cluster reaches beyond the take-in.
-    fn reopened_cluster(&self, olds: &[Ty], live: &[Ty]) -> Option<Vec<Ty>> {
+    /// A reference can justify reopening off-slot partners after the walk has
+    /// checked for a return inside the slot. Growth of a family at the slot
+    /// can reopen them immediately.
+    fn reopened_cluster(&self, olds: &[Ty], live: &[Ty]) -> Option<Reopening> {
         let mut families = Vec::new();
         insert_all(
             &mut families,
@@ -381,12 +498,14 @@ impl Types {
         }
         let mut outside = self.outside_slot(olds);
         let mut taken = Vec::new();
+        let mut grows_family = false;
         for new in live {
             let fresh = families.len() > 1 && outside(new);
             for old in families.iter().filter(|old| *old != new) {
                 let shares_family = self.outgrows(new, old) || (fresh && !self.is_disjoint(old, new));
                 if shares_family || self.mentions(new, old) {
                     insert_all(&mut taken, [*old]);
+                    grows_family |= shares_family;
                     if shares_family && self.is_recursive_member(new) {
                         insert_all(&mut taken, [*new]);
                     }
@@ -396,6 +515,7 @@ impl Types {
         if taken.is_empty() {
             return None;
         }
+        let has_tuple_fields = taken.iter().any(|member| !self.descr(member).tuples.is_empty());
         for i in 0..taken.len() {
             let nested = self.nested_cuts(&taken[i]);
             insert_all(&mut taken, nested);
@@ -406,7 +526,11 @@ impl Types {
             // A nested frame member can describe its suffix. Its binder still names that suffix.
             members.retain(at_slot);
         }
-        Some(members)
+        if !grows_family && has_tuple_fields {
+            Some(Reopening::AfterChildren(members))
+        } else {
+            Some(Reopening::Immediate(members))
+        }
     }
 
     /// `taken` plus every recursive member of the slot that mentions a member of the set, to a
@@ -586,9 +710,9 @@ impl Types {
     }
 
     /// The join `joined` grows into by taking in `contribution`, folded where
-    /// it clashes with `joined`. `None` (and nothing interned) when the
-    /// contribution cannot make the join climb: it is already inside it, or
-    /// it holds no tuple, list, resource or map for a clash to be found in.
+    /// it clashes with `joined`. An applied fold can return that same grown
+    /// join, which can still be wider than `contribution`. A contribution
+    /// already covered by `joined` cannot make it climb.
     pub fn clash_fold_join(&mut self, joined: Ty, contribution: Ty) -> Option<Ty> {
         if !self.descr(&contribution).has_constructors() || self.is_subtype(&contribution, &joined) {
             return None;
@@ -598,8 +722,8 @@ impl Types {
     }
 
     /// Fold `new` where it clashes with the previous iterate `old` under an
-    /// ancestor that already holds its whole value. `None` (and nothing interned) when no
-    /// slot clashes. Each fold that fires is noted for
+    /// ancestor that already holds its whole value. An applied fold can
+    /// rediscover `new` as the solution. Each fold that fires is noted for
     /// [`Types::take_clash_folds`].
     pub fn clash_fold(&mut self, old: Ty, new: Ty) -> Option<Ty> {
         if old == new || !self.descr(&old).has_constructors() || !self.descr(&new).has_constructors() {
@@ -657,10 +781,7 @@ impl Types {
         if plan.cuts.is_empty() || walk.support == ReturnSupport::Incomplete {
             return None;
         }
-        let folded = self.apply_plan(new, &plan);
-        if folded == new {
-            return None;
-        }
+        let folded = self.apply_plan(new, &plan)?;
         self.clash_folds.extend(folds);
         Some(folded)
     }
@@ -698,13 +819,14 @@ impl Types {
     /// `ty` with every fold in `plan` made a back edge. Each node the plan
     /// rebuilds is an equation; a fold at a slot names the returned-to
     /// ancestor's equation there and adds the slot's node to it, so the
-    /// ancestor holds every value it held and the node's too. Where the node's
-    /// values were already the ancestor's (a cycle) that adds nothing.
-    fn apply_plan(&mut self, ty: Ty, plan: &Plan) -> Ty {
+    /// ancestor holds every value it held and the node's too. An applied
+    /// equation can name the existing widened type. Its result still lets
+    /// callers publish the closed family in place of a narrower contribution.
+    fn apply_plan(&mut self, ty: Ty, plan: &Plan) -> Option<Ty> {
         let mut equations = Equations::default();
         let root = self.rebuild(ty, plan, &mut Vec::new(), &mut equations);
         if !self.has_vars(&root) {
-            return root;
+            return (root != ty).then_some(root);
         }
         for projection in std::mem::take(&mut equations.projections_in_creation_order) {
             let body = equations.bodies[projection.parent].expect("a projection reads its completed equation");
@@ -715,7 +837,7 @@ impl Types {
             .iter()
             .map(|body| body.expect("every rebuilt node has its right-hand side"))
             .collect();
-        self.solve_equations(&equations.binders, &bodies)[0]
+        Some(self.solve_equations(&equations.binders, &bodies)[0])
     }
 
     /// The binder of the equation for `ty` rebuilt by `plan`, under the
@@ -724,7 +846,11 @@ impl Types {
         let (me, reference) = equations.bind(self);
         ancestors.push((me, ty));
         let mut d = self.descr(&ty).clone();
-        let mut at = |types: &mut Types, heads: &[Head], i: usize, child: Ty| -> Ty {
+        let paired_root = plan.cuts.iter().find_map(|(_, cut)| match cut {
+            Cut::Paired(root) => Some(*root),
+            _ => None,
+        });
+        let mut at = |types: &mut Types, heads: &[Head], i: usize, child: Ty, paired: bool| -> Ty {
             let Some(cut) = plan
                 .cuts
                 .iter()
@@ -734,6 +860,14 @@ impl Types {
                 return child;
             };
             match cut {
+                Cut::Paired(root) => {
+                    if !paired || child != *root {
+                        return child;
+                    }
+                    let ancestor = ancestors[0].0;
+                    equations.joined[ancestor] = types.union(equations.joined[ancestor], child);
+                    types.type_var(equations.binders[ancestor])
+                }
                 Cut::Fold(_, depth, olds) => {
                     let (ancestor, target) = ancestors[*depth];
                     let inside =
@@ -776,11 +910,14 @@ impl Types {
         for conj in &mut d.tuples {
             for sig in &mut conj.pos {
                 let heads = tuple_heads(self, &sig.elems);
+                let paired =
+                    paired_root.is_some_and(|root| sig.elems.iter().any(|&field| self.wraps_root(field, root)));
                 for (i, elem) in sig.elems.iter_mut().enumerate() {
-                    *elem = at(self, &heads, i, *elem);
+                    *elem = at(self, &heads, i, *elem, paired);
                 }
             }
         }
+        let mut at = |types: &mut Types, heads: &[Head], i, child| at(types, heads, i, child, false);
         for conj in &mut d.lists {
             for sig in &mut conj.pos {
                 if let Some(cons) = &mut sig.cons {
