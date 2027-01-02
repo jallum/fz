@@ -5,9 +5,10 @@ use std::rc::Rc;
 use crate::ast::BitType;
 use crate::dispatch_matrix::joins::{ArrivalState, DispatchJoins};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
+use crate::dispatch_matrix::pattern::guard_fact::GuardFact;
 use crate::dispatch_matrix::{
-    ComparisonValue, DispatchNode, GraphNodeId, ListRegion, LiveEdges, OutcomeId, PinnedValueId, ProjectionKind,
-    ProofSense, Region, RegionPredicate, SubjectId, SubjectSource,
+    ComparisonValue, DispatchNode, GraphNodeId, GuardId, ListRegion, LiveEdges, OutcomeId, PinnedValueId,
+    ProjectionKind, ProofSense, Region, RegionPredicate, SubjectId, SubjectSource,
 };
 use crate::ground_value::GroundValue;
 
@@ -37,6 +38,18 @@ pub(crate) fn calculate_dispatch_reachability(
     plan: &PatternDispatchPlan<Ty>,
     inputs: &[Ty],
     scope_pins: &[Option<Ty>],
+) -> DispatchReachability {
+    calculate_dispatch_reachability_knowing(types, plan, inputs, scope_pins, &[])
+}
+
+/// Reachability for inputs of which `facts` are known: a guard the plan asks
+/// with the key of a fact takes only the edge the fact answered.
+pub(crate) fn calculate_dispatch_reachability_knowing(
+    types: &mut Types,
+    plan: &PatternDispatchPlan<Ty>,
+    inputs: &[Ty],
+    scope_pins: &[Option<Ty>],
+    facts: &[GuardFact],
 ) -> DispatchReachability {
     let any = types.any();
     // Every value a test reads -- a subject's input, a pin -- enters at its
@@ -68,6 +81,7 @@ pub(crate) fn calculate_dispatch_reachability(
         types,
         plan,
         scope_pins: &scope_pins,
+        facts,
         joins: DispatchJoins::default(),
         outcomes: BTreeSet::new(),
         outcome_inputs: BTreeSet::new(),
@@ -284,6 +298,8 @@ struct ReachabilityCalculator<'a> {
     types: &'a mut Types,
     plan: &'a PatternDispatchPlan<Ty>,
     scope_pins: &'a [Option<Ty>],
+    /// What the caller knows the inputs answered to guards.
+    facts: &'a [GuardFact],
     joins: DispatchJoins<(), Vec<FlowRow>>,
     outcomes: BTreeSet<OutcomeId>,
     outcome_inputs: BTreeSet<(OutcomeId, Vec<Ty>)>,
@@ -533,12 +549,27 @@ impl ReachabilityCalculator<'_> {
         Some(refined)
     }
 
+    /// Whether the inputs passed `guard`, when a fact says.
+    fn answered(&self, guard: GuardId) -> Option<bool> {
+        if self.facts.is_empty() {
+            return None;
+        }
+        GuardFact::answer(self.facts, &self.plan.guard_key(guard)?)
+    }
+
     fn apply_proof<'s>(
         &mut self,
         mut row: Cow<'s, FlowRow>,
         predicate: &RegionPredicate<Ty>,
         sense: ProofSense,
     ) -> Option<Cow<'s, FlowRow>> {
+        if let Region::Guard(guard) = predicate.region
+            && self
+                .answered(guard)
+                .is_some_and(|passed| passed != (sense == ProofSense::Holds))
+        {
+            return None;
+        }
         let subject = predicate.subject;
         self.record_list_shape(&mut row, predicate, subject, sense)?;
         if sense == ProofSense::Holds && self.key_present_holds_nothing(&row, predicate) {

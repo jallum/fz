@@ -1148,6 +1148,26 @@ type), are decided without a call: the same kind compares the two words, and
 differing kinds are never equal (`raw_scalars_equal`). A map pattern's key test
 is one such pair, the kind `fz_map_read` returns against the atom `false`.
 
+### A Guard Already Answered
+
+A guard names the values it reads by its plan's subjects, which mean nothing
+in another plan. `PatternDispatchPlan::guard_key`
+(`src/dispatch_matrix/pattern/guard_fact.rs`) writes a guard the graph asks as
+`Region::Guard` with each subject as its path from a plan input (the input's
+ordinal, then the projections taken from it), so the same expression over the
+same input has the same `GuardKey` in every plan. A guard that reads a pin, a
+helper's dispatch or an extern has no key. A `GuardFact` is a key and whether
+the guard passed.
+
+`calculate_dispatch_reachability_knowing` takes facts the caller holds about
+the inputs. At a `Region::Guard` whose key a fact names, the edge the fact
+contradicts takes no row (`ReachabilityCalculator::answered`), so the other
+edge alone is reached. A fact decides only a guard with the same key:
+`n > 0` passed says nothing about `n > 5`, though it follows for some values
+(`a_guard_answered_decides_no_other_guard`). A fact never changes a row's
+input types. `calculate_dispatch_reachability` is the same calculation with
+no facts.
+
 ### Receive Guards Run On The Sender
 
 A send to another process runs the receiver's parked matcher on the sender, so

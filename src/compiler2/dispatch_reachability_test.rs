@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::{Expr, Pattern, Spanned, Var};
+use crate::ast::{BinOp, Expr, Pattern, Spanned, Var};
 use crate::compiler2::drive_harness::{Drive, Settled, function_id_in_module};
 use crate::compiler2::types::{MapDomain, MapKey, MapTypeEntry, MapTypeKey, Sigma, TypeVarId};
 use crate::dispatch_matrix::demand::DispatchDemand;
@@ -2304,4 +2304,89 @@ def main(), do: Main.main()
     let settled = Drive::source("map_value_guard", source).settle();
     settled.assert_keyed_only_at(&["g"], "%{:a: int}", "the clause whose guard passed sees a: int");
     settled.assert_keyed_only_at(&["h"], "%{:a: :x}", "the clause after it sees a: :x");
+}
+
+/// `name(n) when n > <bound> -> 0; name(_) -> 1`, asked of an input typed
+/// `int`, the narrowing an `is_integer(n)` outcome leaves.
+fn positive_or_other(bound: i64) -> PatternDispatchPlan<Ty> {
+    let n = || Spanned::dummy(Expr::Var(Var::user("n")));
+    let guard = Expr::BinOp(BinOp::Gt, Box::new(n()), Box::new(Spanned::dummy(Expr::Int(bound))));
+    pattern_dispatch_from_source(SourcePatternRows::lexical(
+        1,
+        vec![
+            PatternRow {
+                patterns: vec![Spanned::dummy(Pattern::Var(Var::user("n")))],
+                preconditions: Vec::new(),
+                guard: Some(Spanned::dummy(guard)),
+                target: RowTarget::Body(0),
+            },
+            row(Pattern::Wildcard, 1),
+        ],
+    ))
+    .expect("the plan builds")
+}
+
+/// The one guard `plan` asks, answered `passed`.
+fn answered(plan: &PatternDispatchPlan<Ty>, passed: bool) -> Vec<GuardFact> {
+    let guards = plan
+        .graph
+        .nodes
+        .iter()
+        .filter_map(|node| match node {
+            DispatchNode::Test { predicate, .. } => match predicate.region {
+                Region::Guard(guard) => plan.guard_key(guard),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(guards.len(), 1, "the plan asks one guard it can name");
+    guards.into_iter().map(|key| GuardFact { key, passed }).collect()
+}
+
+/// An integer that passed `n > 0` in one function passes it in
+/// another that asks the same of the same value, so that function takes its
+/// first clause and never its second. The fact is the guard written against
+/// the plan's inputs, so it carries from one plan to another.
+#[test]
+fn a_guard_already_passed_by_the_same_value_decides_the_same_guard_in_another_plan() {
+    let mut types = Types::new();
+    let int = types.int();
+    let val = positive_or_other(0);
+    let tag = positive_or_other(0);
+
+    let unknown = calculate_dispatch_reachability(&mut types, &tag, &[int], &[]);
+    assert_eq!(
+        reachable_body_ids(&tag, &unknown),
+        [0, 1],
+        "an int may or may not be above 0"
+    );
+
+    let passed = answered(&val, true);
+    let known = calculate_dispatch_reachability_knowing(&mut types, &tag, &[int], &[], &passed);
+    assert_eq!(
+        reachable_body_ids(&tag, &known),
+        [0],
+        "a value known above 0 takes the first clause"
+    );
+
+    let failed = answered(&val, false);
+    let known = calculate_dispatch_reachability_knowing(&mut types, &tag, &[int], &[], &failed);
+    assert_eq!(
+        reachable_body_ids(&tag, &known),
+        [1],
+        "a value known not above 0 takes the second"
+    );
+}
+
+/// Only the same guard is decided: `n > 0` passed says nothing this module
+/// claims about `n > 5`, though it follows for some values.
+#[test]
+fn a_guard_answered_decides_no_other_guard() {
+    let mut types = Types::new();
+    let int = types.int();
+    let passed = answered(&positive_or_other(0), true);
+    let above_five = positive_or_other(5);
+    let known = calculate_dispatch_reachability_knowing(&mut types, &above_five, &[int], &[], &passed);
+    assert_eq!(reachable_body_ids(&above_five, &known), [0, 1]);
 }
