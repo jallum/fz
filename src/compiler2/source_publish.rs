@@ -116,6 +116,15 @@ struct PendingDocs {
     code: Vec<QuotedSourceRoot>,
 }
 
+/// What the values a module body has computed so far came from. A function can
+/// hold such a value, through an attribute or an `unquote`. No module or
+/// implementation is named or written by one.
+#[derive(Default)]
+struct ComputedReads {
+    facts: Vec<FactKey>,
+    products: Vec<ProductAddress>,
+}
+
 struct PendingDoc {
     attribute: Documentation,
     span: Span,
@@ -208,6 +217,9 @@ struct ScopeSession<'world, 'tel, T: crate::telemetry::Telemetry> {
     telemetry: &'tel T,
     products: Option<&'world ProductSessions>,
     product_reads: Vec<ProductAddress>,
+    /// What the expressions the body ran have read. `reads` and
+    /// `product_reads` hold everything else the walk has read.
+    computed: ComputedReads,
     source_owner: SourceOwner,
     current_module: ModuleId,
     namespace: Namespace,
@@ -561,6 +573,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             telemetry,
             products,
             product_reads: Vec::new(),
+            computed: ComputedReads::default(),
             source_owner,
             current_module: current_scope.module_id(),
             namespace: current_scope.namespace(),
@@ -1034,14 +1047,29 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// Publishes one answer of the walk, standing on the ground read so far.
     /// It stands in place of an earlier answer to the same question.
     fn answer(&mut self, key: DerivationKey, outputs: Outputs, changed: Changed) {
+        let (reads, product_reads) = self.ground_of(&key);
         self.derivations.retain(|derivation| derivation.key != key);
         self.derivations.push(JobDerivation {
             key,
-            reads: current_uses(self.reads.clone()),
-            product_reads: self.product_reads.clone(),
+            reads: current_uses(reads),
+            product_reads,
             outputs,
             changed,
         });
+    }
+
+    /// The reads an answer stands on. A module's answer leaves out what the
+    /// body's values came from: a value computed by calling a protocol stands
+    /// on which implementations there are, so an implementation that stood on
+    /// the values above it would wait on itself.
+    fn ground_of(&self, key: &DerivationKey) -> (Vec<FactKey>, Vec<ProductAddress>) {
+        let mut reads = self.reads.clone();
+        let mut product_reads = self.product_reads.clone();
+        if !matches!(key, DerivationKey::Module(_)) {
+            reads.extend(self.computed.facts.iter().cloned());
+            product_reads.extend(self.computed.products.iter().cloned());
+        }
+        (reads, product_reads)
     }
 
     fn define_source_function(&mut self, namespace: Namespace, function: &FunctionForm) -> FunctionPublication {
@@ -1628,7 +1656,14 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         let scope = ScopeSnapshot::module(self.current_module, self.namespace);
         let owner = expr.clone();
         let invocation = evaluator.invocation;
-        match self.expand_macro_invocation(&owner, invocation, publication.function, scope, 0, &[])? {
+        let reads_before = self.reads.len();
+        let products_before = self.product_reads.len();
+        let expanded = self.expand_macro_invocation(&owner, invocation, publication.function, scope, 0, &[])?;
+        self.computed.facts.extend(self.reads.drain(reads_before..));
+        self.computed
+            .products
+            .extend(self.product_reads.drain(products_before..));
+        match expanded {
             ExpandedValue::Complete(value) => Ok(Evaluated::Value(owner.subroot(value))),
             ExpandedValue::Blocked(effects) => Ok(Evaluated::Blocked(effects)),
         }
@@ -2039,6 +2074,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     fn blocked_effects(&mut self, mut effects: JobEffects) -> JobEffects {
         effects.reads.extend(current_uses(std::mem::take(&mut self.reads)));
         effects.product_reads.append(&mut self.product_reads);
+        effects
+            .reads
+            .extend(current_uses(std::mem::take(&mut self.computed.facts)));
+        effects.product_reads.append(&mut self.computed.products);
         // The answers the walk reached before it blocked are complete, and each
         // stands on the ground above it, so they are published as their own
         // derivations rather than left dirty behind the wait.
@@ -2329,7 +2368,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.refresh_protocol_dispatch(source.protocol);
     }
 
-    fn complete(self) -> ScopePublication {
+    fn complete(mut self) -> ScopePublication {
+        self.reads.append(&mut self.computed.facts);
+        self.product_reads.append(&mut self.computed.products);
         self.world
             .define_callbacks(self.source_owner, self.current_module, self.callbacks);
         ScopePublication::Complete {

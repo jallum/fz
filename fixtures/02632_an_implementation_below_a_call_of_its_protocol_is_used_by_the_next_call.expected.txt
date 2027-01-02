@@ -1,0 +1,4 @@
+{:atom, :dropped}
+{{:atom, :bound}, {:atom, :kept}, {:integer, 30}}
+{:float, 1.5, {:integer, 40}}
+{{:atom, :kept}, {:integer, 50}}
