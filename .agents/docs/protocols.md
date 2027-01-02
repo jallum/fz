@@ -203,7 +203,8 @@ Selection is lazy about impl code, and there is a single discovery path: the
 **provider index** (`ProtocolImplProviders(protocol)`). Scope time records every
 `defimpl` as a `(protocol, target) -> impl_module` entry — built-in impls
 co-located with the protocol's own source, and impls in a module the program
-never reaches by name alike. Before reading the dispatch's arms, the job reads
+never reaches by name, or in the body of another `defimpl` nothing has needed
+yet (fixture `02631`), alike. Before reading the dispatch's arms, the job reads
 that index and waits on `ModuleDefined(impl_module)` for every target the
 receiver overlaps by the same runtime-predicate-plus-intersection test, so the
 arm set it then reads is complete. The wait does not depend on whether some arm
@@ -211,7 +212,9 @@ already matches: a receiver typed `any` (a `Map.put` result, whose spec says
 `any`) could be a value of any implementing type, and each impl it could reach
 must be compiled for the runtime dispatch to find it. The impl is the unit of
 demand, not the arbitrarily-named module it sits inside, and its lexical host is
-never pulled. The index is read unconditionally, so a `defimpl` scoped later
+never pulled. The scan that records it reads the protocol's and target's names
+through the `alias`es and `require`s written above the `defimpl`, in order
+(`ScopeDirective::bind_module_names`). The index is read unconditionally, so a `defimpl` scoped later
 re-wakes the callsite. There is **no** receiver-type module-name scan: a protocol
 call always names the protocol, and that reference scopes its co-located
 `defimpl`s, so built-in impls ride in on the protocol. A

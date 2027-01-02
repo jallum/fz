@@ -71,6 +71,30 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         }
     }
 
+    /// Binds the module names an `alias` or `require` brings in, and nothing
+    /// that waits for the module itself. An `import` binds no module name.
+    pub(crate) fn bind_module_names(&mut self, form: &ScopeForm) -> Result<(), FatalError> {
+        match form {
+            ScopeForm::Alias(alias) => self.apply_alias(alias),
+            ScopeForm::Require(import) => {
+                let path = ModuleName::from_segments(import.path.clone());
+                let module = self.world.resolve_module_name(self.namespace, &path);
+                self.bind_required_names(import, module)
+            }
+            ScopeForm::Import(_) => Ok(()),
+            _ => unreachable!("only alias, import and require are scope directives"),
+        }
+    }
+
+    fn bind_required_names(&mut self, import: &ImportForm, module: ModuleId) -> Result<(), FatalError> {
+        self.bind_required_module_path(import, module);
+        if let Some(name) = &import.as_name {
+            self.refuse_renaming_the_root(name, import.span)?;
+            self.bind_module_name(name, module);
+        }
+        Ok(())
+    }
+
     fn apply_alias(&mut self, alias: &AliasForm) -> Result<(), FatalError> {
         for binding in &alias.bindings {
             self.refuse_renaming_the_root(&binding.as_name, alias.span)?;
@@ -104,11 +128,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
 
     fn apply_require(&mut self, import: &ImportForm) -> Result<Option<JobEffects>, FatalError> {
         let required_module = self.start(import)?;
-        self.bind_required_module_path(import, required_module);
-        if let Some(name) = &import.as_name {
-            self.refuse_renaming_the_root(name, import.span)?;
-            self.bind_module_name(name, required_module);
-        }
+        self.bind_required_names(import, required_module)?;
         self.namespace = self.world.bind_required_module(self.namespace, required_module);
         if self.world.module_interface_revision(required_module).is_none() {
             return Ok(Some(self.wait_for_module_interface(required_module)));
